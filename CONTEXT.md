@@ -305,7 +305,7 @@ _Avoid_: sweep, tuning run, HPO
 
 **Split policy**:
 How a converter's yielded key becomes an output split: hashed across the target
-splits, or kept verbatim from the source.
+splits by the run loop, or an output split the converter picked itself.
 _Avoid_: split strategy, split rule
 
 **Variant**:

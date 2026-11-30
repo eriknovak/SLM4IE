@@ -283,6 +283,25 @@ split. Records per split (not documents), rebuilt 2026-11-26:
 | `pos/suk`           | 14,797 | 2,961 | 3,011 |
 | `pos/janes_tag`     | 5,502 | 1,190 | 1,089 |
 
+### SuperGLUE-SL test splits
+
+The source `test.jsonl` files of both SuperGLUE-SL bundles are unlabelled, so
+every SuperGLUE-SL test split is drawn from the labelled source files. Each
+`held_out` entry pools the labelled source `train` and `val` records and
+hash-splits them into `val` and `test`; records without a gold label are
+dropped and logged. GoogleMT has no WSC. The HumanT variant is the default.
+Records per split (MultiRC counts answers; HumanT has 18 labelled passages,
+GoogleMT 539):
+
+| Entry              | HumanT val | HumanT test | GoogleMT val | GoogleMT test |
+| ------------------ | ---------: | ----------: | -----------: | ------------: |
+| `nli/cb`           |         66 |          66 |          145 |           161 |
+| `nli/rte`          |        132 |         129 |        1,354 |         1,413 |
+| `qa/boolq`         |         66 |          44 |        6,380 |         6,317 |
+| `qa/multirc`       |        976 |         115 |       17,772 |        14,319 |
+| `coref/wsc`        |        327 |         331 |            — |             — |
+| `commonsense/copa` |        259 |         241 |          259 |           241 |
+
 ## Benchmarks
 
 Slovenian evaluation datasets used for downstream IE tasks. Benchmarks are
@@ -295,7 +314,7 @@ datasets.
 | ----------------------------------------------------------------------------- | --------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [SUK 1.1](https://www.clarin.si/repository/xmlui/handle/11356/1959)           | CLARIN.SI | POS, LEMMA, DEP, NER, SRL, COREF, WSD, SA | ~1M tokens / 881K words / 2,913 texts manually annotated with MULTEXT-East V6, JOS, and Universal Dependencies. Integrates ssj500k 2.3, Ambiga, ElexisWSD, and SentiCoref subcorpora. License: CC BY-SA 4.0.                                                                                                     |
 | [ssj500k 2.3](https://www.clarin.si/repository/xmlui/handle/11356/1434)       | CLARIN.SI | POS, LEMMA, DEP, NER, SRL                 | ~500K tokens manually annotated with MSD tags, lemmas, UD syntax (UD 2.8), named entities, and semantic role labels. Foundation corpus for SUK 1.1. License: CC BY-NC-SA 4.0.                                                                                                                                    |
-| [Slovene SuperGLUE](https://www.clarin.si/repository/xmlui/handle/11356/1380) | CLARIN.SI | QA, NLI, WSD, COREF, MRC                  | Slovene translation of SuperGLUE (BoolQ, CB, COPA, MultiRC, ReCoRD, RTE, WiC, WSC). Mix of human and Google MT translation. License: CC BY 4.0. Convert to per-task evaluation files with `prepare_datasets.py tasks`.                                                                                           |
+| [Slovene SuperGLUE](https://www.clarin.si/repository/xmlui/handle/11356/1380) | CLARIN.SI | QA, NLI, COREF, MRC                       | Slovene translation of SuperGLUE. The HumanT zip holds BoolQ, CB, COPA, MultiRC, ReCoRD, RTE and WSC; the GoogleMT zip has no ReCoRD or WSC; neither has WiC. The source test files are unlabelled. License: CC BY 4.0. Convert to per-task evaluation files with `prepare_datasets.py tasks`.                                                                                          |
 | [SentiNews 1.0](https://www.clarin.si/repository/xmlui/handle/11356/1110)     | CLARIN.SI | SA                                        | Slovene news sentiment with three-level annotations (sentence, paragraph, document) and 3-class labels; 10,427 articles. Tab-separated files, read by the `tsv` extractor from the document-level file. License: CC BY-SA 4.0.                                                                                   |
 | [ParlaSent 1.0](https://www.clarin.si/repository/xmlui/handle/11356/1868)     | CLARIN.SI | SA                                        | Slovenian file of the multilingual parliament sentiment set: 2,600 sentences with 3-class labels (1,409 neutral, 1,010 negative, 181 positive). JSONL. License: CC BY-SA 4.0.                                                                                                                                    |
 | [Sloleks 3.1](https://www.clarin.si/repository/xmlui/handle/11356/2080)       | CLARIN.SI | TOKENIZER                                 | Slovenian inflectional lexicon (lemmas + word forms with MULTEXT-East V6 / JOS MSDs). **Tokenizer / morphology evaluation only** — intentionally absent from `extract.yaml`, never enters the pretraining corpus. Distributed as TEI XML. License: CC BY-SA 4.0. Convert with `prepare_datasets.py tokenization`. |
