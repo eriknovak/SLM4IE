@@ -2,7 +2,9 @@
 
 One CLI over the shared data machinery in `slm4ie.data`, with one subcommand per
 step of the pipeline. Each subcommand selects work the same way: positional keys,
-or `--all` for everything the config declares.
+or `--all` for everything the config declares; `tasks` also takes a named
+`--collection` of the task registry and skips, with one log line each, the
+collection entries whose converter is not registered.
 
     download      raw/<key>/...                     from configs/data/download.yaml
     extract       extracted/<key>.jsonl             from configs/data/extract.yaml
@@ -22,6 +24,7 @@ Examples:
 
         uv run python scripts/prepare_datasets.py tasks --all
         uv run python scripts/prepare_datasets.py tasks ner/ssj500k
+        uv run python scripts/prepare_datasets.py tasks --collection slovene_benchmark
         uv run python scripts/prepare_datasets.py tasks nli/cb --variant googlemt
 
     Convert the tokenizer-evaluation lexicons:
@@ -36,13 +39,16 @@ from pathlib import Path
 
 from slm4ie.data.download.run import download_datasets
 from slm4ie.data.extract.run import extract_datasets
+import slm4ie.data.tasks.converters  # noqa: F401  (registers converters on import)
 from slm4ie.utils.parallel import configure_script_logging
-from slm4ie.data.tasks.run import convert_tasks
+from slm4ie.data.tasks.config import load_tasks_config
+from slm4ie.data.tasks.run import available_converters, convert_tasks
 from slm4ie.data.tasks.converters.superglue import DEFAULT_VARIANT, VARIANT_DIRS
 from slm4ie.data.tokenization.run import convert_tokenization_datasets
 from slm4ie.utils.cli import (
     add_keys,
     add_workers,
+    resolve_collection,
     resolve_config,
     stamped_log_dir,
     validate_keys,
@@ -154,6 +160,7 @@ def _add_tasks_parser(subparsers: argparse._SubParsersAction) -> None:
         "entries",
         "Entry keys to process, e.g. 'ner/ssj500k'.",
         "Process every entry declared in tasks.yaml.",
+        collection_help="Process the entries of a collection declared in tasks.yaml, e.g. 'slovene_benchmark'.",
     )
     parser.add_argument("--config", type=Path, default=None, help="Path to tasks.yaml.")
     parser.add_argument("--force", action="store_true", help="Re-derive outputs even when every split exists.")
@@ -297,12 +304,32 @@ def _run_tasks(args: argparse.Namespace) -> int:
         Process exit code.
     """
     config_path = resolve_config(args.config, "configs", "data", "tasks.yaml")
+    # set up logging first, so the collection's skip lines reach the console
+    configure_script_logging(parallel=False)
+
+    # resolve a collection to the entries a registered converter reads
+    entry_keys = None if args.all else args.entries
+    if args.collection:
+        try:
+            registry = load_tasks_config(config_path)
+        except (FileNotFoundError, KeyError, ValueError) as exc:
+            logger.error("%s", exc.args[0] if exc.args else exc)
+            return ERROR_EXIT_CODE
+        converter_of = {entry.key: entry.converter for entry in registry.entries}
+        registered = set(available_converters())
+        try:
+            entry_keys = resolve_collection(
+                args.collection, registry.collections, answers=lambda key: converter_of[key] in registered
+            )
+        except ValueError as exc:
+            logger.error("%s", exc)
+            return ERROR_EXIT_CODE
 
     # convert the task entries
     try:
         summary = convert_tasks(
             config_path=config_path,
-            entry_keys=None if args.all else args.entries,
+            entry_keys=entry_keys,
             force=args.force,
             mlflow_enabled=args.mlflow,
             max_workers=args.max_workers,

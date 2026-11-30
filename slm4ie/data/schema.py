@@ -2,7 +2,7 @@
 
 import dataclasses
 import json
-from typing import Any, TypedDict
+from typing import Any, NotRequired, TypedDict
 
 # ===============================
 # Annotation classes
@@ -248,9 +248,12 @@ class EntityMention(Span):
     Attributes:
         id: Mention identifier, unique within its example; relations point at
             mentions through it.
+        kb_id: Knowledge-base identifier of the entity, such as a WikiData id;
+            absent when the source links the mention to none.
     """
 
     id: str
+    kb_id: NotRequired[str]
 
 
 class RelationLink(TypedDict):
@@ -426,7 +429,9 @@ class PosExample(TypedDict):
     """A single part-of-speech tagging example: one sentence.
 
     Attributes:
-        id: Sentence identifier, `"<document uid>:s<sentence index>"`.
+        id: Sentence identifier: `"<document uid>:s<sentence index>"` for an
+            extracted source, the treebank's `sent_id` for a Universal
+            Dependencies treebank.
         words: The sentence's words in reading order.
         tags: One UPOS tag per word, parallel to `words`.
     """

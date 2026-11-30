@@ -1,0 +1,8 @@
+# sent_id = ssj2.1.1
+# text = Vem.
+1-2	Vem	_	_	_	_	_	_	_	_
+1	Ve	vedeti	VERB	Vmpr1s	_	0	root	_	_
+2	m	biti	AUX	Va-r1s	_	1	aux	_	SpaceAfter=No
+2.1	je	biti	AUX	_	_	_	_	1:aux	_
+3	.	.	PUNCT	Z	_	1	punct	_	_
+

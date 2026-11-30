@@ -221,6 +221,14 @@ measured figures read "`a` in `b` / `b` in `a`". Every pair not listed is
 | `parlasent` | overlaps | `siparl` | sampled: 8 of 15 six-word runs recur |
 | `parlasent` | overlaps | `parlamint_si` | sampled: 8 of 15 six-word runs recur |
 | `sloleks` | overlaps | `sloleks_relations` | [word relations](https://www.clarin.si/repository/xmlui/handle/11356/1986) |
+| `senticoref` | overlaps | `sentinews` | [SentiCoref 1.0](https://www.clarin.si/repository/xmlui/handle/11356/1285): its 837 articles come from SentiNews |
+| `senticoref` | overlaps | `suk` | [SUK 1.1](https://www.clarin.si/repository/xmlui/handle/11356/1959) integrates SentiCoref |
+| `sentinews_keyphrase` | overlaps | `sentinews` | [keyword set](https://www.clarin.si/repository/xmlui/handle/11356/1495): SentiNews articles |
+| `belebele` | overlaps | `sib200` | both label FLORES-200 text; 860 of SIB-200's 1,004 sentences recur in Belebele passages |
+| `ssj_ud` | overlaps | `ssj500k` | [UD Slovenian-SSJ](https://github.com/UniversalDependencies/UD_Slovenian-SSJ): sentences from ssj500k |
+| `ssj_ud` | overlaps | `suk` | [UD Slovenian-SSJ](https://github.com/UniversalDependencies/UD_Slovenian-SSJ): sentences from SUK |
+| `ssj_ud_2_3` | overlaps | `ssj500k` | UD 2.3's sentences are an ssj500k subset |
+| `ssj_ud_2_3` | overlaps | `suk` | through ssj500k, which SUK contains |
 
 ### Measured overlap
 
@@ -272,7 +280,8 @@ held out and wrote no train split:
 | `ner/suk`     | ssj500k by id  |     — | 364 |  393 |
 
 After the switch to `finetune_only`, the entries take a hash split with a train
-split. Records per split (not documents), rebuilt 2026-11-26:
+split. Rows per split (documents for `ner`, sentences for `pos`), rebuilt
+2026-11-26:
 
 | Entry               | train |   val |  test |
 | ------------------- | ----: | ----: | ----: |
@@ -310,6 +319,48 @@ Every entry with train, val and test is a target of per-entry fine-tuning: an
 encoder is trained on its train split, picked on val and scored on test; see
 [Per-entry fine-tuning](data-pipeline.md#per-entry-fine-tuning).
 
+### The benchmark collection
+
+The task registry names one collection, `slovene_benchmark`, the entries the
+showcase reports. A script selects it with `--collection slovene_benchmark`
+(`prepare_datasets.py tasks`, `finetune_encoders.py`, `evaluate_llms.py run`)
+and skips, with one log line each, the entries it cannot answer. The
+SuperGLUE-SL entries join once #73 has switched them to `finetune_only`. Rows
+are documents for `ner`, sentences for `pos`, and examples elsewhere; the counts
+are those of the built split files.
+
+| Entry | Family | Source | Train | Val | Test | Licence | Role | Approaches |
+| --- | --- | --- | ---: | ---: | ---: | --- | --- | --- |
+| `ner/ssj500k` | `ner` | ssj500k 2.3, the documents SUK annotates with NER | 438 | 91 | 88 | CC BY-NC-SA 4.0 | `finetune_and_eval` | FT, GLiNER, S1, LLM |
+| `ner/suk` | `ner` | SUK 1.1 without ssj500k | 1,937 | 401 | 442 | CC BY-SA 4.0 | `finetune_only` | FT, GLiNER, S1, LLM |
+| `ner/janes_tag` | `ner` | Janes-Tag 3.0 | 2,094 | 439 | 424 | CC BY-SA 4.0 | `finetune_only` | FT, GLiNER, S1, LLM |
+| `ner/slavicner` | `ner` | SlavicNER (BSNLP 2017–2023), Slovene part | 301 | 52 | 138 | research only | `finetune_only` | FT, GLiNER, S1, LLM |
+| `pos/ssj500k` | `pos` | ssj500k 2.3 | 19,303 | 4,350 | 4,176 | CC BY-NC-SA 4.0 | `finetune_and_eval` | FT, LLM |
+| `pos/suk` | `pos` | SUK 1.1 without ssj500k | 14,797 | 2,961 | 3,011 | CC BY-SA 4.0 | `finetune_only` | FT, LLM |
+| `pos/janes_tag` | `pos` | Janes-Tag 3.0 | 5,502 | 1,190 | 1,089 | CC BY-SA 4.0 | `finetune_only` | FT, LLM |
+| `pos/ssj_ud` | `pos` | [UD Slovenian-SSJ 2.19](https://github.com/UniversalDependencies/UD_Slovenian-SSJ/tree/r2.19), its own split | 10,903 | 1,250 | 1,282 | CC BY-SA 4.0 | `finetune_only` | FT, LLM |
+| `pos/ssj_ud_2_3` | `pos` | [UD Slovenian-SSJ 2.3](https://github.com/UniversalDependencies/UD_Slovenian-SSJ/tree/r2.3), the SloBERTa papers' split | 6,478 | 734 | 788 | CC BY-NC-SA 4.0 | `finetune_only` | FT, LLM |
+| `sentiment/sentinews` | `sentiment` | SentiNews 1.0, document level | 7,261 | 1,576 | 1,579 | CC BY-SA 4.0 | `finetune_and_eval` | FT, S1, LLM |
+| `sentiment/parlasent` | `sentiment` | ParlaSent 1.0, Slovenian file | 1,825 | 403 | 372 | CC BY-SA 4.0 | `finetune_only` | FT, S1, LLM |
+| `nli/si_nli` | `nli` | [SI-NLI](https://www.clarin.si/repository/xmlui/handle/11356/1707); dev split by premise into val and test | 4,392 | 261 | 286 | CC BY-NC-SA 4.0 | `finetune_only` | FT, S1, LLM |
+| `relation/slorel` | `relation` | [SloREL 1.1](https://www.clarin.si/repository/xmlui/handle/11356/1730), repeats dropped; train silver | 100,651 | 12,648 | 12,664 | CC BY 4.0 | `finetune_only` | FT, GLiNER, S1, LLM |
+| `entity_sentiment/senticoref` | `entity_sentiment` | [SentiCoref 1.0](https://www.clarin.si/repository/xmlui/handle/11356/1285), articles hash-split | 9,648 | 2,312 | 1,871 | CC BY 4.0 | `finetune_only` | FT, S1, LLM |
+| `extractive_qa/squad2_sl` | `extractive_qa` | [SQuAD 2.0, machine-translated](https://www.clarin.si/repository/xmlui/handle/11356/1756); dev split by article | 125,033 | 6,762 | 4,897 | CC BY 4.0 | `finetune_only` | FT, GLiNER, S1, LLM |
+| `keyphrase/sentinews` | `keyphrase` | [SentiNews keyword set](https://www.clarin.si/repository/xmlui/handle/11356/1495); train split into train and val | 5,083 | 905 | 1,519 | CC BY-SA 4.0 | `finetune_only` | FT, GLiNER, LLM |
+| `reading_mc/belebele` | `reading_mc` | [Belebele](https://huggingface.co/datasets/facebook/belebele), `slv_Latn` | — | — | 900 | CC BY-SA 4.0 | `held_out` | S1, LLM |
+| `topic/sib200` | `topic` | [SIB-200](https://huggingface.co/datasets/Davlan/sib200), `slv_Latn` | 701 | 99 | 204 | CC BY-SA 4.0 | `finetune_only` | FT, S1, LLM |
+
+Approaches: FT is an encoder fine-tuned with the family's task head, GLiNER a
+GLiNER model, S1 a System One typed-decision model, and LLM a generative LLM;
+[Task families](data-pipeline.md#task-families) gives how each answers a new
+family. For the older families the column reads the same way: GLiNER answers
+span tasks (`ner`), System One answers a choice among labels or candidate spans
+(not a tag per word), and a fine-tuned head and a generative LLM answer all of
+them. `reading_mc/belebele` has no train split, so no head is fine-tuned on
+it. The LLM evaluation script answers only the `ner` entries so far.
+`pos/ssj_ud` and `pos/ssj_ud_2_3` share sentences with `pos/ssj500k`, so a
+zero-shot score on them from a model trained on ssj500k is not clean.
+
 ### Task abbreviations
 
 - **POS** — part-of-speech tagging
@@ -323,6 +374,9 @@ encoder is trained on its train split, picked on val and scored on test; see
 - **NLI** — natural language inference
 - **QA** — question answering
 - **MRC** — machine reading comprehension
+- **RE** — relation extraction
+- **KEYPHRASE** — keyphrase extraction
+- **TOPIC** — topic classification
 - **TOKENIZER** — tokenizer / morphology evaluation (lexicon-based, not a downstream IE task)
 
 ## Candidate sources

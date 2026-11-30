@@ -1,0 +1,29 @@
+#FORMAT=WebAnno TSV 3.2
+#T_SP=de.tudarmstadt.ukp.dkpro.core.api.ner.type.NamedEntity|value
+#T_SP=webanno.custom.Sentiment|Polarity
+#T_CH=webanno.custom.CorefLink|referenceRelation|referenceType
+
+
+#Text=Minister Jarc je pohvalil Slovenijo . Jarc je zadovoljen . Vreme je slabo . Časnik Finance poroča . Časnik je star .
+1-1	0-8	Minister	PER[1]	4 - Pozitivno[1]	*->1-1	*[1]	
+1-2	9-13	Jarc	PER[1]	4 - Pozitivno[1]	*->1-1	*[1]	
+1-3	14-16	je	_	_	_	_	
+1-4	17-25	pohvalil	_	_	_	_	
+1-5	26-35	Slovenijo	LOC	2 - Negativno	*->2-1	*[2]	
+1-6	36-37	.	_	_	_	_	
+1-7	38-42	Jarc	PER	_	*->1-2	*[1]	
+1-8	43-45	je	_	_	_	_	
+1-9	46-56	zadovoljen	_	_	_	_	
+1-10	57-58	.	_	_	_	_	
+1-11	59-64	Vreme	_	3 - Nevtralno	*->3-1	*[3]	
+1-12	65-67	je	_	_	_	_	
+1-13	68-73	slabo	_	_	_	_	
+1-14	74-75	.	_	_	_	_	
+1-15	76-82	Časnik	_	_	*->4-1	*[4]	
+1-16	83-90	Finance	ORG	2 - Negativno	*->4-1	*[4]	
+1-17	91-97	poroča	_	_	_	_	
+1-18	98-99	.	_	_	_	_	
+1-19	100-106	Časnik	_	_	*->4-2	*[4]	
+1-20	107-109	je	_	_	_	_	
+1-21	110-114	star	_	_	_	_	
+1-22	115-116	.	_	_	_	_	

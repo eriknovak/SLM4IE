@@ -1,0 +1,5 @@
+pair_id	premise	hypothesis	annotation_1	comment_1	annotator1_id	annotation_2	comment_2	annotator2_id	annotation_3	comment_3	annotator3_id	annotation_FINAL	label
+P2	Pes laja na mačko.	Žival oglaša.	E		annotator_A	E		annotator_B				E	entailment
+P3	Pes laja na mačko.	Pes je lačen.	N		annotator_A	N		annotator_B				N	neutral
+P4	Sonce sije.	Je oblačno.	C		annotator_A	C		annotator_B				C	contradiction
+P5	Sonce sije.	Je dan.	E		annotator_A	N		annotator_B					

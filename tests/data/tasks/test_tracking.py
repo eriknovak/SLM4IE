@@ -50,6 +50,10 @@ class TestRecordLabels:
         """Span labels are extracted from dict and triple forms."""
         assert tt._record_labels({"spans": [{"label": "PER"}, [0, 2, "LOC"]]}) == ["PER", "LOC"]
 
+    def test_pos_tags_count_as_labels(self):
+        """Each word's POS tag is one label."""
+        assert tt._record_labels({"words": ["Ana", "bere"], "tags": ["PROPN", "VERB"]}) == ["PROPN", "VERB"]
+
     def test_no_labels(self):
         """A record without labels yields nothing."""
         assert tt._record_labels({"text": "x"}) == []

@@ -1,8 +1,15 @@
 """Tests for scripts/prepare_datasets.py argument parsing."""
 
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
+import yaml
 
 import scripts.prepare_datasets as prepare
+
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "prepare_datasets.py"
 
 pytestmark = pytest.mark.dependency_groups("data", "tracking")
 
@@ -81,3 +88,37 @@ class TestDispatch:
         with pytest.raises(SystemExit) as exc:
             prepare.main()
         assert exc.value.code == 2
+
+
+class TestCollection:
+    """`tasks --collection` skips the entries no registered converter reads."""
+
+    def test_skipped_entry_is_logged_on_the_console(self, tmp_path: Path) -> None:
+        """The skip line names the entry and its family on stderr; run as a process, so logging starts unconfigured."""
+        entry = {
+            "role": "finetune_only",
+            "source": {"kind": "raw", "keys": ["x"]},
+            "splits": {"train": "train.jsonl.gz", "val": "val.jsonl.gz", "test": "test.jsonl.gz"},
+            "labels": ["PER"],
+            "suite": None,
+            "language": "sl",
+            "license": "cc-by-4.0",
+            "converter": "unbuilt",
+        }
+        registry = {
+            "roots": {"extracted": str(tmp_path / "x"), "raw": str(tmp_path / "r"), "tasks": str(tmp_path / "t")},
+            "converters": {"ner": "spans"},
+            "entries": {"ner/a": entry},
+            "collections": {"showcase": ["ner/a"]},
+        }
+        config = tmp_path / "tasks.yaml"
+        config.write_text(yaml.safe_dump(registry))
+
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), "tasks", "--collection", "showcase", "--config", str(config)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+        assert "skipped entry=ner/a family=ner" in result.stderr
