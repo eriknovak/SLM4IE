@@ -1,0 +1,6 @@
+check,count,expected,note
+rows shared between splits,0,0,held-out forms in the morpheme table
+fewest rows per cell,1635,,"manual lexemes unseen in the training sample, the Q2 slice"
+fewest seeds per configuration,,,analysis-only
+tracked runs,,,analysis-only
+scratch runs,,,analysis-only

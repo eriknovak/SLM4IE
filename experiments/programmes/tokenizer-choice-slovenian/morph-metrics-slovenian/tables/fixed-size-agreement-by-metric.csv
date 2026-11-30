@@ -1,0 +1,9 @@
+metric,clause,reference,pairs,tau,ci_low,ci_high
+paradigm consistency,H1,boundary F1,60,0.6333333333333333,0.5666666666666667,0.6333333333333333
+paradigm consistency,H1,tokens per form,60,0.16666666666666666,0.13333333333333333,0.23333333333333334
+stem integrity,H2,boundary F1,60,0.7666666666666667,0.7333333333333333,0.7666666666666667
+stem integrity,H2,tokens per form,60,-0.23333333333333334,-0.26666666666666666,-0.2
+ending integrity,H3,boundary F1,60,0.9,0.9,1.0
+ending integrity,H3,tokens per form,60,-0.1,-0.23333333333333334,-0.1
+frequency-weighted boundary F1,H4,boundary F1,60,0.7,0.7,0.7
+frequency-weighted boundary F1,H4,tokens per form,60,0.1,0.06666666666666667,0.1

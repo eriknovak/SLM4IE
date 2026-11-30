@@ -62,7 +62,7 @@ concluded:
 - **Tests**: whether any metric beyond boundary F1 earns a place in the sweep report before the tokenizer-to-model study fixes its metric set.
 - **Clauses**: H1, H2, H3, H4, Q1, Q2
 - **Budget**: analysis only, a few hours of local CPU for scoring; ends early if a metric cannot be computed on the gold's cuts.
-- **Pre-registered at**:
+- **Pre-registered at**: 31f39c4
 - **Closed**:
 
 ## Design
@@ -105,7 +105,7 @@ concluded:
 - **Input**: each of the 24 tokenizers and the held-out gold forms, each cut into a stem and an ending, which may be empty.
 - **Output**: per form, tokens per form, stem integrity and ending integrity; per lexeme, paradigm consistency. Each tokenizer's per-form values are cached under `interim/tokenizer-form-scores/` in the experiment's data folder, the stem cut kept as a 64-bit digest of its pieces.
 - **How**:
-  1. Tokenize each form and map every token to its character span. A form the tokenizer does not tile with spans is left out of every metric for that tokenizer and counted.
+  1. Tokenize each form and map every token to its character span. A form that any tokenizer does not tile with spans is left out of every metric for all tokenizers, so all are scored on the same forms; every held-out form is tiled by all 24.
   2. Tokens per form is the number of tokens.
   3. Stem integrity is 1 when no token boundary falls strictly inside the stem and, for a form with an ending, a boundary falls at the stem's end. Otherwise 0. A one-token form with an ending therefore scores 0.
   4. Ending integrity is scored on forms with a non-empty ending: 1 when a boundary falls at the ending's start and none inside it, else 0.
@@ -127,7 +127,14 @@ concluded:
 
 - **Input**: the per-form and per-lexeme values of [M2] and [M3] for all tokenizers, and the tied comparisons of [M5].
 - **Output**: per metric and tokenizer a value with its 95% interval; per metric the tied comparisons it separates under the paired rule, and its τ-b with boundary F1 and with tokens per form, each with an interval, in `tables/clause-readings.csv`. The seen-minus-unseen gaps of [Q2] and the size-step differences of [Q1] with paired intervals.
-- **Code**: `experiments/programmes/tokenizer-choice-slovenian/morph-metrics-slovenian/analysis.py` — written by labflow:build.
+- **How**:
+  1. Bootstrap every metric of [M3] on five slices: the manual forms, all forms, and the manual nouns, adjectives and verbs. Each slice draws 2,000 resamples of its own lexemes, shared by every metric and tokenizer (`analysis.py::bootstrap_slice`).
+  2. For each tied comparison of [M5] and each candidate, take the 2.5th and 97.5th percentiles of the per-draw difference. The candidate separates the pair when that interval excludes zero (`separation_rows`).
+  3. Over the 21 tokenizers left after merging ([D7]), compute Kendall's τ-b between the candidate and boundary F1, and between the candidate and tokens per form, at the point and on each draw. The interval is the 2.5th and 97.5th percentiles of the draws; for tokens per form, of $|\tau|$ (`clause_rows`).
+  4. Read each clause by its rule: refuted when the candidate separates fewer than $\lceil 0.25\,T \rceil$ of the $T$ tied comparisons, or a τ interval lies at or above 0.9; confirmed when it separates enough and both intervals lie below 0.9; inconclusive otherwise (`bar_outcome`, keys `clauses.separated_share`, `clauses.tau_bar`).
+  5. For [Q1], take the paired difference between neighbouring vocabulary sizes of one algorithm and read it as rises, falls or within its interval ([D6], `size_step_rows`). For [Q2], take boundary F1 on seen minus unseen lexemes per tokenizer with its paired interval (`unseen_gap_rows`).
+  6. Beside the clauses, τ-b with Morph-Edit-Distance (bootstrapped as a mean over forms) and with Morph-Consistency (a point estimate per tokenizer, so no interval) (`rank_agreement_rows`).
+- **Code**: `experiments/programmes/tokenizer-choice-slovenian/morph-metrics-slovenian/analysis.py`, run as `analysis.py scores`.
 
 ### M5 — Fix the tied comparisons of boundary F1 under the paired rule
 

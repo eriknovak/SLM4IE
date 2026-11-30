@@ -19,6 +19,12 @@
 #     interval of their difference lies inside plus or minus this (D3).
 #   ties.alike_share    tokenizers whose cuts agree on at least this share of
 #     the manual forms are compared as one (D7).
+#   clauses.separated_share  share of the tied comparisons, rounded up, a
+#     candidate must separate (D4).
+#   clauses.tau_bar     Kendall's tau-b a candidate's interval must stay below,
+#     against boundary F1 and, in absolute value, tokens per form (D4, D8).
+#   paths.inflection, heldout_lexeme_share  the parent's lexeme split, rebuilt
+#     only to audit that no held-out form sits in the morpheme table.
 #   scoring.max_workers tokenizers scored at once.
 #
 # Run: uv run --group analysis python experiments/programmes/tokenizer-choice-slovenian/morph-metrics-slovenian/analysis.py {data,scores}
@@ -26,6 +32,7 @@
 paths:
   gold: /vault/data/SLM4IE/experiments/validation/morph-gold-slovenian/final/morph-golds-heldout-forms/sloleks.jsonl.gz
   form_counts: /vault/data/SLM4IE/experiments/validation/morph-gold-slovenian/final/heldout-form-counts/eval-sample.jsonl.gz
+  inflection: /vault/data/SLM4IE/tokenization/sloleks_inflection.jsonl.gz
   tokenizers: /vault/data/SLM4IE/experiments/validation/morph-gold-slovenian/final/sweep-vocab-size
   train_sample: /vault/data/SLM4IE/experiments/validation/morph-gold-slovenian/final/sweep-vocab-size/corpus_sample.txt.gz
   lexeme_presence: /vault/data/SLM4IE/experiments/morph-metrics-slovenian/final/heldout-lexeme-presence/train-sample.jsonl.gz
@@ -42,6 +49,12 @@ stats:
 ties:
   margin: 0.005
   alike_share: 0.999
+
+clauses:
+  separated_share: 0.25
+  tau_bar: 0.9
+
+heldout_lexeme_share: 0.2
 
 scoring:
   max_workers: 4
