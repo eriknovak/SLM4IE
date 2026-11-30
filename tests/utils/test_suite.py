@@ -271,6 +271,47 @@ def test_skip_group_leaves_out_and_names_each_module_needing_it(tmp_path: Path) 
     assert runner.runs() == [("", ["tests/test_base.py"])]
 
 
+@pytest.mark.parametrize(
+    ("skip_groups", "pass_number", "expected"),
+    [
+        (
+            ["analysis"],
+            None,
+            "overall: 2 passed, 0 failed, 0 skipped in 2 passes; 2 modules left out (--skip-group analysis): ok",
+        ),
+        (
+            ["analysis", "evaluation"],
+            1,
+            "overall: 1 passed, 0 failed, 0 skipped in 1 passes; "
+            "3 modules left out (--skip-group analysis --skip-group evaluation): ok",
+        ),
+        (
+            ["corpus"],
+            None,
+            "overall: 2 passed, 0 failed, 0 skipped in 2 passes; 1 module left out (--skip-group corpus): ok",
+        ),
+    ],
+    ids=["one-group", "two-groups-one-pass", "singular"],
+)
+def test_overall_line_counts_the_modules_left_out(
+    tmp_path: Path, skip_groups: list[str], pass_number: int | None, expected: str
+) -> None:
+    """The overall line names how many modules the skipped groups left out, whichever passes run."""
+    modules = {
+        "test_base.py": "",
+        "test_data.py": '"data"',
+        "test_plot.py": '"analysis", "corpus"',
+        "test_figure.py": '"analysis"',
+        "test_eval.py": '"evaluation"',
+    }
+    root = _suite_tree(tmp_path, modules)
+    lines: list[str] = []
+
+    run_suite(root, runner=StubRunner(), skip_groups=skip_groups, pass_number=pass_number, echo=lines.append)
+
+    assert lines[-1] == expected
+
+
 def test_paths_limit_the_run_to_the_passes_holding_them(tmp_path: Path) -> None:
     """A node id runs only in its module's pass; a directory runs its modules in each pass."""
     root = _suite_tree(tmp_path, {"a/test_base.py": "", "a/test_eval.py": '"evaluation"', "b/test_data.py": '"data"'})
@@ -311,7 +352,7 @@ def test_rejects_a_path_that_matches_no_test_module(tmp_path: Path) -> None:
 
 
 def test_a_pass_with_no_tests_collected_is_not_a_failure(tmp_path: Path) -> None:
-    """pytest's exit 5 with zero tests, as when -m deselects them all, leaves the run green."""
+    """An exit 5 from pytest with zero tests, as when -m deselects them all, leaves the run green."""
     root = _suite_tree(tmp_path, {"test_base.py": ""})
     lines: list[str] = []
 
