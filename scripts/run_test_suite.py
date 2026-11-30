@@ -12,9 +12,10 @@ environment under `.venv-tests/`, so the main `.venv` stays untouched.
            run to the passes that hold them; slow tests run only with --slow
 
 Both take --skip-group G, repeatable, which leaves out every module needing G
-and prints each one with the reason. The exit code is 0 when every pass is
-green, 1 when a pass failed, and 2 for a usage or plan error (an undeclared
-module, an unknown pass, a path that matches no module).
+and prints each one with the reason; `run` also counts them on its overall
+line. The exit code is 0 when every pass is green, 1 when a pass failed, and 2
+for a usage or plan error (an undeclared module, an unknown pass, a path that
+matches no module).
 
 Examples:
     Run the whole suite, then only the tests under tests/finetune:

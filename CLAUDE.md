@@ -50,7 +50,8 @@ than synonyms when writing code, configs or records.
 - Every test module declares its dependency groups with
   `pytestmark = pytest.mark.dependency_groups("evaluation")`, or with no
   arguments when it needs only the base install. An undeclared module fails
-  the run. CI runs one job per pass and skips the `analysis` group.
+  the run. CI runs one job per pass and skips the `analysis` group unless
+  the `DATACHART_THEMES_TOKEN` secret is set.
 
 ## Repository layout
 
