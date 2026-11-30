@@ -11,6 +11,8 @@ from slm4ie.evaluation.backends import (
     strip_think,
 )
 
+pytestmark = pytest.mark.dependency_groups()
+
 # ===============================
 # Test Data
 # ===============================

@@ -1,0 +1,60 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # Lists the passes of the test suite. Some dependency groups conflict, so
+  # the suite runs as one pass per conflict-free set of groups. The modules
+  # that need `analysis` are skipped: its private theme repo has no CI
+  # credential. Skipped modules go to stderr and show in this job's log.
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up uv (with Python 3.13)
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          python-version: "3.13"
+
+      - name: Install dev dependencies
+        run: uv sync
+
+      - name: Plan the passes
+        id: plan
+        run: |
+          matrix=$(uv run python scripts/run_test_suite.py plan --json --skip-group analysis)
+          echo "matrix=${matrix}" >> "$GITHUB_OUTPUT"
+
+  # One job per pass, each in its own environment. Slow tests stay out.
+  test:
+    needs: plan
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    name: pass ${{ matrix.pass }} (${{ matrix.key }})
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up uv (with Python 3.13)
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          python-version: "3.13"
+
+      - name: Install dev dependencies
+        run: uv sync
+
+      - name: Run pass ${{ matrix.pass }}
+        run: uv run python scripts/run_test_suite.py run --pass ${{ matrix.pass }} --skip-group analysis

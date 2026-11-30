@@ -3,8 +3,12 @@
 from pathlib import Path
 from typing import List
 
+import pytest
+
 from slm4ie.data.extract.extractors.text import TextExtractor
 from slm4ie.data.extract.run import _chunk_files
+
+pytestmark = pytest.mark.dependency_groups("data", "tracking")
 
 _TWO_BLOCKS = "Prvi dokument.\nDruga vrstica.\n\nDrugi dokument.\n"
 

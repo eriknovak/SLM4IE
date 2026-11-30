@@ -8,6 +8,8 @@ import pytest
 from slm4ie.tokenizers.config import load_sweep_config
 from slm4ie.utils.parallel import WorkerSettings
 
+pytestmark = pytest.mark.dependency_groups()
+
 _BASE_CONFIG = dedent(
     """\
     corpus:

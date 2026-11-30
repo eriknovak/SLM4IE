@@ -8,6 +8,8 @@ import pytest
 from slm4ie.evaluation.backends import claude as claude_module
 from slm4ie.evaluation.backends.claude import ClaudeBackend
 
+pytestmark = pytest.mark.dependency_groups()
+
 # ===============================
 # Test Data
 # ===============================

@@ -4,6 +4,8 @@ import pytest
 
 from slm4ie.data.pretokenize.splits import TRAIN, VALIDATION, is_validation, resolve_validation_share, split_of
 
+pytestmark = pytest.mark.dependency_groups("pretokenize")
+
 
 def test_split_is_deterministic_for_a_seed():
     """The same id and seed always give the same split."""

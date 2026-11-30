@@ -21,6 +21,8 @@ from slm4ie.data.curate.inspect.supervised import (
 )
 from slm4ie.data.curate.lineage import write_sentinel
 
+pytestmark = pytest.mark.dependency_groups("corpus")
+
 CONFIG: Dict[str, Any] = {
     "max_chars": 30,
     "folds": 2,

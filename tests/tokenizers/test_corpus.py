@@ -22,6 +22,8 @@ from slm4ie.tokenizers.corpus import (
     write_sample,
 )
 
+pytestmark = pytest.mark.dependency_groups()
+
 
 def _write_corpus(root: Path, docs_by_source: Dict[str, List[str]]) -> Path:
     """Write a fake `06_sentence_dedup` tree with one shard per source.

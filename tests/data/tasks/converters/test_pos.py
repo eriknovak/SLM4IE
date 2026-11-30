@@ -11,6 +11,8 @@ import yaml
 
 from slm4ie.data.tasks.run import convert_tasks
 
+pytestmark = pytest.mark.dependency_groups()
+
 # ===============================
 # Fixtures
 # ===============================

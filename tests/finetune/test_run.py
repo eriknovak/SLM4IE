@@ -7,6 +7,8 @@ pytest.importorskip("transformers")
 
 from slm4ie.finetune.run import finetune  # noqa: E402
 
+pytestmark = pytest.mark.dependency_groups("evaluation")
+
 # ===============================
 # Test Data
 # ===============================

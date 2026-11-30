@@ -8,6 +8,8 @@ import pytest
 
 import scripts.sweep_tokenizers as sweep
 
+pytestmark = pytest.mark.dependency_groups("tokenizers")
+
 
 class TestDescribe:
     """Tests for sweep_tokenizers._describe."""

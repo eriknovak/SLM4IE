@@ -4,6 +4,8 @@ import pytest
 
 import scripts.evaluate_llms as evaluate
 
+pytestmark = pytest.mark.dependency_groups("evaluation")
+
 # ===============================
 # Test Data
 # ===============================

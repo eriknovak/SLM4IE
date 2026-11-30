@@ -8,6 +8,8 @@ import pytest
 
 from slm4ie.evaluation.backends.huggingface import TransformersBackend
 
+pytestmark = pytest.mark.dependency_groups()
+
 # ===============================
 # Test Data
 # ===============================

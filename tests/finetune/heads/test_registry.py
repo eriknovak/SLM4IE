@@ -15,6 +15,8 @@ from slm4ie.evaluation.scoring import scorer_for  # noqa: E402
 from slm4ie.finetune.heads import available_heads, get_head  # noqa: E402
 from tests.finetune.conftest import FIXTURES  # noqa: E402
 
+pytestmark = pytest.mark.dependency_groups("evaluation")
+
 # ===============================
 # Test Data
 # ===============================

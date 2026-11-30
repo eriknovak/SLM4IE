@@ -11,6 +11,8 @@ from slm4ie.data.tokenization.lexicons.sloleks_inflection import (
     split_form,
 )
 
+pytestmark = pytest.mark.dependency_groups("data")
+
 _HEADER = (
     "lexeme_id\tlexeme_lemma\torth_form_enc_id\torth_form_enc\torth_form_enc_msd\torth_form_patt_code"
     "\tlexeme_resource_sloleks_status\tending\tinitial_part\tending_part\tsplit_encoding"

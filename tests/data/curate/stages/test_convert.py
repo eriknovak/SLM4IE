@@ -20,6 +20,8 @@ from slm4ie.data.curate.stages.convert import (
     run_convert_stage,
 )
 
+pytestmark = pytest.mark.dependency_groups("corpus")
+
 
 def _write_jsonl(path: Path, records: List[Dict]) -> None:
     """Write *records* as one JSON object per line to *path*.

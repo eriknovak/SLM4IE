@@ -5,7 +5,11 @@ import sys
 from pathlib import Path
 from types import ModuleType
 
+import pytest
+
 from slm4ie.tokenizers.morphology import LexemeSplit, MorphemeSegmentation, MorphLexicon
+
+pytestmark = pytest.mark.dependency_groups("tokenizers", "analysis")
 
 _SCRIPT = (
     Path(__file__).resolve().parents[2]

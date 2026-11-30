@@ -13,6 +13,8 @@ from slm4ie.data.tasks.config import (
     resolve_source_paths,
 )
 
+pytestmark = pytest.mark.dependency_groups()
+
 
 REPO_ROOT: Path = Path(__file__).resolve().parents[3]
 TASKS_YAML: Path = REPO_ROOT / "configs" / "data" / "tasks.yaml"

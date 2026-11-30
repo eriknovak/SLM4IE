@@ -4,9 +4,12 @@ import textwrap
 from pathlib import Path
 from typing import List
 
+import pytest
 
 from slm4ie.data.extract.extractors.conllu import ConlluExtractor
 from slm4ie.data.schema import Document
+
+pytestmark = pytest.mark.dependency_groups()
 
 
 # ---------------------------------------------------------------------------

@@ -13,6 +13,8 @@ from slm4ie.data.extract.extractors import (
 )
 from slm4ie.data.schema import Document
 
+pytestmark = pytest.mark.dependency_groups()
+
 
 class _DummyExtractor(BaseExtractor):
     """Concrete extractor that yields a single fixed Document."""

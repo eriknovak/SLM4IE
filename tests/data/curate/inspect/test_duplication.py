@@ -15,6 +15,8 @@ from slm4ie.data.curate.inspect.duplication import (
     window_hashes,
 )
 
+pytestmark = pytest.mark.dependency_groups("corpus")
+
 _DATASET = "demo"
 
 #: Five sentences, so three sliding windows of three.

@@ -6,6 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
+pytestmark = pytest.mark.dependency_groups()
+
 HOOK_PATH = Path(__file__).resolve().parents[2] / "website" / "hooks" / "publications.py"
 
 

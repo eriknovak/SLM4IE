@@ -12,6 +12,8 @@ from slm4ie.utils.parallel import (
     size_workers,
 )
 
+pytestmark = pytest.mark.dependency_groups()
+
 
 def _worker_pid(_key: str) -> int:
     """Return the id of the process that ran the item."""

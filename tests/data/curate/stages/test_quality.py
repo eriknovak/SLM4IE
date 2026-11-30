@@ -19,6 +19,8 @@ from slm4ie.data.curate.stages.quality import (  # noqa: E402
     build_quality_executors,
 )
 
+pytestmark = pytest.mark.dependency_groups("corpus")
+
 
 def _paths(tmp_path: Path) -> CuratePaths:
     """Build a CuratePaths anchored under *tmp_path* for structural tests."""

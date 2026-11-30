@@ -24,6 +24,8 @@ from slm4ie.data.curate.stages.spam import (
     stem_key,
 )
 
+pytestmark = pytest.mark.dependency_groups("corpus")
+
 
 def _doc(text: str, *, language: Optional[str] = "sl", url: Optional[str] = None) -> Document:
     """Build a `Document` with the given text and optional language/url metadata.

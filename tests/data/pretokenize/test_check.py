@@ -3,11 +3,15 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from slm4ie.data.pretokenize.check import check_pretokenized
 from slm4ie.data.pretokenize.formats import Sample, get_format
 from slm4ie.data.pretokenize.run import convert_entry
 from slm4ie.data.pretokenize.splits import is_validation
 from tests.data.pretokenize.conftest import CORPUS, make_entry, write_corpus
+
+pytestmark = pytest.mark.dependency_groups("pretokenize")
 
 
 def _converted(tmp_path: Path, tokenizer_dir: Path, **overrides):

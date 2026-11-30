@@ -68,7 +68,7 @@ opening a pull request, run the checks:
 uv run ruff format --check .   # Python formatting
 uv run ruff check .            # Python lint
 uv run rumdl check .           # Markdown formatting and lint
-uv run pytest -m "not slow"
+uv run python scripts/run_test_suite.py run  # tests, one pass per group set
 ```
 
 ## Citation

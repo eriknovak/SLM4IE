@@ -17,6 +17,8 @@ from slm4ie.data.extract.extractors.tei import (
 )
 import slm4ie.data.extract.extractors.tei as tei_module
 
+pytestmark = pytest.mark.dependency_groups("data")
+
 # parlamint_si / siParl style — annotated TEI wrapping each speech in
 # a <u> element. Two utterances by different speakers, each carrying
 # multiple <s> sentences.

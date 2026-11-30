@@ -46,6 +46,8 @@ from slm4ie.data.curate.lineage import (
     UNVERSIONED,
 )
 
+pytestmark = pytest.mark.dependency_groups("corpus")
+
 #: Single dataset key the default roster exposes.
 _DATASET: str = "d1"
 

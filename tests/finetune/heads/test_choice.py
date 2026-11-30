@@ -13,6 +13,8 @@ from transformers import AutoTokenizer  # noqa: E402
 from slm4ie.finetune.heads import get_head  # noqa: E402
 from tests.finetune.conftest import FIXTURES  # noqa: E402
 
+pytestmark = pytest.mark.dependency_groups("evaluation")
+
 # ===============================
 # Test Data
 # ===============================

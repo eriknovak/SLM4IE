@@ -105,7 +105,8 @@ hf auth whoami
 ## Tests
 
 ```bash
-uv run pytest                # full test suite
-uv run pytest tests/data     # subset
-uv run pytest -m "not slow"  # skip end-to-end pipeline runs
+uv run python scripts/run_test_suite.py run          # full suite, one pass per group set
+uv run python scripts/run_test_suite.py run --slow   # include end-to-end pipeline runs
+uv run python scripts/run_test_suite.py plan         # list the passes
+uv run python scripts/run_test_suite.py run tests/data  # only the passes holding a subset
 ```

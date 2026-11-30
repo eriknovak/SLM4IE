@@ -7,6 +7,8 @@ import pytest
 
 from slm4ie.data.pretokenize.formats import FORMATS, Sample, get_format, token_dtype
 
+pytestmark = pytest.mark.dependency_groups("pretokenize")
+
 _PARTS = {
     "00000": [Sample((2, 10, 11, 3), "c4:a#0"), Sample((2, 12, 3), "c4:a#1")],
     "00001": [],

@@ -6,6 +6,8 @@ import pytest
 
 from slm4ie.data.curate.resources.stopwords import _parse_stopwords, load_stopwords
 
+pytestmark = pytest.mark.dependency_groups()
+
 
 def test_load_sl_returns_set_and_bytes() -> None:
     """Loading the bundled `sl` list returns a populated set and raw bytes."""

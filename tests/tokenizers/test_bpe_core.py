@@ -1,6 +1,10 @@
 """Tests for slm4ie/tokenizers/bpe_core.py."""
 
+import pytest
+
 from slm4ie.tokenizers.bpe_core import encode_bpe, learn_bpe, merge_ranks
+
+pytestmark = pytest.mark.dependency_groups()
 
 
 class TestLearnBpe:

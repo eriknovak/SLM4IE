@@ -28,6 +28,8 @@ from slm4ie.data.curate.inspect.judge import (
     validate_batch,
 )
 
+pytestmark = pytest.mark.dependency_groups("analysis")
+
 _RUBRIC = f"Label every document.\n\n{DOCUMENTS_PLACEHOLDER}\n"
 
 

@@ -20,6 +20,8 @@ from slm4ie.data.curate.stages.language import (  # noqa: E402
     build_language_executors,
 )
 
+pytestmark = pytest.mark.dependency_groups("corpus")
+
 
 def _doc(text: str, doc_id: str = "x") -> Document:
     """Build a Document with empty metadata for one of the test strings."""

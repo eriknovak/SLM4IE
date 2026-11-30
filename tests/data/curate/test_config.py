@@ -25,6 +25,8 @@ from slm4ie.data.curate.stages.quality import QualityConfig, _build_quality_conf
 from slm4ie.data.curate.stages.repetition import RepetitionConfig, _build_repetition_config  # noqa: E402
 from slm4ie.data.curate.stages.spam import SpamConfig, _build_spam_config  # noqa: E402
 
+pytestmark = pytest.mark.dependency_groups("corpus")
+
 
 def test_quality_knobs_match_dataclass() -> None:
     """The quality knob whitelist stays in lockstep with QualityConfig."""

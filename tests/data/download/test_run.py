@@ -17,6 +17,8 @@ from slm4ie.data.download.run import (
     download_datasets,
 )
 
+pytestmark = pytest.mark.dependency_groups("data", "tracking")
+
 
 class TestDownloadDatasets:
     """Tests for download_datasets orchestrator."""

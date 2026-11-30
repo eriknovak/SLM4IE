@@ -9,6 +9,8 @@ mlflow = pytest.importorskip("mlflow")
 from slm4ie.finetune.config import PlannedRun  # noqa: E402
 from slm4ie.finetune.tracking import track_finetune  # noqa: E402
 
+pytestmark = pytest.mark.dependency_groups("evaluation")
+
 # ===============================
 # Test Data
 # ===============================
