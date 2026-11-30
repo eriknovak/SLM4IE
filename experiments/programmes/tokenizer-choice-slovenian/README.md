@@ -5,11 +5,6 @@ short: Slovene tokenizer choice
 why: The project must choose its tokenizer before it pretrains its models, since the tokenizer is fixed for the life of a model.
 status: open
 planned:
-  - slug: morph-metrics-slovenian
-    short: New morph metrics
-    title: Do paradigm consistency, stem and ending integrity, corpus-frequency weighting and held-out lexemes separate tokenizers that boundary F1 ranks alike?
-    category: validation
-    builds_on: [morph-gold-slovenian]
   - slug: metric-redundancy-slovenian
     short: Metric redundancy
     title: Which tokenizer metrics carry information the others do not, across the vocabulary sweep?
@@ -56,7 +51,8 @@ Slovene is morphologically rich: a noun inflects for six cases in three numbers,
 
 - **Trust in the morphological gold**: whether the gold that defines a correct morpheme cut changes which tokenizer looks best — [morph-gold-slovenian:H1], [morph-gold-slovenian:H2]
   - **Standing**: in part, [morph-gold-slovenian:F1], [morph-gold-slovenian:F2]
-- **Vocabulary size**: which metrics still improve as the vocabulary grows, and where each levels off for Slovene — [morph-gold-slovenian:Q1]
+- **Metrics beyond boundary F1**: whether other morph metrics separate tokenizers that morpheme-boundary F1 scores alike — [morph-metrics-slovenian:H1], [morph-metrics-slovenian:H2], [morph-metrics-slovenian:H3], [morph-metrics-slovenian:H4], [morph-metrics-slovenian:Q2]
+- **Vocabulary size**: which metrics still improve as the vocabulary grows, and where each levels off for Slovene — [morph-gold-slovenian:Q1], [morph-metrics-slovenian:Q1]
   - **Standing**: in part, [morph-gold-slovenian:F3]
 
 ## Open

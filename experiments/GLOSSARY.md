@@ -64,6 +64,14 @@ The repository's own vocabulary — tier, stage, entry, slug, backend and the re
 - **Compression** (characters per token, bytes per token, tokens per byte): how much text one token covers on a held-out sample; higher means shorter token sequences.
 - **Rényi efficiency**: Rényi entropy of the token frequencies (order 2.5) divided by its maximum for the vocabulary size; it is high when tokens are used evenly, low when a few tokens dominate.
 - **Quarter rule** (levelled off, still improving, no early gain): the vocabulary sweep's levelling rule. A metric has levelled off when its 64k-to-128k gain is under a quarter of its 16k-to-32k gain; it falls when that late gain is negative; no early gain, no rule.
+- **Stem integrity**: the share of lexicon forms whose stem is exactly one token, cut off from the ending when the form has one; a token reaching into the ending, or a cut inside the stem, scores 0.
+- **Ending integrity**: of the lexicon forms with an ending, the share whose ending is exactly one token, starting at a token boundary with none inside it.
+- **Paradigm consistency**: per lexeme, the share of its forms whose stem is cut into the same tokens as its most common cut, averaged over lexemes with at least two forms; a token reaching from the stem into the ending counts as a different cut.
+- **Tokens per form**: the number of tokens a tokenizer cuts a lexicon form into, averaged over distinct forms; unlike fertility it counts each form once, however often it occurs in text.
+- **Frequency-weighted boundary F1** (weighted boundary F1): morpheme-boundary F1 with each form's boundary counts multiplied by its count in the evaluation sample plus one, so the cuts of frequent forms weigh more.
+- **Seen-minus-unseen gap**: boundary F1 on held-out lexemes some form of which occurs in the tokenizers' training sample, minus boundary F1 on lexemes none of whose forms occurs there, each reweighted to the same word-class mix; a large gap means the tokenizer cuts words it met better than words it never met.
+- **Tied comparison** (boundary-F1 tie): two tokenizers whose difference in morpheme-boundary F1 has a paired 95% bootstrap interval inside ±0.005 F1, too small a gap to change which one a study picks.
+- **Cut alike** (merged tokenizers): two tokenizers whose token boundaries fall at the same places on at least 99.9% of the manually checked held-out forms; they are compared as one.
 - **Off-source precision** (precision off the source, off-source read): a domain's precision read only on documents whose source carries a different label, so the classifier has to find the domain from the text rather than inherit it from the source.
 - **Pass or fail** (pass/fail): the KPI-coverage verdict on one data target: pass when the count clears the target's bar under a counting rule (source or document labels, all sources or gated removed), else fail.
 
