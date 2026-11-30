@@ -11,6 +11,8 @@ import yaml
 from slm4ie.data.tasks.run import convert_tasks
 from slm4ie.data.tasks.converters import sentiment
 
+pytestmark = pytest.mark.dependency_groups()
+
 
 def _write_jsonl(path: Path, records: List[Dict[str, Any]]) -> None:
     """Write *records* as JSONL to *path*, creating parents.

@@ -12,6 +12,8 @@ mlflow = pytest.importorskip("mlflow")
 from slm4ie.finetune.config import FamilySettings, SearchConfig, SearchRange  # noqa: E402
 from slm4ie.finetune.search import search_finetune, study_name  # noqa: E402
 
+pytestmark = pytest.mark.dependency_groups("evaluation")
+
 # ===============================
 # Test Data
 # ===============================

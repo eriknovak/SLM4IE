@@ -26,6 +26,8 @@ from slm4ie.utils.versioning import (  # noqa: E402
     write_lock,
 )
 
+pytestmark = pytest.mark.dependency_groups("corpus")
+
 
 def _doc(i: int, **metadata: Any) -> Dict[str, Any]:
     """Return a datatrove-shaped document with id `d<i>`."""

@@ -4,6 +4,8 @@ import pytest
 
 from slm4ie.utils.stats import cohen_kappa, wilson
 
+pytestmark = pytest.mark.dependency_groups()
+
 
 def test_empty_cell_has_a_zero_interval() -> None:
     """No items gives (0, 0) rather than a division error."""

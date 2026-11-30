@@ -4,6 +4,8 @@ import pytest
 
 import scripts.prepare_datasets as prepare
 
+pytestmark = pytest.mark.dependency_groups("data", "tracking")
+
 
 class TestSelection:
     """Every subcommand takes positional keys or `--all`, never both."""

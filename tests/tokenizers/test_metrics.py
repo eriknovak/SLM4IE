@@ -8,6 +8,8 @@ import pytest
 from slm4ie.tokenizers import metrics
 from slm4ie.tokenizers.morphology import MorphemeSegmentation, MorphLexicon, _add_to_lexicon
 
+pytestmark = pytest.mark.dependency_groups()
+
 
 def _call_with_timeout(func: Callable[[], Any], timeout: float) -> Any:
     """Run `func` in a thread and fail if it does not finish in `timeout`.

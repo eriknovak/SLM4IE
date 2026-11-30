@@ -21,6 +21,8 @@ from slm4ie.data.curate.inspect.profile import (
     type_token_ratio,
 )
 
+pytestmark = pytest.mark.dependency_groups()
+
 
 def _write_shard(path: Path, count: int, start: int = 0) -> None:
     """Write numbered documents as one gzipped JSONL shard.

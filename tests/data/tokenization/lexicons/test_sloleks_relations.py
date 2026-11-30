@@ -3,6 +3,8 @@
 import zipfile
 from pathlib import Path
 
+import pytest
+
 from slm4ie.data.tokenization import lexicons
 from slm4ie.data.tokenization.lexicons.sloleks_relations import (
     find_word_relations_tsv,
@@ -10,6 +12,8 @@ from slm4ie.data.tokenization.lexicons.sloleks_relations import (
     iter_word_relations,
     split_morphemes,
 )
+
+pytestmark = pytest.mark.dependency_groups("data")
 
 #: A header row (rejected by the decomposed-equals-lemma check) followed by data
 #: rows: a score-2 verified pair, a score-0 pair (dropped), an unscored pair, a

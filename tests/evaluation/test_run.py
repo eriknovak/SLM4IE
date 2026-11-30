@@ -20,6 +20,8 @@ from slm4ie.evaluation.run import (
 )
 from slm4ie.utils.config import load_yaml
 
+pytestmark = pytest.mark.dependency_groups("evaluation")
+
 # ===============================
 # Test Data
 # ===============================

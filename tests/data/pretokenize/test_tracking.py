@@ -9,6 +9,8 @@ from slm4ie.data.pretokenize.run import convert_entry, run_pretokenize
 from slm4ie.data.pretokenize.tracking import DEFAULT_EXPERIMENT, log_pretokenized
 from tests.data.pretokenize.conftest import make_entry, write_corpus
 
+pytestmark = pytest.mark.dependency_groups("pretokenize")
+
 
 @pytest.fixture
 def store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:

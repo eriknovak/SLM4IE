@@ -9,6 +9,8 @@ pytest.importorskip("datachart_themes.slm4ie")
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "experiments" / "tools"))
 import create_assets  # noqa: E402  — path set above so the shared helper resolves
 
+pytestmark = pytest.mark.dependency_groups("analysis")
+
 
 def test_session_starts_in_the_project_theme() -> None:
     """The installed default theme is slm4ie, so every chart draws in its palette."""
@@ -187,6 +189,8 @@ def test_axis_naming_a_coefficient_needs_no_unit(tmp_path: Path) -> None:
 
 def test_check_version_matches_the_report_checker() -> None:
     """A figure saved here carries the version the report checker asks for (REC-165)."""
+    # the report checker ships with the labflow skill, not with the repo
+    pytest.importorskip("labflow_report")
     # rules loads every check module in order, so it imports before figures
     import labflow_report.rules  # noqa: F401
     from labflow_report.checks import figures
@@ -201,6 +205,8 @@ def test_half_width_takes_the_wider_side() -> None:
 
 def test_narrow_ratio_matches_the_record_page() -> None:
     """The floor check and the record page split narrow from wide at the same ratio."""
+    # the report checker ships with the labflow skill, not with the repo
+    pytest.importorskip("labflow_report")
     from labflow_report import record
 
     assert create_assets.NARROW_FIGURE == record.NARROW_FIGURE

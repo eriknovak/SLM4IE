@@ -13,6 +13,8 @@ from slm4ie.data.pretokenize.run import convert_entry, convert_shard, load_token
 from slm4ie.data.pretokenize.splits import SPLITS, split_of
 from tests.data.pretokenize.conftest import CORPUS, make_entry, write_corpus
 
+pytestmark = pytest.mark.dependency_groups("pretokenize")
+
 
 def _read_all(entry, name: str) -> dict[str, list]:
     """Merge one part per split of a format and read its samples back.

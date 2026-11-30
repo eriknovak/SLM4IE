@@ -7,6 +7,8 @@ from types import ModuleType
 
 import pytest
 
+pytestmark = pytest.mark.dependency_groups("analysis")
+
 _SCRIPT = (
     Path(__file__).resolve().parents[2]
     / "experiments"

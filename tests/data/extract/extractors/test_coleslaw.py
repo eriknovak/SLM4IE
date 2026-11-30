@@ -9,6 +9,8 @@ import pytest
 
 from slm4ie.data.extract.extractors.coleslaw import ColeslawExtractor
 
+pytestmark = pytest.mark.dependency_groups()
+
 
 def _write_jsonl(path: Path, records: List[dict]) -> None:
     """Write *records* as one JSON object per line to *path*."""

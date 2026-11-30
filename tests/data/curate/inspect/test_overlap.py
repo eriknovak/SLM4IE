@@ -9,6 +9,8 @@ import pytest
 import slm4ie.data.curate.inspect.overlap as overlap
 from slm4ie.data.curate.inspect.overlap import measure_overlap, normalize_url, sentence_units
 
+pytestmark = pytest.mark.dependency_groups("corpus")
+
 
 def _write(folder: Path, key: str, documents: List[Dict[str, Any]]) -> None:
     """Write *documents* as `extracted/<key>.jsonl`."""

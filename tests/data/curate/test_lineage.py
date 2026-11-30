@@ -20,6 +20,8 @@ from slm4ie.data.curate.lineage import (
     write_sentinel,
 )
 
+pytestmark = pytest.mark.dependency_groups()
+
 
 def test_write_then_read_sentinel_roundtrip(tmp_path: Path) -> None:
     """Writing and reading a sentinel returns the same structured data."""

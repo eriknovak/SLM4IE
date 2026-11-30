@@ -22,6 +22,8 @@ from slm4ie.tokenizers.hf_export import (
 from slm4ie.tokenizers.morphology import MorphLexicon, _add_to_lexicon, segment_form
 from slm4ie.tokenizers.registry import get_tokenizer
 
+pytestmark = pytest.mark.dependency_groups("tokenizers")
+
 _LEXICON_ENTRIES = [
     ("hiša", "hiša", "Ncfsn"),
     ("hiše", "hiša", "Ncfsg"),

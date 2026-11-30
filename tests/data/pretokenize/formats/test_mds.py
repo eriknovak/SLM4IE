@@ -5,7 +5,11 @@ from pathlib import Path
 
 import numpy as np
 
+import pytest
+
 from slm4ie.data.pretokenize.formats import Sample, get_format
+
+pytestmark = pytest.mark.dependency_groups("pretokenize")
 
 
 def _write_one_part(name: str, split_dir: Path, vocab_size: int) -> None:

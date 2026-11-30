@@ -9,6 +9,8 @@ import pytest
 from slm4ie.evaluation.backends import vllm as vllm_module
 from slm4ie.evaluation.backends.vllm import VllmBackend
 
+pytestmark = pytest.mark.dependency_groups()
+
 # ===============================
 # Test Data
 # ===============================

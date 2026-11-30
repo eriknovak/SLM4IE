@@ -8,6 +8,8 @@ import pytest
 from slm4ie.data.pretokenize.config import load_pretokenize_config
 from slm4ie.utils.parallel import WorkerSettings
 
+pytestmark = pytest.mark.dependency_groups("pretokenize")
+
 _CONFIG = dedent(
     """\
     roots:

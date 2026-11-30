@@ -25,6 +25,8 @@ from slm4ie.evaluation.scoring import (
     token_accuracy,
 )
 
+pytestmark = pytest.mark.dependency_groups("evaluation")
+
 # ===============================
 # Test Data
 # ===============================

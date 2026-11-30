@@ -22,6 +22,8 @@ from slm4ie.tokenizers.morphology import MorphemeSegmentation, build_morph_lexic
 from slm4ie.tokenizers.train import MLFLOW_LINK_FILENAME, log_train_runs, prepare_inputs, train_one
 from slm4ie.tokenizers.config import SweepConfig
 
+pytestmark = pytest.mark.dependency_groups("tokenizers")
+
 _CORPUS = [
     "hiša ob cesti",
     "hiše so lepe",

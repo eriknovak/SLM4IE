@@ -7,6 +7,8 @@ import pytest
 
 import scripts.finetune_encoders as finetune_encoders
 
+pytestmark = pytest.mark.dependency_groups("evaluation")
+
 # ===============================
 # Test Data
 # ===============================

@@ -8,6 +8,8 @@ import pytest
 
 from slm4ie.data.extract.metadata_table import MetadataTable
 
+pytestmark = pytest.mark.dependency_groups()
+
 
 # ---------------------------------------------------------------------------
 # Fixtures

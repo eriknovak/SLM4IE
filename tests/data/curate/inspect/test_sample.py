@@ -19,6 +19,8 @@ from slm4ie.data.curate.inspect.sample import (
 )
 from slm4ie.data.curate.stages import STAGE_DIRS
 
+pytestmark = pytest.mark.dependency_groups("corpus")
+
 _DATASET = "demo"
 
 

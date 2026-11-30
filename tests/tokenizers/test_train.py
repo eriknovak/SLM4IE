@@ -26,6 +26,8 @@ from slm4ie.tokenizers.train import (
 )
 from slm4ie.tokenizers.config import SweepConfig
 
+pytestmark = pytest.mark.dependency_groups("tokenizers")
+
 _CORPUS_LINES = [
     "hiša stoji ob cesti",
     "hiše so velike in lepe",

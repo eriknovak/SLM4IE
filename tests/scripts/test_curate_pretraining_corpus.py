@@ -4,6 +4,8 @@ import pytest
 
 import scripts.curate_pretraining_corpus as curate_cli
 
+pytestmark = pytest.mark.dependency_groups("corpus")
+
 #: Argument prefix every `run` invocation needs; `_load_yaml` is never called
 #: here, so the path only has to satisfy the required flag.
 RUN = ["run", "--config", "curation.yaml"]

@@ -15,6 +15,8 @@ import slm4ie.tokenizers.backends  # noqa: F401  (registers backends)
 from slm4ie.tokenizers.base import TrainContext
 from slm4ie.tokenizers.registry import get_tokenizer
 
+pytestmark = pytest.mark.dependency_groups("tokenizers")
+
 #: Small repeated Slovene corpus, enough for a tiny vocabulary to converge.
 _CORPUS: List[str] = [
     "hiša stoji ob cesti",

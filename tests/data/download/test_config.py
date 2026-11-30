@@ -13,6 +13,8 @@ from slm4ie.data.download.config import (
     validate_relations,
 )
 
+pytestmark = pytest.mark.dependency_groups()
+
 
 class TestDatasetConfig:
     """Tests for DatasetConfig dataclass."""

@@ -9,6 +9,8 @@ import pytest
 
 from slm4ie.data.archives import extract_archive, unpack_archives
 
+pytestmark = pytest.mark.dependency_groups("data")
+
 
 class TestExtractArchive:
     """Tests for extract_archive function."""

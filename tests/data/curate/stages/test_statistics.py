@@ -20,6 +20,8 @@ from slm4ie.data.curate.stages.statistics import (  # noqa: E402
     build_statistics_executors,
 )
 
+pytestmark = pytest.mark.dependency_groups("corpus")
+
 
 def _doc(text: str, *, dataset: str, domain: str, doc_id: str) -> Document:
     """Build a Document carrying the metadata CorpusStats reads."""

@@ -30,6 +30,8 @@ from slm4ie.data.tasks.run import (
 from slm4ie.data.tasks.config import load_tasks_config
 from slm4ie.data.tasks.converters.spans import SpansConverter
 
+pytestmark = pytest.mark.dependency_groups("data", "tracking")
+
 
 def _write_jsonl(path: Path, records: List[Dict[str, Any]]) -> None:
     """Write *records* as JSONL to *path*, creating parents.

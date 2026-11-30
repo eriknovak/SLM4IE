@@ -14,6 +14,8 @@ from slm4ie.data.curate.inspect.domains import (
     score_text,
 )
 
+pytestmark = pytest.mark.dependency_groups()
+
 CONFIG: Dict[str, Any] = {
     "weights": {"strong": 3, "weak": 1},
     "lexicons": {

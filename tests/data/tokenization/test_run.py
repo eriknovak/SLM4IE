@@ -9,6 +9,8 @@ import pytest
 from slm4ie.data.tokenization import run as tokenization
 from tests.data.tokenization.lexicons.test_sloleks import _write_sample
 
+pytestmark = pytest.mark.dependency_groups("data")
+
 
 class TestToTokenizerEvalConverter:
     """Integration tests for slm4ie/data/tokenization/run.py."""

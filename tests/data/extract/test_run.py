@@ -20,6 +20,8 @@ from slm4ie.data.extract.run import (
     load_extract_config,
 )
 
+pytestmark = pytest.mark.dependency_groups("data", "tracking")
+
 _STUB_DOC = Document(
     text="stub text",
     source="stub",

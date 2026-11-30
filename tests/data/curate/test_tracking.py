@@ -17,6 +17,8 @@ from slm4ie.data.curate.stages import (
     STAGE_NAMES,
 )
 
+pytestmark = pytest.mark.dependency_groups("tracking")
+
 DATASETS = ("alpha", "beta")
 
 

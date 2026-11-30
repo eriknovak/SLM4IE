@@ -30,15 +30,27 @@ than synonyms when writing code, configs or records.
   `uv run <cmd>` to execute scripts. Do not invoke `pip` directly.
 - Dependencies are **named groups**, not extras: `uv sync` gives base + `dev`,
   and each workstream adds its own (`data`, `corpus`, `tokenizers`,
-  `pretokenize`, `analysis`, all of which pull in `tracking` for MLflow;
+  `pretokenize`, `analysis`; all but `data` pull in `tracking` for MLflow;
   `docs` builds the showcase site). `pretokenize` installs alongside
   `tokenizers`, so one environment exports tokenizers and converts the corpus.
 - **Ruff** is configured with `line-length = 120`, `target-version = "py313"`,
   double quotes, `docstring-code-format = true`. Match this when generating
   code; do not raise the line length.
-- **pytest** lives under `tests/`. Run `uv run pytest` (or a path subset);
-  end-to-end pipeline runs carry the `slow` marker, so `-m "not slow"` skips
-  them.
+- **pytest** lives under `tests/`. Run the whole suite with
+  `uv run python scripts/run_test_suite.py run`. The `evaluation` group
+  conflicts with `data`, `corpus`, `tokenizers`, `embeddings` and `pretokenize`,
+  so no one environment holds every test's imports;
+  the script packs the modules into passes and gives each pass its own
+  environment under `.venv-tests/`. `plan` lists the passes (`--json` emits the
+  CI matrix), `--pass N` runs one, `--skip-group G` leaves out the modules
+  needing `G`, and trailing paths limit the run to the passes holding them.
+  End-to-end pipeline runs carry the `slow` marker and run only with `--slow`.
+  `uv run pytest <path>` still works for a subset, in an environment that
+  holds that subset's groups.
+- Every test module declares its dependency groups with
+  `pytestmark = pytest.mark.dependency_groups("evaluation")`, or with no
+  arguments when it needs only the base install. An undeclared module fails
+  the run. CI runs one job per pass and skips the `analysis` group.
 
 ## Repository layout
 
@@ -50,6 +62,7 @@ scripts/     Thin CLI wrappers around slm4ie/. Argument parsing + config load.
              One script per pipeline, named verb + object, with one subcommand
              per step: prepare_datasets, curate_pretraining_corpus,
              sweep_tokenizers, pretokenize_corpus, finetune_encoders.
+             run_test_suite is the one non-pipeline script: it runs the tests.
 configs/     Shared registries only: the dataset catalogs, the task registry,
              the curation settings, the tokenizer sweep, the pretokenize
              registry and the shared fine-tuning config, each named for

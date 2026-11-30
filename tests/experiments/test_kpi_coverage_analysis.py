@@ -9,6 +9,8 @@ from typing import Any, Dict, List, Tuple
 
 import pytest
 
+pytestmark = pytest.mark.dependency_groups("corpus", "analysis")
+
 _SCRIPT = (
     Path(__file__).resolve().parents[2]
     / "experiments"

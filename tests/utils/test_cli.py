@@ -6,6 +6,8 @@ import pytest
 
 from slm4ie.utils.cli import add_tags, parse_tags
 
+pytestmark = pytest.mark.dependency_groups()
+
 # ===============================
 # --tag
 # ===============================
