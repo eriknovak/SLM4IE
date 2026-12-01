@@ -1,66 +1,66 @@
 metric,slice,forms,lexemes
-boundary F1,manual forms,163954,16795
-frequency-weighted boundary F1,manual forms,163954,16795
+boundary F1,manual forms,166662,16952
+frequency-weighted boundary F1,manual forms,166662,16952
 stem integrity,manual forms,166782,16978
 ending integrity,manual forms,156976,16704
 paradigm consistency,manual forms,166442,16638
 tokens per form,manual forms,166782,16978
 Morph-Edit-Distance,manual forms,166782,16978
-"frequency-weighted boundary F1, multi-token forms",manual forms,148977,16693
+"frequency-weighted boundary F1, multi-token forms",manual forms,166373,16951
 share of weight on one-token forms,manual forms,166782,16978
-"boundary F1, seen lexemes",manual forms,148667,15161
+"boundary F1, seen lexemes",manual forms,151369,15317
 "tokens per form, seen lexemes",manual forms,151489,15343
-"boundary F1, unseen lexemes",manual forms,15287,1634
+"boundary F1, unseen lexemes",manual forms,15293,1635
 "tokens per form, unseen lexemes",manual forms,15293,1635
-boundary F1,all forms,532633,60949
-frequency-weighted boundary F1,all forms,532633,60949
+boundary F1,all forms,537026,61288
+frequency-weighted boundary F1,all forms,537026,61288
 stem integrity,all forms,537157,61319
 ending integrity,all forms,498346,59277
 paradigm consistency,all forms,534310,58472
 tokens per form,all forms,537157,61319
 Morph-Edit-Distance,all forms,537157,61319
-"frequency-weighted boundary F1, multi-token forms",all forms,516271,60763
+"frequency-weighted boundary F1, multi-token forms",all forms,536729,61286
 share of weight on one-token forms,all forms,537157,61319
-"boundary F1, seen lexemes",all forms,413485,45665
+"boundary F1, seen lexemes",all forms,417811,45985
 "tokens per form, seen lexemes",all forms,417942,46016
-"boundary F1, unseen lexemes",all forms,119148,15284
+"boundary F1, unseen lexemes",all forms,119215,15303
 "tokens per form, unseen lexemes",all forms,119215,15303
-boundary F1,manual nouns,73741,9694
-frequency-weighted boundary F1,manual nouns,73741,9694
+boundary F1,manual nouns,75636,9785
+frequency-weighted boundary F1,manual nouns,75636,9785
 stem integrity,manual nouns,75708,9792
 ending integrity,manual nouns,68316,9660
 paradigm consistency,manual nouns,75512,9596
 tokens per form,manual nouns,75708,9792
 Morph-Edit-Distance,manual nouns,75708,9792
-"frequency-weighted boundary F1, multi-token forms",manual nouns,66771,9594
+"frequency-weighted boundary F1, multi-token forms",manual nouns,75438,9784
 share of weight on one-token forms,manual nouns,75708,9792
-"boundary F1, seen lexemes",manual nouns,65497,8652
+"boundary F1, seen lexemes",manual nouns,67386,8742
 "tokens per form, seen lexemes",manual nouns,67458,8749
-"boundary F1, unseen lexemes",manual nouns,8244,1042
+"boundary F1, unseen lexemes",manual nouns,8250,1043
 "tokens per form, unseen lexemes",manual nouns,8250,1043
-boundary F1,manual adjectives,59472,5283
-frequency-weighted boundary F1,manual adjectives,59472,5283
+boundary F1,manual adjectives,59907,5286
+frequency-weighted boundary F1,manual adjectives,59907,5286
 stem integrity,manual adjectives,59910,5286
 ending integrity,manual adjectives,58505,5279
 paradigm consistency,manual adjectives,59901,5277
 tokens per form,manual adjectives,59910,5286
 Morph-Edit-Distance,manual adjectives,59910,5286
-"frequency-weighted boundary F1, multi-token forms",manual adjectives,54322,5280
+"frequency-weighted boundary F1, multi-token forms",manual adjectives,59865,5286
 share of weight on one-token forms,manual adjectives,59910,5286
-"boundary F1, seen lexemes",manual adjectives,54673,4824
+"boundary F1, seen lexemes",manual adjectives,55108,4827
 "tokens per form, seen lexemes",manual adjectives,55111,4827
 "boundary F1, unseen lexemes",manual adjectives,4799,459
 "tokens per form, unseen lexemes",manual adjectives,4799,459
-boundary F1,manual verbs,30682,1769
-frequency-weighted boundary F1,manual verbs,30682,1769
+boundary F1,manual verbs,30998,1770
+frequency-weighted boundary F1,manual verbs,30998,1770
 stem integrity,manual verbs,31024,1770
 ending integrity,manual verbs,30150,1769
 paradigm consistency,manual verbs,31022,1768
 tokens per form,manual verbs,31024,1770
 Morph-Edit-Distance,manual verbs,31024,1770
-"frequency-weighted boundary F1, multi-token forms",manual verbs,27828,1767
+"frequency-weighted boundary F1, multi-token forms",manual verbs,30950,1770
 share of weight on one-token forms,manual verbs,31024,1770
-"boundary F1, seen lexemes",manual verbs,28439,1637
+"boundary F1, seen lexemes",manual verbs,28755,1638
 "tokens per form, seen lexemes",manual verbs,28781,1638
 "boundary F1, unseen lexemes",manual verbs,2243,132
 "tokens per form, unseen lexemes",manual verbs,2243,132

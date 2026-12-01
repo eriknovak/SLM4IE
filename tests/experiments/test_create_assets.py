@@ -140,13 +140,17 @@ def test_wide_figure_passed_two_column_is_checked_at_one_column(tmp_path: Path) 
     assert create_assets.read_stamp(path)["width"] == "one-column"
 
 
+# wide enough that 10.5-pt tick labels fall under the floor at one column, narrow enough to pass at full width
+TOO_WIDE_FOR_ONE_COLUMN = (10.4, 4.8)
+
+
 def test_wide_figure_past_one_column_passes_only_at_full_width(tmp_path: Path) -> None:
     """A figure too wide for one column is refused by default and written when passed full-width."""
     path = tmp_path / "figures" / "documents-by-label.svg"
     path.parent.mkdir()
     with pytest.raises(create_assets.FigureCheckError, match="FIG-005"):
-        create_assets.save_figure(lambda: bar_chart((8.4, 4.0)), path)
-    create_assets.save_figure(lambda: bar_chart((8.4, 4.0)), path, width="full-width")
+        create_assets.save_figure(lambda: bar_chart(TOO_WIDE_FOR_ONE_COLUMN), path)
+    create_assets.save_figure(lambda: bar_chart(TOO_WIDE_FOR_ONE_COLUMN), path, width="full-width")
     assert create_assets.read_stamp(path)["width"] == "full-width"
 
 

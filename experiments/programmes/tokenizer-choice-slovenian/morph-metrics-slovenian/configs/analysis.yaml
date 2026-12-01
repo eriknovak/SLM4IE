@@ -25,9 +25,10 @@
 #     against boundary F1 and, in absolute value, tokens per form (D4, D8).
 #   paths.inflection, heldout_lexeme_share  the parent's lexeme split, rebuilt
 #     only to audit that no held-out form sits in the morpheme table.
-#   scoring.max_workers tokenizers scored at once.
+#   scoring.max_workers processes at once: tokenizers scored, and chunks of the
+#     training sample searched by `data`.
 #
-# Run: uv run --group analysis python experiments/programmes/tokenizer-choice-slovenian/morph-metrics-slovenian/analysis.py {data,scores}
+# Run: uv run --group analysis python experiments/programmes/tokenizer-choice-slovenian/morph-metrics-slovenian/analysis.py {data,scores,figures}
 
 paths:
   gold: /vault/data/SLM4IE/experiments/validation/morph-gold-slovenian/final/morph-golds-heldout-forms/sloleks.jsonl.gz

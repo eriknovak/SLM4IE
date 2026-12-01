@@ -9,7 +9,7 @@ variants:
   stem-integrity:
     round: R1
     parent: boundary-f1
-    what: the share of forms whose stem holds no token boundary
+    what: the share of forms whose stem is exactly one token, cut off from the ending when the form has one
   ending-integrity:
     round: R1
     parent: boundary-f1
@@ -23,7 +23,7 @@ variants:
     round: R1
     parent: boundary-f1
     what: morpheme-boundary F1 on seen held-out lexemes minus on lexemes none of whose forms occur in the training sample
-    changes: {forms: seen against unseen lexemes, reweighted to one word-class mix}
+    changes: {forms: "seen against unseen lexemes, reweighted to one word-class mix"}
   tokens-per-form:
     round: R1
     parent: boundary-f1

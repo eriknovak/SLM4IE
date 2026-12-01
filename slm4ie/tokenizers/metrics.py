@@ -46,6 +46,9 @@ METRIC_DIRECTIONS: dict[str, str] = {
     "tokens_per_form": "lower",
 }
 
+#: Marks a per-form stat that does not apply: an untiled form, or the ending of a form without one.
+SKIPPED = -1
+
 
 # ===============================
 # Corpus metrics
@@ -529,7 +532,7 @@ def morph_part_stats(
 
     Returns:
         Keys `valid` (1 when the form tiled), `n_tokens`, `stem_intact` and
-            `ending_intact` (each 0 or 1, or -1 when skipped: an invalid form,
+            `ending_intact` (each 0 or 1, or `SKIPPED` when skipped: an invalid form,
             or a form without an ending for `ending_intact`) and `stem_cut`
             (a tuple of pieces, empty for an invalid form).
 
@@ -543,7 +546,7 @@ def morph_part_stats(
         stem_end = _ending_start(segmentation)
         spans = _token_spans(tokenizer, segmentation.form)
         if spans is None:
-            for key, skipped in (("valid", 0), ("n_tokens", 0), ("stem_intact", -1), ("ending_intact", -1)):
+            for key, skipped in (("valid", 0), ("n_tokens", 0), ("stem_intact", SKIPPED), ("ending_intact", SKIPPED)):
                 stats[key].append(skipped)
             stats["stem_cut"].append(())
             continue
@@ -555,7 +558,7 @@ def morph_part_stats(
         stats["valid"].append(1)
         stats["n_tokens"].append(len(spans))
         stats["stem_intact"].append(int(not inside_stem and (not has_ending or stem_end in boundaries)))
-        stats["ending_intact"].append(int(stem_end in boundaries and not inside_ending) if has_ending else -1)
+        stats["ending_intact"].append(int(stem_end in boundaries and not inside_ending) if has_ending else SKIPPED)
         stats["stem_cut"].append(tuple(piece for piece, start, _end in spans if start < stem_end))
     return stats
 

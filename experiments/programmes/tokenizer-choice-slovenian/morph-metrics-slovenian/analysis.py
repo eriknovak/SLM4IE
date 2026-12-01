@@ -21,8 +21,10 @@ Run it with:
     uv run --group analysis python experiments/programmes/tokenizer-choice-slovenian/morph-metrics-slovenian/analysis.py data
     uv run --group analysis python experiments/programmes/tokenizer-choice-slovenian/morph-metrics-slovenian/analysis.py scores
 
-The `figures` step redraws the figures from the committed tables alone, as
-`scores` does once its tables are written; it needs no tokenizers.
+`data --force` searches the training sample again although its flags exist;
+`scores --force` rescores the tokenizers already cached. The `figures` step
+redraws the figures from the committed tables alone, as `scores` does once its
+tables are written; it needs no tokenizers.
 """
 
 import argparse
@@ -36,14 +38,14 @@ import math
 import re
 import sys
 from collections.abc import Iterable, Iterator
-from multiprocessing import Pool
+import multiprocessing
 from pathlib import Path
 from typing import Any
 
 import numpy as np
-from datachart.charts import LineChart, ScatterChart
-from datachart.config import config as chart_config
-from datachart.constants import EMPHASIS, LEGEND_LOCATION, LINE_MARKER, LINE_STYLE, SHOW_GRID
+from matplotlib.ticker import MultipleLocator
+from datachart.charts import ForestChart, LineChart
+from datachart.constants import LEGEND_LOCATION, LINE_MARKER, LINE_STYLE, SHOW_GRID, SORT
 from datachart.utils import Grid
 from scipy.stats import kendalltau
 from tqdm import tqdm
@@ -51,8 +53,16 @@ from tqdm import tqdm
 from slm4ie.tokenizers import stats as st
 from slm4ie.tokenizers.corpus import iter_sample
 from slm4ie.tokenizers.evaluate import load_tokenizer_artifact
-from slm4ie.tokenizers.metrics import morph_consistency_over, morph_form_stats, morph_part_stats, paradigm_consistency
+from slm4ie.tokenizers.metrics import (
+    METRIC_DIRECTIONS,
+    SKIPPED,
+    morph_consistency_over,
+    morph_form_stats,
+    morph_part_stats,
+    paradigm_consistency,
+)
 from slm4ie.tokenizers.morphology import MorphemeSegmentation, load_lexicon, split_lexemes
+from slm4ie.tokenizers.train import parse_sweep_run_key
 from slm4ie.utils.config import load_yaml
 from slm4ie.utils.io import open_output, open_text_stream
 from slm4ie.utils.parallel import run_parallel
@@ -88,6 +98,8 @@ WORD_CLASSES = {"S": "noun", "P": "adjective", "G": "verb", "R": "adverb"}
 WORD = re.compile(r"(?:[^\W_]|-)+")
 # documents per chunk when searching the training sample
 CHUNK_DOCS = 5000
+# a metric's point value per tokenizer and its `(draws, tokenizers)` bootstrap values
+Result = tuple[np.ndarray, np.ndarray]
 # the candidate metric each tested clause reads
 CLAUSE_METRICS = {
     "H1": "paradigm_consistency",
@@ -259,7 +271,8 @@ def find_forms_in_sample(path: Path, forms: Iterable[str], workers: int) -> set[
     _FORM_KEYS.clear()
     _FORM_KEYS.update(form.lower() for form in forms)
     found: set[str] = set()
-    with Pool(workers) as pool:
+    # fork, so the workers inherit _FORM_KEYS; forkserver would start them empty
+    with multiprocessing.get_context("fork").Pool(workers) as pool:
         chunks = pool.imap_unordered(_words_found, _chunks(iter_sample(path), CHUNK_DOCS))
         for chunk_found in tqdm(chunks, desc=f"search {path.name}", unit="chunk"):
             found |= chunk_found
@@ -280,6 +293,35 @@ def lexeme_presence(gold: list[MorphemeSegmentation], found: set[str]) -> dict[s
     for segmentation in gold:
         seen[segmentation.lexeme] = seen.get(segmentation.lexeme, False) or segmentation.form.lower() in found
     return seen
+
+
+def presence_key(cfg: AnalysisConfig) -> str:
+    """Hash what the seen-or-unseen flags depend on: the gold, the training sample and the word rule.
+
+    Args:
+        cfg: The analysis config.
+
+    Returns:
+        A SHA-256 hex digest.
+    """
+    sample_sources = cfg.train_sample.with_name(cfg.train_sample.name + ".sources.json")
+    parts = [file_sha256(cfg.gold), file_sha256(sample_sources), WORD.pattern]
+    return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
+
+
+def presence_is_current(cfg: AnalysisConfig) -> bool:
+    """Tell whether the flags file exists and was made from the current inputs.
+
+    Args:
+        cfg: The analysis config.
+
+    Returns:
+        True when the flags and their key file exist and the key matches.
+    """
+    key_file = cfg.lexeme_presence.with_name(cfg.lexeme_presence.name + ".key.json")
+    if not cfg.lexeme_presence.exists() or not key_file.exists():
+        return False
+    return json.loads(key_file.read_text(encoding="utf-8")).get("cache_key") == presence_key(cfg)
 
 
 def save_presence(presence: dict[str, bool], path: Path) -> Path:
@@ -389,9 +431,11 @@ def build_data(cfg: AnalysisConfig, force: bool) -> None:
     """
     # flag the lexemes, unless already flagged
     gold = list(load_lexicon(cfg.gold).by_form.values())
-    if force or not cfg.lexeme_presence.exists():
+    if force or not presence_is_current(cfg):
         found = find_forms_in_sample(cfg.train_sample, (segmentation.form for segmentation in gold), cfg.max_workers)
         save_presence(lexeme_presence(gold, found), cfg.lexeme_presence)
+        key_file = cfg.lexeme_presence.with_name(cfg.lexeme_presence.name + ".key.json")
+        key_file.write_text(json.dumps({"cache_key": presence_key(cfg)}), encoding="utf-8")
     presence = load_presence(cfg.lexeme_presence)
 
     # write the dataset statistics
@@ -513,9 +557,8 @@ def score_tokenizer(key: str, *, tokenizers_root: Path, cache_dir: Path, digest:
     tokenizer = load_tokenizer_artifact(tokenizers_root / key)
     arrays = {stat: np.asarray(values, dtype=np.int16) for stat, values in morph_form_stats(tokenizer, _GOLD).items()}
 
-    # token count and cut per form
+    # cut per form
     spans = [tokenizer.encode_offsets(segmentation.form) for segmentation in _GOLD]
-    arrays["n_tokens"] = np.asarray([len(form_spans) for form_spans in spans], dtype=np.int16)
     arrays["cut"] = np.asarray(
         [cut_digest(form_spans, len(segmentation.form)) for form_spans, segmentation in zip(spans, _GOLD)],
         dtype=np.int64,
@@ -523,6 +566,7 @@ def score_tokenizer(key: str, *, tokenizers_root: Path, cache_dir: Path, digest:
 
     # stem and ending integrity and the stem cut per form (M2)
     parts = morph_part_stats(tokenizer, _GOLD)
+    arrays["n_tokens"] = np.asarray(parts["n_tokens"], dtype=np.int16)
     arrays["stem_intact"] = np.asarray(parts["stem_intact"], dtype=np.int8)
     arrays["ending_intact"] = np.asarray(parts["ending_intact"], dtype=np.int8)
     arrays["stem_cut"] = np.asarray([value_digest(cut) for cut in parts["stem_cut"]], dtype=np.int64)
@@ -722,7 +766,7 @@ def metric_ratios(
         "boundary_f1": (f1_top, f1_bottom),
         "weighted_boundary_f1": (f1_top * forms.weights[mask], f1_bottom * forms.weights[mask]),
         "stem_integrity": (scores["stem_intact"][:, mask].astype(float), ones),
-        "ending_integrity": (np.where(ending > 0, 1.0, 0.0), np.where(ending >= 0, 1.0, 0.0)),
+        "ending_integrity": (np.where(ending == 1, 1.0, 0.0), np.where(ending != SKIPPED, 1.0, 0.0)),
         "paradigm_consistency": paradigm_ratio(scores["stem_cut"][:, mask], units),
         "tokens_per_form": (scores["n_tokens"][:, mask].astype(float), ones),
         "morph_edit_distance": (scores["edit"][:, mask].astype(float), ones),
@@ -920,7 +964,19 @@ def algorithm_of(key: str) -> str:
     Returns:
         The algorithm.
     """
-    return key.rsplit("-", 1)[0]
+    return parse_sweep_run_key(key)[0]
+
+
+def vocab_size_of(key: str) -> int:
+    """Return the vocabulary size of a run key.
+
+    Args:
+        key: Run key, `<algorithm>-<vocab size>`.
+
+    Returns:
+        The vocabulary size.
+    """
+    return parse_sweep_run_key(key)[1]
 
 
 def tied_pair_rows(
@@ -941,12 +997,12 @@ def tied_pair_rows(
         {
             "tokenizer_a": keys[first],
             "tokenizer_b": keys[second],
-            "f1_a": round(float(point[first]), 4),
-            "f1_b": round(float(point[second]), 4),
-            "difference": round(difference, 4),
-            "ci_low": round(low, 4),
-            "ci_high": round(high, 4),
-            "same_algorithm": algorithm_of(keys[first]) == algorithm_of(keys[second]),
+            "f1_a": float(point[first]),
+            "f1_b": float(point[second]),
+            "difference": difference,
+            "ci_low": low,
+            "ci_high": high,
+            "same_algorithm": "yes" if algorithm_of(keys[first]) == algorithm_of(keys[second]) else "no",
         }
         for first, second, difference, low, high in comparisons
         if is_tied(low, high, margin)
@@ -975,8 +1031,6 @@ def merged_group_rows(keys: tuple[str, ...], groups: list[list[int]]) -> list[di
 # ===============================
 # Clause Readings (M4)
 # ===============================
-
-Result = tuple[np.ndarray, np.ndarray]
 
 
 def save_table_rows(path: Path, rows: list[dict[str, Any]]) -> None:
@@ -1021,20 +1075,20 @@ def bootstrap_slice(
 
     Returns:
         Metric name to its point value per tokenizer and its bootstrap
-            values, and metric name to the forms and lexemes every tokenizer
-            scores on it.
+            values, and metric name to the forms and lexemes that enter its
+            ratio for at least one tokenizer.
     """
     _, units = np.unique(forms.lexemes[mask], return_inverse=True)
     ratios = metric_ratios(scores, forms, mask, units)
     coverage = {}
     for name, (_numerator, denominator) in ratios.items():
-        scored = (denominator > 0).all(axis=0)
+        scored = (denominator > 0).any(axis=0)
         coverage[name] = (int(scored.sum()), len(np.unique(units[scored])))
     return bootstrap_ratios(ratios, units, cfg.n_resamples, cfg.seed), coverage
 
 
-def coverage_rows(coverage: dict[str, dict[str, tuple[int, int]]]) -> list[dict]:
-    """Table the forms and lexemes every tokenizer scores, per slice and metric.
+def coverage_rows(coverage: dict[str, dict[str, tuple[int, int]]]) -> list[dict[str, Any]]:
+    """Table the forms and lexemes that enter each metric, per slice.
 
     Args:
         coverage: Slice name to metric name to its forms and lexemes.
@@ -1069,7 +1123,7 @@ def fixed_size_tau(first: np.ndarray, second: np.ndarray, sizes: np.ndarray) -> 
     return agree.sum(axis=1) / len(pairs)
 
 
-def fixed_size_rows(keys: tuple[str, ...], metrics: dict[str, Result], ci_level: float) -> list[dict]:
+def fixed_size_rows(keys: tuple[str, ...], metrics: dict[str, Result], ci_level: float) -> list[dict[str, Any]]:
     """Table each candidate's agreement with boundary F1 and tokens per form among tokenizers of one size.
 
     Read beside the clauses and set after the results were seen: the pooled
@@ -1084,7 +1138,7 @@ def fixed_size_rows(keys: tuple[str, ...], metrics: dict[str, Result], ci_level:
     Returns:
         One row per candidate and reference.
     """
-    sizes = np.asarray([int(key.rsplit("-", 1)[1]) for key in keys])
+    sizes = np.asarray([vocab_size_of(key) for key in keys])
     pairs = sum(int(a == b) for i, a in enumerate(sizes) for b in sizes[i + 1 :])
     rows = []
     for clause, candidate in CLAUSE_METRICS.items():
@@ -1106,7 +1160,9 @@ def fixed_size_rows(keys: tuple[str, ...], metrics: dict[str, Result], ci_level:
     return rows
 
 
-def tie_count_rows(comparisons: list[tuple[int, int, float, float, float]], unpaired: int, margin: float) -> list:
+def tie_count_rows(
+    comparisons: list[tuple[int, int, float, float, float]], unpaired: int, margin: float
+) -> list[dict[str, Any]]:
     """Table the comparisons boundary F1 leaves unseparated under each rule.
 
     Args:
@@ -1132,7 +1188,7 @@ def tie_count_rows(comparisons: list[tuple[int, int, float, float, float]], unpa
     ]
 
 
-def metric_rows(keys: tuple[str, ...], results: dict[str, dict[str, Result]], ci_level: float) -> list[dict]:
+def metric_rows(keys: tuple[str, ...], results: dict[str, dict[str, Result]], ci_level: float) -> list[dict[str, Any]]:
     """Table every metric of every tokenizer on every slice, with its interval.
 
     Args:
@@ -1152,7 +1208,7 @@ def metric_rows(keys: tuple[str, ...], results: dict[str, dict[str, Result]], ci
                     {
                         "tokenizer": key,
                         "algorithm": algorithm_of(key),
-                        "vocab_size": int(key.rsplit("-", 1)[1]),
+                        "vocab_size": vocab_size_of(key),
                         "slice": slice_name,
                         "metric": METRIC_LABELS[metric],
                         "value": float(point[index]),
@@ -1165,7 +1221,7 @@ def metric_rows(keys: tuple[str, ...], results: dict[str, dict[str, Result]], ci
 
 def separation_rows(
     keys: tuple[str, ...], tied: list[tuple[int, int]], metrics: dict[str, Result], ci_level: float
-) -> list[dict]:
+) -> list[dict[str, Any]]:
     """Read each tied comparison on boundary F1 and every candidate by the paired interval.
 
     Args:
@@ -1179,7 +1235,7 @@ def separation_rows(
             first tokenizer minus the second.
     """
     rows = []
-    for metric in ("boundary_f1", *CLAUSE_METRICS.values(), "tokens_per_form"):
+    for metric in STEP_METRICS:
         point, draws = metrics[metric]
         for first, second in tied:
             low, high = st.percentile_ci(draws[:, first] - draws[:, second], ci_level)
@@ -1226,7 +1282,7 @@ def morph_consistency_result(summaries: list[dict[str, Any]]) -> Result:
     return point, point[np.newaxis, :]
 
 
-def rank_agreement_rows(metrics: dict[str, Result], members: list[int], ci_level: float) -> list[dict]:
+def rank_agreement_rows(metrics: dict[str, Result], members: list[int], ci_level: float) -> list[dict[str, Any]]:
     """Table Kendall's tau-b of every candidate against each reference metric.
 
     Args:
@@ -1257,7 +1313,9 @@ def rank_agreement_rows(metrics: dict[str, Result], members: list[int], ci_level
     return rows
 
 
-def bar_outcome(separated: int, needed: int, tau_f1: tuple[float, float], tau_tokens: tuple[float, float], bar: float):
+def bar_outcome(
+    separated: int, needed: int, tau_f1: tuple[float, float], tau_tokens: tuple[float, float], bar: float
+) -> str:
     """Read one tested clause by its rule (D4).
 
     Args:
@@ -1279,7 +1337,7 @@ def bar_outcome(separated: int, needed: int, tau_f1: tuple[float, float], tau_to
 
 def clause_rows(
     separations: list[dict], metrics: dict[str, Result], members: list[int], n_tied: int, cfg: AnalysisConfig
-) -> list[dict]:
+) -> list[dict[str, Any]]:
     """Read H1 to H4: the share of tied comparisons separated and the two tau-b intervals.
 
     Args:
@@ -1339,7 +1397,7 @@ def step_reading(low: float, high: float) -> str:
     return "within its interval"
 
 
-def size_step_rows(keys: tuple[str, ...], metrics: dict[str, Result], ci_level: float) -> list[dict]:
+def size_step_rows(keys: tuple[str, ...], metrics: dict[str, Result], ci_level: float) -> list[dict[str, Any]]:
     """Read each metric's change between neighbouring vocabulary sizes per algorithm (Q1).
 
     Args:
@@ -1361,7 +1419,7 @@ def size_step_rows(keys: tuple[str, ...], metrics: dict[str, Result], ci_level: 
                 {
                     "metric": METRIC_LABELS[metric],
                     "algorithm": algorithm_of(keys[index]),
-                    "step": f"{keys[index - 1].rsplit('-', 1)[1]} to {keys[index].rsplit('-', 1)[1]}",
+                    "step": f"{vocab_size_of(keys[index - 1])} to {vocab_size_of(keys[index])}",
                     "difference": float(point[index] - point[index - 1]),
                     "ci_low": low,
                     "ci_high": high,
@@ -1371,7 +1429,7 @@ def size_step_rows(keys: tuple[str, ...], metrics: dict[str, Result], ci_level: 
     return rows
 
 
-def unseen_gap_rows(keys: tuple[str, ...], metrics: dict[str, Result], ci_level: float) -> list[dict]:
+def unseen_gap_rows(keys: tuple[str, ...], metrics: dict[str, Result], ci_level: float) -> list[dict[str, Any]]:
     """Table each tokenizer's boundary F1 on seen minus unseen lexemes, with its paired interval (Q2).
 
     Args:
@@ -1402,7 +1460,7 @@ def unseen_gap_rows(keys: tuple[str, ...], metrics: dict[str, Result], ci_level:
     return sorted(rows, key=lambda row: -row["gap"])
 
 
-def measured_rows(gaps: list[dict]) -> list[dict]:
+def measured_rows(gaps: list[dict]) -> list[dict[str, Any]]:
     """Write the clause-readings rows of the two measured clauses.
 
     Q2 gets one row per tokenizer; Q1 is read in its own table, so it gets one
@@ -1442,7 +1500,9 @@ def measured_rows(gaps: list[dict]) -> list[dict]:
     return rows
 
 
-def audit_rows(cfg: AnalysisConfig, forms: FormTable, gold: list[MorphemeSegmentation], unseen_lexemes: int) -> list:
+def audit_rows(
+    cfg: AnalysisConfig, forms: FormTable, gold: list[MorphemeSegmentation], unseen_lexemes: int
+) -> list[dict[str, Any]]:
     """Count what the critique checks for leakage and thin cells.
 
     Args:
@@ -1475,7 +1535,7 @@ def audit_rows(cfg: AnalysisConfig, forms: FormTable, gold: list[MorphemeSegment
     ]
 
 
-def candidate_curve_rows(metric_table: list[dict]) -> list[dict]:
+def candidate_curve_rows(metric_table: list[dict]) -> list[dict[str, Any]]:
     """Keep the manual-forms values of the candidates and tokens per form, for the Q1 figure.
 
     Args:
@@ -1514,18 +1574,20 @@ ALGORITHM_MARKERS = {
     "morphbpe": LINE_MARKER.TRIANGLE_DOWN,
     "morphpiece": LINE_MARKER.PENTAGON,
 }
-# the reference metrics the decision figure draws, each with its row offset and marker
-DECISION_REFERENCES = {"boundary F1": (0.15, LINE_MARKER.CIRCLE), "tokens per form": (-0.15, LINE_MARKER.DIAMOND)}
-# the panel title, unit and better direction of each curve panel, the control first
-CURVE_PANELS = {
-    "tokens per form": ("Tokens per form (control)", "Tokens per form\n(count, lower is better)"),
-    "paradigm consistency": ("Paradigm consistency", "Share of forms\n(higher is better)"),
-    "stem integrity": ("Stem integrity", "Share of forms\n(higher is better)"),
-    "ending integrity": ("Ending integrity", "Share of forms\n(higher is better)"),
-    "frequency-weighted boundary F1": ("Frequency-weighted boundary F1", "F1\n(higher is better)"),
-}
+# the reference metrics the decision figure draws for each candidate
+DECISION_REFERENCES = ("boundary F1", "tokens per form")
+# per curve panel, the metric, the key of its better direction, its title and its unit; the control first
+CURVE_PANELS = (
+    ("tokens_per_form", "tokens_per_form", "Tokens per form (control)", "Tokens per form\n(count, {} is better)"),
+    ("paradigm_consistency", "paradigm_consistency", "Paradigm consistency", "Share of forms\n({} is better)"),
+    ("stem_integrity", "stem_integrity", "Stem integrity", "Share of forms\n({} is better)"),
+    ("ending_integrity", "ending_integrity", "Ending integrity", "Share of forms\n({} is better)"),
+    ("weighted_boundary_f1", "morph_score_f1", "Weighted boundary F1", "F1\n({} is better)"),
+)
 # the legend above the axes, clear of the tick labels and the axis title
 LEGEND_ABOVE = LEGEND_LOCATION.OUTSIDE_TOP
+# the tick step of the decision figure's tau axis
+TAU_TICK_STEP = 0.5
 # room left and right of the first and last vocabulary size
 VOCAB_AXIS_PAD = 0.25
 
@@ -1539,8 +1601,8 @@ def tokenizer_label(key: str) -> str:
     Returns:
         The algorithm's name and the size in thousands.
     """
-    algorithm, size = key.rsplit("-", 1)
-    return f"{ALGORITHM_LABELS[algorithm]} {int(size) // 1000}k"
+    algorithm, size = parse_sweep_run_key(key)
+    return f"{ALGORITHM_LABELS[algorithm]} {size // 1000}k"
 
 
 def read_table(path: Path) -> list[dict[str, Any]]:
@@ -1568,59 +1630,52 @@ def read_table(path: Path) -> list[dict[str, Any]]:
         return [{key: parse(value) for key, value in row.items()} for row in csv.DictReader(handle)]
 
 
-def decision_figure(rows: list[dict[str, Any]], bar: float) -> Any:
+def decision_figure(rows: list[dict[str, Any]], bar: float, ci_level: float) -> Any:
     """Draw each candidate's Kendall's tau-b with boundary F1 and with tokens per form, against the bar.
 
     Args:
         rows: The rows of `rank_agreement_rows`.
         bar: The tau-b ceiling of D4.
+        ci_level: Central mass of the intervals, for the value column's title.
 
     Returns:
         The datachart figure.
     """
-    # one row per candidate, top to bottom in clause order; one series per reference
-    clauses = list(dict.fromkeys(row["clause"] for row in rows))
-    position = {clause: len(clauses) - 1 - index for index, clause in enumerate(clauses)}
-    series = []
-    for reference, (offset, _marker) in DECISION_REFERENCES.items():
-        series.append(
-            [
-                {
-                    "x": row["tau"],
-                    "y": position[row["clause"]] + offset,
-                    "xerr": [row["tau"] - row["ci_low"], row["ci_high"] - row["tau"]],
-                }
-                for row in rows
-                if row["reference"] == reference
-            ]
-        )
-    labels = {row["clause"]: f"{row['clause']} {row['metric']}" for row in rows}
+    # one block per candidate, one row per reference metric
+    records = [
+        {
+            "label": f"with {row['reference']}, {row['clause']}",
+            "estimate": row["tau"],
+            "low": row["ci_low"],
+            "high": row["ci_high"],
+            "group": f"{row['clause']} {row['metric']}",
+        }
+        for row in rows
+        if row["reference"] in DECISION_REFERENCES
+    ]
     bars = [
         {"x": bar, "label": f"bar, {bar:g}", "style": {"plot_vline_style": LINE_STYLE.DASHED}},
         {"x": -bar, "label": f"bar for tokens per form, −{bar:g}", "style": {"plot_vline_style": LINE_STYLE.DOTTED}},
     ]
-    ink = chart_config.get("font_general_color")
-    styles = [
-        {"plot_scatter_color": ink, "plot_scatter_error_color": ink, "plot_scatter_marker": marker}
-        for _offset, marker in DECISION_REFERENCES.values()
-    ]
-    return ScatterChart(
-        series,
-        subtitle=[f"with {reference}" for reference in DECISION_REFERENCES],
-        style=styles,
+    figure = ForestChart(
+        records,
         vlines=bars,
         title="Rank agreement of candidates",
-        xlabel="Kendall's τ-b over the 21 tokenizers (rank correlation)",
-        ylabel="Candidate metric",
-        yticks=[position[clause] for clause in clauses],
-        yticklabels=[labels[clause] for clause in clauses],
+        xlabel=f"Kendall's τ-b over the {rows[0]['tokenizers']} tokenizers (rank correlation)",
+        ylabel="Candidate metric and reference",
         xmin=-1,
         xmax=1,
         figsize=FULL_WIDTH,
         show_grid=SHOW_GRID.X,
+        show_values=True,
+        values_title=f"τ-b [{ci_level:.0%} CI]",
+        value_format="{x:.2f}",
         show_legend=True,
-        legend={"location": LEGEND_ABOVE, "ncols": len(series) + len(bars)},
+        legend={"location": LEGEND_ABOVE, "ncols": len(bars)},
     )
+    # the value column narrows the axis, so ticks every half unit stay apart
+    figure.axes[0].xaxis.set_major_locator(MultipleLocator(TAU_TICK_STEP))
+    return figure
 
 
 def candidate_curves_figure(rows: list[dict[str, Any]]) -> Any:
@@ -1635,7 +1690,9 @@ def candidate_curves_figure(rows: list[dict[str, Any]]) -> Any:
     algorithms = list(dict.fromkeys(row["algorithm"] for row in rows))
     sizes = sorted({row["vocab_size"] for row in rows})
     charts = []
-    for metric, (panel_title, unit) in CURVE_PANELS.items():
+    for key, direction_key, panel_title, unit_template in CURVE_PANELS:
+        metric = METRIC_LABELS[key]
+        unit = unit_template.format(METRIC_DIRECTIONS[direction_key])
         lines = [
             [
                 {
@@ -1670,35 +1727,43 @@ def candidate_curves_figure(rows: list[dict[str, Any]]) -> Any:
     )
 
 
-def unseen_gap_figure(rows: list[dict[str, Any]]) -> Any:
-    """Draw each tokenizer's seen-minus-unseen gap with its interval, table-trained ones apart (Q2).
+def unseen_gap_figure(rows: list[dict[str, Any]], merged: set[str]) -> Any:
+    """Draw each tokenizer's seen-minus-unseen gap with its interval, one panel per kind of training (Q2).
 
     Args:
-        rows: The rows of `unseen_gap_rows`, largest gap first.
+        rows: The rows of `unseen_gap_rows`.
+        merged: Tokenizers compared as another one (D7), left out since their rows repeat it.
 
     Returns:
         The datachart figure.
     """
-    ordered = list(reversed(rows))
-    series: list[list[dict[str, Any]]] = [[], []]
-    for index, row in enumerate(ordered):
-        point = {"x": row["gap"], "y": index, "xerr": [row["gap"] - row["ci_low"], row["ci_high"] - row["gap"]]}
-        series[0 if row["morpheme_table"] == "no" else 1].append(point)
-    return ScatterChart(
-        series,
-        subtitle=["trained without a morpheme table", "trained on the morpheme table"],
-        emphasis=[None, EMPHASIS.BACKGROUND],
-        style=[{"plot_scatter_color": chart_config.get("font_general_color")}, None],
-        vlines=[{"x": 0, "label": "no gap", "style": {"plot_vline_style": LINE_STYLE.DOTTED}}],
+    panels = {"no": "Trained without a morpheme table", "yes": "Trained on the morpheme table"}
+    records = [
+        [
+            {
+                "label": tokenizer_label(row["tokenizer"]),
+                "estimate": row["gap"],
+                "low": row["ci_low"],
+                "high": row["ci_high"],
+            }
+            for row in rows
+            if row["morpheme_table"] == flag and row["tokenizer"] not in merged
+        ]
+        for flag in panels
+    ]
+    return ForestChart(
+        records,
+        subplots=True,
+        max_cols=len(panels),
+        sharex=True,
+        subtitle=list(panels.values()),
+        sort=SORT.DESCENDING,
+        vlines=[{"x": 0, "style": {"plot_vline_style": LINE_STYLE.DOTTED}}],
         title="Seen-minus-unseen gap",
         xlabel="Boundary F1 on seen minus unseen lexemes",
         ylabel="Tokenizer",
-        yticks=list(range(len(ordered))),
-        yticklabels=[tokenizer_label(row["tokenizer"]) for row in ordered],
         figsize=FULL_WIDTH,
         show_grid=SHOW_GRID.X,
-        show_legend=True,
-        legend={"location": LEGEND_ABOVE, "ncols": 3},
     )
 
 
@@ -1712,10 +1777,15 @@ def draw_figures(cfg: AnalysisConfig) -> list[Path]:
         The figures written.
     """
     FIGURES_DIR.mkdir(parents=True, exist_ok=True)
-    rank = [row for row in read_table(TABLES_DIR / "rank-agreement-by-metric.csv")]
+    rank = read_table(TABLES_DIR / "rank-agreement-by-metric.csv")
+    merged = {
+        row["tokenizer"]
+        for row in read_table(TABLES_DIR / "scoping-merged-tokenizers.csv")
+        if row["tokenizer"] != row["compared_as"]
+    }
     figures = {
         "rank-agreement-by-metric.svg": (
-            lambda: decision_figure(rank, cfg.tau_bar),
+            lambda: decision_figure(rank, cfg.tau_bar, cfg.ci_level),
             Claim("H1", "Kendall's τ-b", threshold=cfg.tau_bar),
         ),
         "candidate-metrics-by-vocab.svg": (
@@ -1723,7 +1793,7 @@ def draw_figures(cfg: AnalysisConfig) -> list[Path]:
             Claim("Q1", "candidate metrics against vocabulary size"),
         ),
         "unseen-gap-by-tokenizer.svg": (
-            lambda: unseen_gap_figure(read_table(TABLES_DIR / "unseen-gap-by-tokenizer.csv")),
+            lambda: unseen_gap_figure(read_table(TABLES_DIR / "unseen-gap-by-tokenizer.csv"), merged),
             Claim("Q2", "seen-minus-unseen gap"),
         ),
     }
@@ -1746,6 +1816,10 @@ def build_scores(cfg: AnalysisConfig, force: bool) -> None:
         cfg: The analysis config.
         force: Rescore tokenizers already cached.
     """
+    # check the data step ran on the current inputs, before the scoring time is spent
+    if not presence_is_current(cfg):
+        raise RuntimeError(f"seen-lexeme flags missing or stale at {cfg.lexeme_presence}: run `analysis.py data` first")
+
     # load the gold and score the tokenizers
     _GOLD[:] = list(load_lexicon(cfg.gold).by_form.values())
     score_all(cfg, force)

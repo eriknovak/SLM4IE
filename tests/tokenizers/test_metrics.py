@@ -342,6 +342,7 @@ class TestTokensPerForm:
         assert stats["n_tokens"] == [0]
         assert stats["stem_intact"] == [-1]
         assert stats["ending_intact"] == [-1]
+        assert stats["stem_cut"] == [()]
 
 
 def test_rejects_a_cut_other_than_stem_and_ending():
