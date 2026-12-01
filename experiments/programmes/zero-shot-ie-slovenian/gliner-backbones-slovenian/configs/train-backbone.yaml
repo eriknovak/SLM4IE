@@ -20,14 +20,15 @@ label_strings:
 window_chars: 1000
 
 # the backbones under test (D1); architecture names the GLiNER model built on each,
-# copy a local copy train_gliner.py saves when GLiNER cannot load the hub copy
+# copy a local copy train_gliner.py saves when GLiNER cannot load the hub copy,
+# device_batch_size a smaller forward pass where 2 records ran out of 16 GB (D12)
 backbones:
   sloberta: {model: EMBEDDIA/sloberta, architecture: span, copy: fast-tokenizer}
   xlm-r-base: {model: FacebookAI/xlm-roberta-base, architecture: span}
-  mdeberta-v3-base: {model: microsoft/mdeberta-v3-base, architecture: span}
+  mdeberta-v3-base: {model: microsoft/mdeberta-v3-base, architecture: span, device_batch_size: 1}
   mmbert-base: {model: jhu-clsp/mmBERT-base, architecture: span}
-  qwen3-0-6b: {model: Qwen/Qwen3-0.6B, architecture: streaming span}
-  qwen3-5-0-8b: {model: Qwen/Qwen3.5-0.8B, architecture: streaming span, copy: text-decoder}
+  qwen3-0-6b: {model: Qwen/Qwen3-0.6B, architecture: streaming span, device_batch_size: 1}
+  qwen3-5-0-8b: {model: Qwen/Qwen3.5-0.8B, architecture: streaming span, copy: text-decoder, device_batch_size: 1}
   gams-1b: {model: cjvt/GaMS-1B, architecture: streaming span}
 
 # GLiNER model settings per architecture, after the library's reference configs

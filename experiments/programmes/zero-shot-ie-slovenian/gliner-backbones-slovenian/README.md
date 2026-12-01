@@ -5,11 +5,11 @@ short: GLiNER backbones
 category: methods
 branch: exp/gliner-backbones-slovenian
 base_commit: 258df65
-status: draft
+status: running
 kind:
 ticket: "#45"
 pr:
-mlflow:
+mlflow: http://localhost:5555/#/experiments/20
 builds_on: [ie-benchmark-slovenian]
 varies:
   - model-families/encoder-only
@@ -53,7 +53,7 @@ concluded:
 - **Tests**: which backbone family carries a Slovene GLiNER model, before domain fine-tuning commits to one.
 - **Clauses**: C1, C2
 - **Budget**: 90 GPU-hours on local GPUs: about 40 for the Optuna studies, 35 for the seeded runs and 10 for the SUK pass. Ends early if no decoder trains on the GLiNER decoder head.
-- **Pre-registered at**:
+- **Pre-registered at**: aa683cf
 - **Closed**:
 
 ## Design
@@ -244,13 +244,14 @@ concluded:
 
 ### D12 — Train every backbone at a global batch of 8 records with 8-bit AdamW
 
-- **Decision**: every run sits on one GPU and takes an optimizer step per 8 records, 2 per forward pass with 4 accumulated, whatever the machine. The optimizer is the 8-bit AdamW of bitsandbytes. A host with two GPUs runs two trials or seeds side by side.
+- **Decision**: every run sits on one GPU and takes an optimizer step per 8 records, whatever the machine: 2 per forward pass with 4 accumulated, or 1 with 8 for mDeBERTa-v3-base and the two Qwen decoders. The optimizer is the 8-bit AdamW of bitsandbytes. A host with two GPUs runs two trials or seeds side by side.
 - **Why**: the GLiNER reference batch of 8 with full AdamW ran out of 16 GB on Qwen3-0.6B, and the trainer skips such a batch silently. One setting for all backbones keeps them comparable; it differs from the released multilingual GLiNER's training, which [D10] compares against.
 - **Alternatives**:
   - Batch 8 with full AdamW on the two-GPU host for every backbone: the reference setting, but leaves the local GPU idle for most of the 90 hours.
 - **History**:
   - 2026-12-01 (before runs) set at the decoder smoke test.
   - 2026-12-01 (before runs) one run per GPU, two side by side on the two-GPU host, in place of one run split across both.
+  - 2026-12-01 (during runs) mDeBERTa-v3-base, Qwen3-0.6B and Qwen3.5-0.8B run 1 record per forward pass with 8 accumulated, after mDeBERTa's first trial ran out of 16 GB at step 1,995 and a probe on the longest Pile-NER records showed the same for the decoders; the XLM-R base and SloBERTa studies had finished at 2 per pass. The step stays 8 records.
 
 ### D13 — Train every run for 5,000 steps and give each study 8 trials
 

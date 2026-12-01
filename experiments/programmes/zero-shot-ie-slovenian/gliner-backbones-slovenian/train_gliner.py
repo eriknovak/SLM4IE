@@ -675,17 +675,20 @@ def predict_entries(model: Any, config: Mapping[str, Any], out_dir: Path) -> dic
     return metrics
 
 
-def tuned_settings(config: Mapping[str, Any], params: Mapping[str, float]) -> dict[str, Any]:
-    """Merge a trial's settings over the shared training settings.
+def tuned_settings(config: Mapping[str, Any], backbone: str, params: Mapping[str, float]) -> dict[str, Any]:
+    """Merge the backbone's device batch and a trial's settings over the shared training settings.
 
     Args:
         config: The experiment config.
+        backbone: Key of the backbone; its config entry may set a smaller `device_batch_size`.
         params: The trial's settings, named as in the search space.
 
     Returns:
         The training settings; one weight decay serves the backbone and the head.
     """
-    settings = {**config["training"], **{key: value for key, value in params.items() if key != "weight_decay"}}
+    device = {key: value for key, value in config["backbones"][backbone].items() if key == "device_batch_size"}
+    tuned = {key: value for key, value in params.items() if key != "weight_decay"}
+    settings = {**config["training"], **device, **tuned}
     if "weight_decay" in params:
         settings["weight_decay_encoder"] = settings["weight_decay_other"] = params["weight_decay"]
     return settings
@@ -824,7 +827,12 @@ def smoke(config: Mapping[str, Any], config_path: Path, data_dir: Path, backbone
                 model = build_model(config, backbone, data_dir, settings["seed"])
                 result["parameters"] = sum(parameter.numel() for parameter in model.parameters())
                 history = train_model(
-                    model, train, config["training"], settings["steps"], settings["seed"], settings["log_every"]
+                    model,
+                    train,
+                    tuned_settings(config, backbone, {}),
+                    settings["steps"],
+                    settings["seed"],
+                    settings["log_every"],
                 )
                 log_losses(history)
                 losses = [entry["loss"] for entry in history if "loss" in entry]
@@ -910,7 +918,7 @@ def run_trial(
             history = train_model(
                 model,
                 records,
-                tuned_settings(config, params),
+                tuned_settings(config, backbone, params),
                 schedule["steps"],
                 config["search"]["seed"],
                 schedule["log_every"],
@@ -1062,7 +1070,7 @@ def train(
             model = build_model(config, backbone, data_dir, seed)
             log_metrics({"parameters": float(sum(parameter.numel() for parameter in model.parameters()))})
             history = train_model(
-                model, records, tuned_settings(config, params), schedule["steps"], seed, schedule["log_every"]
+                model, records, tuned_settings(config, backbone, params), schedule["steps"], seed, schedule["log_every"]
             )
             log_losses(history)
 
