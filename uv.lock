@@ -1126,7 +1126,7 @@ wheels = [
 [[package]]
 name = "datachart"
 version = "1.0.0"
-source = { git = "https://github.com/eriknovak/datachart.git?branch=main#389bc37b4440b2e6231b94e2e674ce37aa9d1d9e" }
+source = { git = "https://github.com/eriknovak/datachart.git?branch=main#6e9d1795fa5399993e78b8d350c134253ca1cc9d" }
 dependencies = [
     { name = "matplotlib" },
     { name = "numpy" },

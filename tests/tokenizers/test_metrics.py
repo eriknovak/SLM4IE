@@ -223,3 +223,130 @@ class TestGroupedPairs:
         a = metrics._grouped_pairs({"k": members}, 8, random.Random(7))
         b = metrics._grouped_pairs({"k": members}, 8, random.Random(7))
         assert a == b
+
+
+class _GappyTokenizer(_FakeTokenizer):
+    """A tokenizer whose spans skip the first character of every form."""
+
+    def encode_offsets(self, text: str) -> List[Tuple[str, int, int]]:
+        """Return one span that leaves the first character uncovered."""
+        return [(text[1:], 1, len(text))]
+
+
+def _segmentation(form: str, morphemes: List[str]) -> MorphemeSegmentation:
+    """Build a stem-ending segmentation, the ending being the second morpheme if any.
+
+    Args:
+        form (str): The surface form.
+        morphemes (List[str]): The stem, then the ending when there is one.
+
+    Returns:
+        MorphemeSegmentation: The gold cut of `form`.
+    """
+    labels = ["stem"] + ["suffix"] * (len(morphemes) - 1)
+    return MorphemeSegmentation(form, morphemes, labels, morphemes[0])
+
+
+def _part_stats(table: Dict[str, List[str]], gold: List[Tuple[str, List[str]]]) -> Dict[str, list]:
+    """Score `gold` with a fake tokenizer built from `table`.
+
+    Args:
+        table (Dict[str, List[str]]): Word to its fixed pieces.
+        gold (List[Tuple[str, List[str]]]): `(form, morphemes)` pairs.
+
+    Returns:
+        Dict[str, list]: The per-form stats of `morph_part_stats`.
+    """
+    return metrics.morph_part_stats(_FakeTokenizer(table), [_segmentation(f, m) for f, m in gold])
+
+
+class TestStemIntegrity:
+    """Tests for stem integrity, read from `morph_part_stats`."""
+
+    def test_intact_stem_with_boundary_at_its_end_scores_one(self):
+        """A stem kept whole and cut off from its ending scores 1."""
+        stats = _part_stats({"hiše": ["hiš", "e"]}, [("hiše", ["hiš", "e"])])
+        assert stats["stem_intact"] == [1]
+
+    def test_one_token_form_with_ending_scores_zero(self):
+        """A form kept as one token has no boundary at the stem's end."""
+        stats = _part_stats({"hiše": ["hiše"]}, [("hiše", ["hiš", "e"])])
+        assert stats["stem_intact"] == [0]
+
+    def test_form_without_ending_needs_no_end_boundary(self):
+        """A bare stem kept as one token scores 1; cut inside, it scores 0."""
+        stats = _part_stats({"pes": ["pes"], "miš": ["mi", "š"]}, [("pes", ["pes"]), ("miš", ["miš"])])
+        assert stats["stem_intact"] == [1, 0]
+
+
+class TestEndingIntegrity:
+    """Tests for ending integrity, read from `morph_part_stats`."""
+
+    def test_ending_starting_at_a_boundary_scores_one(self):
+        """An ending that is its own token scores 1."""
+        stats = _part_stats({"hiše": ["hiš", "e"]}, [("hiše", ["hiš", "e"])])
+        assert stats["ending_intact"] == [1]
+
+    def test_token_straddling_stem_and_ending_scores_zero(self):
+        """A token holding the stem's end and the ending's start scores 0."""
+        stats = _part_stats({"hiše": ["hi", "še"]}, [("hiše", ["hiš", "e"])])
+        assert stats["ending_intact"] == [0]
+
+    def test_boundary_inside_the_ending_scores_zero(self):
+        """An ending cut into two tokens scores 0."""
+        stats = _part_stats({"hišama": ["hiš", "am", "a"]}, [("hišama", ["hiš", "ama"])])
+        assert stats["ending_intact"] == [0]
+
+    def test_form_without_ending_is_skipped(self):
+        """A form with no ending carries the skip marker -1."""
+        stats = _part_stats({"pes": ["pes"]}, [("pes", ["pes"])])
+        assert stats["ending_intact"] == [-1]
+
+
+class TestParadigmConsistency:
+    """Tests for paradigm consistency over a lexeme's stem cuts."""
+
+    def test_shared_stem_tuple_scores_one(self):
+        """Forms whose stems are cut alike score 1."""
+        stats = _part_stats(
+            {"hiše": ["hiš", "e"], "hiši": ["hiš", "i"]}, [("hiše", ["hiš", "e"]), ("hiši", ["hiš", "i"])]
+        )
+        assert metrics.paradigm_consistency(stats["stem_cut"]) == 1.0
+
+    def test_straddling_token_changes_the_tuple(self):
+        """A token straddling stem and ending makes a form's stem cut differ: the modal share remains."""
+        table = {"hiše": ["hi", "še"], "hiši": ["hiš", "i"], "hiša": ["hiš", "a"]}
+        gold = [("hiše", ["hiš", "e"]), ("hiši", ["hiš", "i"]), ("hiša", ["hiš", "a"])]
+        stats = _part_stats(table, gold)
+        assert stats["stem_cut"][0] == ("hi", "še")
+        assert metrics.paradigm_consistency(stats["stem_cut"]) == pytest.approx(2 / 3)
+
+    def test_lexeme_with_one_form_is_skipped(self):
+        """A lexeme with a single scored form has no consistency."""
+        assert metrics.paradigm_consistency([("hiš",)]) is None
+
+
+class TestTokensPerForm:
+    """Tests for the token count of `morph_part_stats`."""
+
+    def test_counts_the_tokens_of_a_form(self):
+        """The token count is the number of pieces."""
+        stats = _part_stats({"hišama": ["hiš", "am", "a"]}, [("hišama", ["hiš", "ama"])])
+        assert stats["n_tokens"] == [3]
+        assert stats["valid"] == [1]
+
+    def test_form_without_tiling_spans_is_skipped_and_counted(self):
+        """A form the spans do not tile is marked invalid and scores nothing."""
+        stats = metrics.morph_part_stats(_GappyTokenizer({}), [_segmentation("hiše", ["hiš", "e"])])
+        assert stats["valid"] == [0]
+        assert stats["n_tokens"] == [0]
+        assert stats["stem_intact"] == [-1]
+        assert stats["ending_intact"] == [-1]
+        assert stats["stem_cut"] == [()]
+
+
+def test_rejects_a_cut_other_than_stem_and_ending():
+    """A gold cut with a prefix has no single stem and ending to score."""
+    segmentation = MorphemeSegmentation("pred", ["pre", "d"], ["prefix", "stem"], "pred")
+    with pytest.raises(ValueError, match="pred"):
+        metrics.morph_part_stats(_FakeTokenizer({}), [segmentation])

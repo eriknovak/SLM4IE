@@ -6,6 +6,8 @@ efficiency) are computed over word tokens from the held-out evaluation sample.
 Morphological metrics (MorphScore, Morph-Edit-Distance, Morph-Consistency) are
 computed against the Sloleks-derived silver-gold lexicon and should be read as
 relative comparators across tokenizers, not absolute morphological accuracy.
+Stem integrity, ending integrity, paradigm consistency and tokens per form read
+the same gold's stem-ending cut per form (`morph_part_stats`).
 
 Direction of each metric (higher/lower is better) is recorded in
 `METRIC_DIRECTIONS` and surfaced in the comparison report.
@@ -17,7 +19,7 @@ import math
 import random
 from collections import Counter
 from collections import Counter as CounterType
-from collections.abc import Iterable, Sequence
+from collections.abc import Hashable, Iterable, Sequence
 
 from slm4ie.tokenizers.base import TokenizerSpec, split_words
 from slm4ie.tokenizers.morphology import MorphemeSegmentation, MorphLexicon
@@ -38,7 +40,14 @@ METRIC_DIRECTIONS: dict[str, str] = {
     "morph_score_f1_deriv": "higher",
     "morph_edit_distance_deriv": "lower",
     "morph_consistency_deriv": "higher",
+    "stem_integrity": "higher",
+    "ending_integrity": "higher",
+    "paradigm_consistency": "higher",
+    "tokens_per_form": "lower",
 }
+
+#: Marks a per-form stat that does not apply: an untiled form, or the ending of a form without one.
+SKIPPED = -1
 
 
 # ===============================
@@ -478,6 +487,95 @@ def morph_form_stats(
         valid.append(1)
 
     return {"tp": tp, "predicted": predicted, "gold": gold, "edit": edit, "valid": valid}
+
+
+def _ending_start(segmentation: MorphemeSegmentation) -> int:
+    """Return the offset where a stem-ending cut's ending starts.
+
+    Args:
+        segmentation: A gold cut into one stem, optionally followed by one ending.
+
+    Returns:
+        The stem's length; the form's length when it has no ending.
+
+    Raises:
+        ValueError: If the cut is not one stem optionally followed by one ending.
+    """
+    if segmentation.labels not in (["stem"], ["stem", "suffix"]):
+        raise ValueError(
+            f"form {segmentation.form!r} is cut as {segmentation.labels}, not one stem and an optional ending"
+        )
+    return len(segmentation.morphemes[0])
+
+
+def morph_part_stats(
+    tokenizer: TokenizerSpec,
+    segmentations: Sequence[MorphemeSegmentation],
+) -> dict[str, list]:
+    """Emit per-form stem and ending statistics, aligned by form index.
+
+    Each gold form is cut into a stem and an ending, which may be empty. A form
+    is scored as follows; one whose token spans do not tile it is marked
+    invalid and scores nothing, so all tokenizers yield arrays of equal length.
+
+    - Tokens per form: the number of tokens.
+    - Stem integrity: 1 when no token boundary falls strictly inside the stem
+      and, for a form with an ending, a boundary falls at the stem's end.
+    - Ending integrity, for a form with an ending: 1 when a boundary falls at
+      the ending's start and none inside it.
+    - Stem cut: the tokens that overlap the stem, so a token straddling stem
+      and ending makes it differ; `paradigm_consistency` compares them.
+
+    Args:
+        tokenizer: The tokenizer under evaluation.
+        segmentations: Gold stem-ending cuts.
+
+    Returns:
+        Keys `valid` (1 when the form tiled), `n_tokens`, `stem_intact` and
+            `ending_intact` (each 0 or 1, or `SKIPPED` when skipped: an invalid form,
+            or a form without an ending for `ending_intact`) and `stem_cut`
+            (a tuple of pieces, empty for an invalid form).
+
+    Raises:
+        ValueError: If a cut is not one stem optionally followed by one ending.
+    """
+    stats: dict[str, list] = {"valid": [], "n_tokens": [], "stem_intact": [], "ending_intact": [], "stem_cut": []}
+
+    # score each form, marking those whose spans do not tile
+    for segmentation in segmentations:
+        stem_end = _ending_start(segmentation)
+        spans = _token_spans(tokenizer, segmentation.form)
+        if spans is None:
+            for key, skipped in (("valid", 0), ("n_tokens", 0), ("stem_intact", SKIPPED), ("ending_intact", SKIPPED)):
+                stats[key].append(skipped)
+            stats["stem_cut"].append(())
+            continue
+        form_len = len(segmentation.form)
+        boundaries = set(_boundary_positions(spans, form_len))
+        has_ending = stem_end < form_len
+        inside_stem = any(0 < position < stem_end for position in boundaries)
+        inside_ending = any(stem_end < position < form_len for position in boundaries)
+        stats["valid"].append(1)
+        stats["n_tokens"].append(len(spans))
+        stats["stem_intact"].append(int(not inside_stem and (not has_ending or stem_end in boundaries)))
+        stats["ending_intact"].append(int(stem_end in boundaries and not inside_ending) if has_ending else SKIPPED)
+        stats["stem_cut"].append(tuple(piece for piece, start, _end in spans if start < stem_end))
+    return stats
+
+
+def paradigm_consistency(stem_cuts: Sequence[Hashable]) -> float | None:
+    """Return the share of a lexeme's forms whose stem cut is the lexeme's most common one.
+
+    Args:
+        stem_cuts: The stem cut of each scored form of one lexeme, as
+            `morph_part_stats` gives them, or any equal-for-equal key of it.
+
+    Returns:
+        The modal share in `(0, 1]`; None for a lexeme with fewer than two forms.
+    """
+    if len(stem_cuts) < 2:
+        return None
+    return Counter(stem_cuts).most_common(1)[0][1] / len(stem_cuts)
 
 
 #: Default cap on sampled word pairs per inverted-index group for consistency.
