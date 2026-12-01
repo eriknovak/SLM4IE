@@ -279,7 +279,8 @@ def run_suite(
         runner: Runs one command; `run_command` by default.
         paths: Test paths or node ids relative to `root`; each pass runs the
             ones among its modules, and a pass holding none is not run.
-        skip_groups: Groups whose modules are left out, each one printed.
+        skip_groups: Groups whose modules are left out; each module is printed and
+            the overall line counts them.
         pass_number: Run only this pass, numbered from 1 as in the plan.
         slow: Include the tests marked `slow`.
         echo: Prints one line of the summary.
@@ -327,7 +328,13 @@ def run_suite(
     failed = sum(result.failed for result in results)
     skipped = sum(result.skipped for result in results)
     status = "failed" if is_failed else "ok"
-    echo(f"overall: {passed} passed, {failed} failed, {skipped} skipped in {len(results)} passes: {status}")
+    left_out = ""
+    if plan.skipped:
+        groups = sorted({group for module_groups in plan.skipped.values() for group in module_groups})
+        noun = "module" if len(plan.skipped) == 1 else "modules"
+        flags = " ".join(f"--skip-group {group}" for group in groups)
+        left_out = f"; {len(plan.skipped)} {noun} left out ({flags})"
+    echo(f"overall: {passed} passed, {failed} failed, {skipped} skipped in {len(results)} passes{left_out}: {status}")
     return 1 if is_failed else 0
 
 

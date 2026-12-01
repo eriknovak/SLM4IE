@@ -12,12 +12,16 @@ permissions:
 jobs:
   # Lists the passes of the test suite. Some dependency groups conflict, so
   # the suite runs as one pass per conflict-free set of groups. The modules
-  # that need `analysis` are skipped: its private theme repo has no CI
-  # credential. Skipped modules go to stderr and show in this job's log.
+  # that need `analysis` install the private datachart-themes repo, so they
+  # run only when the DATACHART_THEMES_TOKEN secret (read access to that repo)
+  # is set; fork pull requests never get it and skip them. Skipped modules go
+  # to stderr and show in this job's log, and each pass's overall line counts
+  # them.
   plan:
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
+      skip: ${{ steps.plan.outputs.skip }}
     steps:
       - uses: actions/checkout@v6
 
@@ -32,11 +36,19 @@ jobs:
 
       - name: Plan the passes
         id: plan
+        env:
+          THEME_TOKEN: ${{ secrets.DATACHART_THEMES_TOKEN }}
         run: |
-          matrix=$(uv run python scripts/run_test_suite.py plan --json --skip-group analysis)
+          skip=""
+          if [ -z "${THEME_TOKEN}" ]; then
+            skip="--skip-group analysis"
+          fi
+          matrix=$(uv run python scripts/run_test_suite.py plan --json ${skip})
           echo "matrix=${matrix}" >> "$GITHUB_OUTPUT"
+          echo "skip=${skip}" >> "$GITHUB_OUTPUT"
 
-  # One job per pass, each in its own environment. Slow tests stay out.
+  # One job per pass, each in its own environment, with the plan's skips.
+  # Slow tests stay out.
   test:
     needs: plan
     runs-on: ubuntu-latest
@@ -46,15 +58,30 @@ jobs:
     name: pass ${{ matrix.pass }} (${{ matrix.key }})
     steps:
       - uses: actions/checkout@v6
+        with:
+          # keep the workflow token out of git: it cannot read datachart-themes
+          persist-credentials: false
+
+      - name: Grant read access to datachart-themes
+        if: needs.plan.outputs.skip == ''
+        env:
+          THEME_TOKEN: ${{ secrets.DATACHART_THEMES_TOKEN }}
+        run: |
+          git config --global \
+            "url.https://x-access-token:${THEME_TOKEN}@github.com/eriknovak/datachart-themes.insteadOf" \
+            "https://github.com/eriknovak/datachart-themes"
 
       - name: Set up uv (with Python 3.13)
         uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
+          # restore only: a saved cache would hold the private theme, and
+          # fork pull requests can read it
+          save-cache: false
           python-version: "3.13"
 
       - name: Install dev dependencies
         run: uv sync
 
       - name: Run pass ${{ matrix.pass }}
-        run: uv run python scripts/run_test_suite.py run --pass ${{ matrix.pass }} --skip-group analysis
+        run: uv run python scripts/run_test_suite.py run --pass ${{ matrix.pass }} ${{ needs.plan.outputs.skip }}
