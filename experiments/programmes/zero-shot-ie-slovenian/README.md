@@ -11,12 +11,6 @@ planned:
     ticket: ""
     builds_on: [ie-benchmark-slovenian]
     threads: [Reference scores]
-  - slug: gliner-backbones-slovenian
-    short: GLiNER backbones
-    title: Which backbone, a Slovene or multilingual encoder or a small decoder LLM, gives a GLiNER model the best zero-shot Slovene NER?
-    category: methods
-    ticket: "#45"
-    builds_on: [ie-benchmark-slovenian]
   - slug: domain-finetune-slovenian
     short: Domain fine-tuning
     title: Do GLiNER models fine-tuned on silver medical and scientific examples come within 10% of the best frontier LLM on the domain gold sets?
@@ -42,6 +36,7 @@ Frontier LLMs such as Claude, GPT and Gemini extract entities from text in many 
 
 - **Reference scores**: where Claude and open LLMs on one local GPU stand on Slovene extraction, and whether a local model can label the silver data — [ie-benchmark-slovenian:C1], [ie-benchmark-slovenian:Q1]
   - **Standing**: in part, [ie-benchmark-slovenian:F1], [ie-benchmark-slovenian:F4]
+- **Backbone choice**: which backbone, a Slovene or multilingual encoder or a small decoder LLM, carries a Slovene GLiNER model — [gliner-backbones-slovenian:C1], [gliner-backbones-slovenian:C2]
 
 ## Open
 

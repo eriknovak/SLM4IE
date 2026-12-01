@@ -715,6 +715,65 @@ def paired_difference_interval(
     return _interval((_f1_rows(total[:, :3]) - _f1_rows(total[:, 3:]))[0], values, confidence)
 
 
+def seeded_paired_difference_interval(
+    counts_a: Sequence[Mapping[str, Counts]],
+    counts_b: Sequence[Mapping[str, Counts]],
+    n_resamples: int = N_RESAMPLES,
+    seed: int = SEED,
+    confidence: float = CONFIDENCE,
+) -> Interval:
+    """Bootstrap the seed-mean micro F1 of system A minus system B, redrawing documents, then seeds.
+
+    A system trained with several seeds scores the mean of its per-seed micro
+    F1. Each resample redraws one set of documents, shared by both systems,
+    then redraws each system's seeds with replacement, so the interval holds
+    the test-set variance and the seed variance of the difference. With one
+    seed per system it equals `paired_difference_interval`.
+
+    Args:
+        counts_a: Counts of system A, one mapping per seed, keyed by document id.
+        counts_b: Counts of system B, one mapping per seed, keyed by the same ids.
+        n_resamples: Number of redrawn test sets.
+        seed: Seed of the random generators.
+        confidence: Coverage of the percentile interval.
+
+    Returns:
+        Seed-mean F1 of A minus seed-mean F1 of B with its percentile interval.
+
+    Raises:
+        ValueError: If a system has no seed, or the seeds were scored on
+            different documents, or on none.
+    """
+    if not counts_a or not counts_b:
+        raise ValueError(f"each system needs a seed; got {len(counts_a)} and {len(counts_b)}")
+    runs = [*counts_a, *counts_b]
+    ids = sorted(counts_a[0])
+    for position, counts in enumerate(runs):
+        if counts.keys() != set(ids):
+            unmatched = sorted(counts.keys() ^ set(ids))
+            raise ValueError(f"seed run {position} was scored on different documents; unmatched ids: {unmatched[:5]}")
+    if not ids:
+        raise ValueError("cannot bootstrap a test set with no documents")
+
+    # redraw documents once for every seed run of both systems
+    matrix = np.hstack([_as_matrix([counts[i] for i in ids]) for counts in runs])
+    sums = _resample_sums(matrix, n_resamples, seed)
+    totals = matrix.sum(axis=0, keepdims=True)
+    f1 = np.stack([_f1_rows(sums[:, 3 * run : 3 * run + 3]) for run in range(len(runs))])
+    estimates = np.array([_f1_rows(totals[:, 3 * run : 3 * run + 3])[0] for run in range(len(runs))])
+
+    # redraw each system's seeds within every resample and average them
+    # a second stream, so the seed draws leave the document draws as the one-seed interval has them
+    rng = np.random.default_rng([seed, 1])
+    rows = np.arange(n_resamples)[:, None]
+    means = []
+    for first, size in ((0, len(counts_a)), (len(counts_a), len(counts_b))):
+        drawn = rng.integers(0, size, size=(n_resamples, size)) + first
+        means.append(f1[drawn, rows].mean(axis=1))
+    estimate = estimates[: len(counts_a)].mean() - estimates[len(counts_a) :].mean()
+    return _interval(float(estimate), means[0] - means[1], confidence)
+
+
 # ===============================
 # Helpers
 # ===============================

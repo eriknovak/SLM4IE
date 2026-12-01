@@ -1,0 +1,6 @@
+field,type,distinct,values
+id,text,,
+text,text,,
+spans.start,numeric,,
+spans.end,numeric,,
+spans.label,categorical,7,PER; ORG; LOC; MISC; PRO

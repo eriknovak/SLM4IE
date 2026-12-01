@@ -26,6 +26,8 @@ The repository's own vocabulary — tier, stage, entry, slug, backend and the re
 - **F1 point** (point, points): one hundredth of F1, so a gap of 5 points is 0.05; scores in the records are often written as F1 × 100.
 - **Partial-overlap span F1** (partial-overlap F1): span F1 where a predicted mention counts as correct when it shares at least one character with a gold mention of the same label; the gap to strict F1 is the share lost to boundary errors.
 - **Relaxed span F1** (relaxed F1): span F1 where a predicted mention counts as correct when it contains a gold mention of the same label; it forgives a mention drawn too wide but not one drawn too narrow.
+- **Peak inference memory** (peak GPU memory): the most GPU memory a model allocates while predicting, weights included; for a GLiNER model, measured in float32 over every validation and test split.
+- **Documents per second** (throughput): documents predicted per second of the model's own inference calls, leaving out loading, tokenisation checks and scoring.
 - **Miss rate** (unparseable rate, missed window): the share of sentence windows whose answer could not be parsed against the required JSON schema, or timed out; such a window is scored as having no mentions.
 - **Cut-off answer** (token cap): an answer that stopped at the 2,048-token output limit before its JSON closed, so it counts as a missed window.
 - **Equivalence margin** (margin): the largest difference between two systems still read as no practical difference; equivalent when the whole confidence interval of the difference lies inside it, undecided when the interval crosses its edge.

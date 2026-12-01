@@ -1,0 +1,19 @@
+statistic,value,note
+documents,2075,"validation and test, four entries"
+entries,4,ssj500k and SUK pooled
+ssj500k_val_documents,91,
+ssj500k_val_windows,263,sentence windows read
+ssj500k_test_documents,88,
+ssj500k_test_windows,243,sentence windows read
+suk_val_documents,401,
+suk_val_windows,693,sentence windows read
+suk_test_documents,442,
+suk_test_windows,717,sentence windows read
+janes_tag_val_documents,439,
+janes_tag_val_windows,439,sentence windows read
+janes_tag_test_documents,424,
+janes_tag_test_windows,424,sentence windows read
+slavicner_val_documents,52,
+slavicner_val_windows,204,sentence windows read
+slavicner_test_documents,138,
+slavicner_test_windows,643,sentence windows read

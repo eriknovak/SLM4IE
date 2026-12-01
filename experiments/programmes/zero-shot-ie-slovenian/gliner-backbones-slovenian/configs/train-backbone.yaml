@@ -1,0 +1,138 @@
+# Training and scoring GLiNER models per backbone (gliner-backbones-slovenian).
+# Read by train_gliner.py in this folder; the backbone is the factor under test.
+
+# English GLiNER training data, pinned to one revision (D2)
+pile_ner:
+  repo_id: urchade/pile-mistral-v0.1
+  revision: 7ce9b4f5612e8f451bd45c4a4eb95dbe5b164415
+
+# the prompt string each Slovene tag is scored against, fixed before any run (D8)
+label_strings:
+  PER: person
+  LOC: location
+  ORG: organization
+  MISC: miscellaneous entity
+  DERIV-PER: adjective derived from a person's name
+  EVT: event
+  PRO: product
+
+# longest sentence window, in characters, that training and prediction read (D9)
+window_chars: 1000
+
+# the backbones under test (D1); architecture names the GLiNER model built on each,
+# copy a local copy train_gliner.py saves when GLiNER cannot load the hub copy
+backbones:
+  sloberta: {model: EMBEDDIA/sloberta, architecture: span, copy: fast-tokenizer}
+  xlm-r-base: {model: FacebookAI/xlm-roberta-base, architecture: span}
+  mdeberta-v3-base: {model: microsoft/mdeberta-v3-base, architecture: span}
+  mmbert-base: {model: jhu-clsp/mmBERT-base, architecture: span}
+  qwen3-0-6b: {model: Qwen/Qwen3-0.6B, architecture: streaming span}
+  qwen3-5-0-8b: {model: Qwen/Qwen3.5-0.8B, architecture: streaming span, copy: text-decoder}
+  gams-1b: {model: cjvt/GaMS-1B, architecture: streaming span}
+
+# GLiNER model settings per architecture, after the library's reference configs
+architectures:
+  span:
+    model_type: gliner_uni_encoder_span
+    span_mode: markerV0
+    hidden_size: 768
+    dropout: 0.3
+    fine_tune: true
+    subtoken_pooling: first
+    max_width: 12
+    max_types: 100
+    max_len: 512
+    max_neg_type_ratio: 1
+  streaming span:
+    model_type: gliner_streaming_span
+    label_token: "<<LABEL>>"
+    sep_token: "<<SEP>>"
+    span_mode: markerV2
+    span_context_encoder: none
+    span_context_num_layers: 1
+    num_rnn_layers: 0
+    hidden_size: 768
+    dropout: 0.3
+    fine_tune: true
+    subtoken_pooling: first
+    fuse_layers: false
+    post_fusion_schema: ""
+    max_width: 12
+    max_types: 100
+    max_len: 512
+    max_neg_type_ratio: 1
+    max_cache_length: null
+    span_loss_coef: 1.0
+    labels_encoder_config:
+      model_type: deberta-v2
+      hidden_size: 768
+      num_hidden_layers: 2
+      num_attention_heads: 12
+      intermediate_size: 3072
+      hidden_dropout_prob: 0.1
+      attention_probs_dropout_prob: 0.1
+      relative_attention: true
+      pos_att_type: [p2c, c2p]
+      max_relative_positions: 512
+
+# trainer settings every run shares; the tuned ones are overridden per study (D7)
+training:
+  global_batch_size: 8   # records per optimizer step, whatever the GPU count
+  device_batch_size: 2   # records per GPU per forward pass; fits 16 GB
+  optimizer: adamw_bnb_8bit
+  scheduler: cosine
+  warmup_ratio: 0.05
+  lr_encoder: 1.0e-5
+  lr_others: 3.0e-5
+  weight_decay_encoder: 0.01
+  weight_decay_other: 0.01
+  max_grad_norm: 10.0
+  focal_loss_alpha: 0.75
+  focal_loss_gamma: 0
+  loss_reduction: sum
+  negatives: 1.0
+  bf16: true
+
+# the smoke test of each decoder (D6, M1)
+smoke:
+  backbones: [qwen3-0-6b, qwen3-5-0-8b, gams-1b]
+  records: 2000
+  steps: 300
+  log_every: 25
+  probe_records: 50
+  seed: 0
+
+# the fixed training schedule of every trial and seeded run (D13)
+schedule:
+  steps: 5000        # optimizer steps, two passes over Pile-NER at 8 records a step
+  eval_every: 1000   # steps between two pooled validation scores in a trial; divides steps
+  log_every: 50      # steps between two logged training losses
+
+# one Optuna study per backbone, the same budget each (D7, D13)
+search:
+  trials: 8           # completed or pruned trials per study
+  startup_trials: 3   # random trials before TPE, and trials before the median pruner acts
+  sampler_seed: 0
+  seed: 0             # training seed of every trial
+  space:              # name: [low, high, log scale]
+    lr_encoder: [5.0e-6, 1.0e-4, true]
+    lr_others: [1.0e-5, 5.0e-4, true]
+    warmup_ratio: [0.0, 0.15, false]
+    weight_decay: [0.0, 0.1, false]
+
+# training seeds at the picked settings (D5)
+seeds:
+  default: [0, 1, 2]
+  compared: [0, 1, 2, 3, 4]   # the two backbones of the comparisons
+
+# scoring every model on the Slovene splits (D4, M5)
+evaluation:
+  threshold: 0.5
+  batch_size: 8
+  entries: [ner/ssj500k, ner/suk, ner/janes_tag, ner/slavicner]
+  pooled: [ner/ssj500k, ner/suk]
+
+# the public multilingual GLiNER, scored as released (D10)
+released:
+  model: urchade/gliner_multi-v2.1
+  revision: 443d26d654e0324125a96bebd8e796c14ff2efe6
