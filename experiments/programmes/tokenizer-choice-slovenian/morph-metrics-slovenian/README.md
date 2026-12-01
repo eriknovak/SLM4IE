@@ -8,7 +8,7 @@ base_commit: 258df65
 status: concluded
 kind:
 ticket: "#89"
-pr:
+pr: https://github.com/eriknovak/SLM4IE/pull/92
 mlflow:
 builds_on: [morph-gold-slovenian]
 varies:
