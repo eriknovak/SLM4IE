@@ -471,12 +471,13 @@ datasets:
     tasks:
       - QA
       - NLI
-      - WSD
       - COREF
       - MRC
     note: >
-      Slovene translation of SuperGLUE: BoolQ, CB, COPA, MultiRC, ReCoRD, RTE,
-      WiC, WSC. Mix of human and Google MT translation (COPA + WSC fully human).
+      Slovene translation of SuperGLUE: the HumanT zip holds BoolQ, CB, COPA,
+      MultiRC, ReCoRD, RTE and WSC; the GoogleMT zip lacks ReCoRD and WSC;
+      neither holds WiC. The source test files are unlabelled. Mix of human and
+      Google MT translation (COPA + WSC fully human).
       Formats: JSONL, CSV, TXT. License: CC BY 4.0. Submit predictions to SloBENCH
       for leaderboard evaluation. Materialize per-task evaluation files with
       `prepare_datasets.py tasks`.

@@ -311,8 +311,11 @@ entries:
     license: cc-by-sa-4.0
 
   # --- SuperGLUE-SL subtasks --------------------------------------------
+  # The source test files carry no gold labels and are never read: a held_out
+  # entry hashes its labelled source train and val records into val/test. WiC
+  # is in neither bundle, so no wsd/wic entry is declared.
   nli/cb:
-    role: held_out               # held_out -> train dropped (val/test only)
+    role: held_out               # source train + val pooled into val/test
     source: { kind: raw, keys: [superglue_sl] }
     splits: { val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [entailment, neutral, contradiction]
@@ -321,7 +324,7 @@ entries:
     license: cc-by-4.0
 
   nli/rte:
-    role: held_out               # held_out -> train dropped (val/test only)
+    role: held_out               # source train + val pooled into val/test
     source: { kind: raw, keys: [superglue_sl] }
     splits: { val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [entailment, not_entailment]
@@ -330,7 +333,7 @@ entries:
     license: cc-by-4.0
 
   qa/boolq:
-    role: held_out               # held_out -> train dropped (val/test only)
+    role: held_out               # source train + val pooled into val/test
     source: { kind: raw, keys: [superglue_sl] }
     splits: { val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [true, false]
@@ -339,7 +342,7 @@ entries:
     license: cc-by-4.0
 
   qa/multirc:
-    role: held_out               # held_out -> train dropped (val/test only)
+    role: held_out               # source train + val pooled into val/test
     source: { kind: raw, keys: [superglue_sl] }
     splits: { val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [true, false]
@@ -348,16 +351,7 @@ entries:
     license: cc-by-4.0
 
   coref/wsc:
-    role: held_out               # held_out -> train dropped (val/test only)
-    source: { kind: raw, keys: [superglue_sl] }
-    splits: { val: val.jsonl.gz, test: test.jsonl.gz }
-    labels: [true, false]
-    suite: superglue_sl
-    language: sl
-    license: cc-by-4.0
-
-  wsd/wic:
-    role: held_out               # held_out -> train dropped (val/test only)
+    role: held_out               # source train + val pooled into val/test
     source: { kind: raw, keys: [superglue_sl] }
     splits: { val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [true, false]
@@ -366,7 +360,7 @@ entries:
     license: cc-by-4.0
 
   commonsense/copa:
-    role: held_out               # held_out -> train dropped (val/test only)
+    role: held_out               # source train + val pooled into val/test
     source: { kind: raw, keys: [superglue_sl] }
     splits: { val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [0, 1]

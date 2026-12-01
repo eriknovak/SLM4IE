@@ -24,10 +24,11 @@ its declared splits are trimmed to everything except `train` before any output
 file is opened. Nothing is dropped, only re-bucketed. For hash-policy families
 the population is spread across the remaining eval splits (`val`/`test` split
 ~50/50 when `train` is absent) rather than collapsing the whole train bucket
-into one split; for source-policy families (SuperGLUE) the `train.jsonl` source
-file is simply never read. Held-out eval uses the labeled `val` split, so
-`train` -- not the blind, unlabeled `test` set -- is the split dropped. A
-`finetune_only` entry keeps every declared split, as `finetune_and_eval` does.
+into one split. A source-policy family (SuperGLUE) picks each record's output
+split itself from the role-gated targets; SuperGLUE pools its labelled source
+`train` and `val` files into `val`/`test` and never reads the unlabelled source
+`test` file. A `finetune_only` entry keeps every declared split, as
+`finetune_and_eval` does.
 """
 
 from __future__ import annotations
@@ -96,8 +97,8 @@ class SplitPolicy(enum.Enum):
     Attributes:
         HASH: The converter yields `(stable_id, example)`; the run loop assigns
             the split by hashing the id across the entry's target splits.
-        SOURCE: The converter yields `(source_split_name, example)`; the
-            run loop keeps that split verbatim.
+        SOURCE: The converter yields `(output_split_name, example)`, having
+            picked the split itself; the run loop keeps that split verbatim.
     """
 
     HASH = "hash"
@@ -142,10 +143,10 @@ def synthesize_id(
     separately:
 
     1. A non-empty `uid` (document-shaped extracted records).
-    2. An explicit `id` / `idx` (SuperGLUE records): kept as-is when it
-       already contains a `":"`, otherwise prefixed with the record's `source`
-       (falling back to `dataset`). A dict (e.g. MultiRC-style compound ids) is
-       joined with `"-"` under the same prefix.
+    2. An explicit `id` / `idx`: kept as-is when it already contains a
+       `":"`, otherwise prefixed with the record's `source` (falling back to
+       `dataset`). A dict of compound id parts is joined with `"-"` under the
+       same prefix.
     3. `"<source>:<doc_id>"` when a `doc_id` is present.
     4. `"<source-or-dataset>:idx-<zero-padded-index>"` as a last resort.
 
@@ -370,9 +371,7 @@ class TaskConverter(abc.ABC):
 
         For `SplitPolicy.HASH`, `split_key` is a stable id the run loop hashes
         into one of `splits`. For `SplitPolicy.SOURCE`, `split_key` is the
-        output split name itself, and the converter must read only the source
-        files for the splits in `splits` (so a `held_out` entry never reads its
-        `train` source).
+        output split name itself, one of `splits`, chosen by the converter.
 
         Args:
             entry: The task entry to convert.

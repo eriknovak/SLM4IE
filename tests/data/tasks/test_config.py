@@ -35,9 +35,9 @@ def test_loads_successfully(tasks_config: TasksConfig) -> None:
     assert isinstance(tasks_config, TasksConfig)
 
 
-def test_has_twenty_five_entries(tasks_config: TasksConfig) -> None:
-    """The registry currently declares 25 task entries."""
-    assert len(tasks_config.entries) == 25
+def test_has_twenty_four_entries(tasks_config: TasksConfig) -> None:
+    """The registry currently declares 24 task entries."""
+    assert len(tasks_config.entries) == 24
 
 
 def test_slovene_benchmark_holds_every_entry_but_superglue(tasks_config: TasksConfig) -> None:

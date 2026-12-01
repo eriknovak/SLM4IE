@@ -312,8 +312,21 @@ labelled source dev is hash-split into val and test by premise: the three
 hypotheses of one premise share a split.
 
 `ner/suk`, `ner/janes_tag` and `ner/slavicner` are `finetune_only` and take the
-standard 70/15/15 hash split (`slavicner` as above). The SuperGLUE entries switch
-roles after #53.
+standard 70/15/15 hash split (`slavicner` as above).
+
+The six SuperGLUE-SL entries (`nli/cb`, `nli/rte`, `qa/boolq`, `qa/multirc`,
+`coref/wsc`, `commonsense/copa`) are `held_out`, and their test splits are drawn
+from labelled source files. The source `test.jsonl` files of both bundles carry
+no gold labels, so the `superglue` converter never reads them. It pools the
+labelled source `train` and `val` files and hash-splits them about 50/50 into
+`val` and `test`, keyed on the subtask, the source split and the record's
+position. All answers of one MultiRC passage share its split. A record without a
+recognised gold label is dropped, never given a default, and the drops are
+logged at `warning` level per source file. An entry with a `train` split would
+keep source `train` and split source `val` into `val` and `test`. The converter
+reads the downloaded zips in place. WiC is in neither bundle, so the registry
+declares no `wsd/wic` entry. Split sizes are in
+[datasets.md](datasets.md#superglue-sl-test-splits).
 
 The `sentiment` family has two entries, both read through `extracted/`:
 
