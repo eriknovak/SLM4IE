@@ -298,6 +298,19 @@ the role of the NER entry from the same source, and the hash split keys on the
 document id, so one document's sentences share a split. A sentence whose word
 and tag counts differ is refused and counted.
 
+The Universal Dependencies entries `pos/ssj_ud` (release 2.19) and
+`pos/ssj_ud_2_3` (release 2.3, the split the SloBERTa papers report on) are
+built by the `conllu` converter from the raw CoNLL-U files. It keeps the
+treebank's train, dev and test split (`dev` becomes `val`), takes the syntactic
+words (multiword ranges and empty nodes are skipped) and uses the treebank's
+`sent_id` as the example id. A sentence with a tag outside the entry's labels is
+refused and counted.
+
+`nli/si_nli` is built by the `si_nli` converter from the raw SI-NLI zip. Its
+test labels are hidden behind SloBENCH, so source train stays train and the
+labelled source dev is hash-split into val and test by premise: the three
+hypotheses of one premise share a split.
+
 `ner/suk`, `ner/janes_tag` and `ner/slavicner` are `finetune_only` and take the
 standard 70/15/15 hash split (`slavicner` as above).
 
@@ -391,9 +404,42 @@ The six families added for the benchmark collection, in more detail:
 
 `extractive_qa` and `keyphrase` are label-free: their entries declare no
 `labels`. Every other family fails to load without them, the error naming the
-entry. The six new converter slots in `tasks.yaml` name converters that come
-with each family's first dataset entry; a slot is resolved only when an entry
-uses it.
+entry. Each of the six families has one source so far, and the family's slot in
+the `converters:` map of `tasks.yaml` names that source's converter:
+
+- `relation/slorel` (`slorel`) streams SloREL 1.1's three XML files, one example
+  per sentence, and keeps the published split. The train and validation files
+  hold every sentence twice, so a sentence that repeats an earlier one of its
+  split is dropped: 100,651 / 12,648 / 12,664 sentences remain. A mention keeps
+  its WikiData id as `kb_id`; SloREL's `P0` pairs (no relation) are dropped, so
+  the labels are 29 WikiData properties. The training part is labelled
+  semi-automatically.
+- `entity_sentiment/senticoref` (`senticoref`) reads SentiCoref 1.0's WebAnno
+  TSV files. An entity is a coreference chain with a sentiment on one of its
+  mentions (or on a span overlapping one); every mention of the chain becomes a
+  span. The entity label is the most frequent label of the named entities equal
+  to a mention, else that of the named entities inside its mentions when they
+  agree. An entity with no such label, with disagreeing ones, or with
+  disagreeing sentiments is dropped: 517 of 14,348. The five-point scale maps
+  1–2 to `negative`, 3 to `neutral` and 4–5 to `positive`, and the articles are
+  hash-split, since SentiCoref publishes no split.
+- `extractive_qa/squad2_sl` (`squad2_sl`) reads the machine-translated Slovene
+  SQuAD 2.0. Source train stays train; the source dev set is hash-split by
+  article title into val and test. An answer the translation moved is kept
+  where its text stands, else at the first place its text occurs in the
+  context, else dropped; a question that had answers and keeps none is dropped,
+  since an empty list would mark it unanswerable.
+- `keyphrase/sentinews` (`sentinews_keyphrase`) reads the SentiNews
+  keyword set. The text is the title and body, and the keyphrases are the
+  `;`-separated keywords. Source test stays test; source train is hash-split
+  into train and val. The id is a hash of the body, so a repeated article keeps
+  one copy and a train article also in test is dropped.
+- `reading_mc/belebele` (`belebele`) reads the Slovene part of Belebele, whose
+  900 questions form its only split, so the entry is `held_out` and writes test
+  alone. The label is the zero-based index of the correct one of four choices.
+- `topic/sib200` (`sib200`) reads the Slovene part of SIB-200 with its
+  published train, dev and test split (701, 99 and 204 sentences) and its 7
+  topics.
 
 Which approaches can answer each new family:
 
@@ -420,6 +466,9 @@ uv run python scripts/prepare_datasets.py tasks ner/ssj500k ner/suk
 uv run python scripts/prepare_datasets.py tasks sentiment/sentinews sentiment/parlasent
 uv run python scripts/prepare_datasets.py tasks nli/cb nli/rte
 
+# A named collection of the registry
+uv run python scripts/prepare_datasets.py tasks --collection slovene_benchmark
+
 # SuperGLUE-SL reads the HumanT variant by default
 uv run python scripts/prepare_datasets.py tasks --all --variant googlemt
 ```
@@ -437,7 +486,9 @@ group). The shared fine-tuning config,
 [`configs/evaluation/finetune.yaml`](../configs/evaluation/finetune.yaml), sets
 the learning rates, seeds, epochs and per-family overrides; the
 encoders come from `--encoder` or an experiment dial (`--dial`) merged over the
-shared file. The `run` subcommand does the work. Entries come as positional keys or `--all`; `--all` skips entries whose split
+shared file. The `run` subcommand does the work. Entries come as positional keys, `--all` or
+`--collection NAME`; a collection skips, with one log line each, entries with no
+task head or no train split, and acts as named entries otherwise. `--all` skips entries whose split
 files are missing, with a warning and a count, while a named entry with missing
 files fails. Each encoder, entry, learning rate and seed is one MLflow run
 named `<encoder>-<task>-<dataset>-lr<lr>-seed<seed>`.

@@ -18,6 +18,10 @@ Parameters of `run` (`search` takes the same):
                      every entry that writes train, val and test splits. `--all`
                      skips, with a warning, an entry whose split files are
                      missing on disk; a named entry with missing files fails.
+    --collection     A collection of the task registry, such as
+                     `slovene_benchmark`, instead of entries or `--all`. An entry
+                     with no task head or no train, val and test splits is
+                     skipped with one log line; the rest act as named entries.
     --encoder        HuggingFace name or local path, repeatable; defaults to the
                      dial's `encoders`.
     --config         The shared config (default: configs/evaluation/finetune.yaml).
@@ -58,10 +62,11 @@ from pathlib import Path
 
 from slm4ie.data.tasks.config import TaskEntry, TasksRoots, load_tasks_config
 from slm4ie.finetune.config import FinetuneConfig, load_finetune_config, planned_runs
+from slm4ie.finetune.heads import available_heads
 from slm4ie.finetune.run import missing_splits, unwritten_splits
 from slm4ie.finetune.search import search_finetune, study_name
 from slm4ie.finetune.tracking import run_name, track_finetune
-from slm4ie.utils.cli import add_keys, add_tags, parse_tags, resolve_config, validate_keys
+from slm4ie.utils.cli import add_keys, add_tags, parse_tags, resolve_collection, resolve_config, validate_keys
 from slm4ie.utils.parallel import configure_script_logging
 
 # ===============================
@@ -123,6 +128,7 @@ def _add_common_arguments(parser: argparse.ArgumentParser) -> None:
         "entries",
         "Task registry entries, such as pos/ssj500k.",
         "Fine-tune on every entry whose train, val and test splits are on disk.",
+        collection_help="Fine-tune on the entries of a task registry collection, such as slovene_benchmark.",
     )
     parser.add_argument(
         "--encoder",
@@ -172,11 +178,20 @@ def _load(args: argparse.Namespace) -> tuple[FinetuneConfig, TasksRoots, list[Ta
         FileNotFoundError: If a config file is missing.
         KeyError: If the task registry lacks a key it needs.
         ValueError: If the config is malformed, an entry cannot be fine-tuned,
-            a tag is malformed, or no encoder is named.
+            a collection is not declared, a tag is malformed, or no encoder is named.
     """
     config = load_finetune_config(resolve_config(args.config, *DEFAULT_CONFIG), args.dial)
     tasks = load_tasks_config(config.tasks_config)
-    entries = _select_entries(tasks.entries, tasks.roots, args.entries, args.all)
+    keys = args.entries
+    if args.collection:
+        heads = set(available_heads())
+        by_key = {e.key: e for e in tasks.entries}
+        keys = resolve_collection(
+            args.collection,
+            tasks.collections,
+            answers=lambda key: by_key[key].task in heads and not unwritten_splits(by_key[key]),
+        )
+    entries = _select_entries(tasks.entries, tasks.roots, keys, args.all)
     tags = parse_tags(args.tag)
     encoders = args.encoder or list(config.encoders)
     if not encoders:

@@ -6,7 +6,8 @@ Everything downstream of extraction that produces benchmark data lives here:
   entries it declares, with their roles, sources, splits and labels.
 * `run`: the argv-free `convert_tasks` entry point, the `TaskConverter` ABC
   and its `@register_converter` registry, the role gate and the split policies.
-* `converters`: one backend per task family (`spans`, `sentiment`, `superglue`),
+* `converters`: one backend per task family (`spans`, `sentiment`, `superglue`)
+  or per task-native source (`si_nli`, `conllu`, ...),
   registered on import.
 * `splits`: the per-split output convention shared by every family.
 * `tracking`: post-hoc MLflow logging of what each conversion produced.

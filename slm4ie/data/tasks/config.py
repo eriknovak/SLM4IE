@@ -172,6 +172,8 @@ class TasksConfig:
         mlflow: MLflow tracking settings (`enabled`, `experiment`,
             `tracking_uri`) for post-hoc per-dataset tracking.
         workers: Memory per worker and items per worker of the conversion pool.
+        collections: Named collections, each mapped to its entry keys in the
+            order the registry lists them.
     """
 
     roots: TasksRoots
@@ -179,6 +181,7 @@ class TasksConfig:
     entries: list[TaskEntry]
     mlflow: dict[str, Any] = dataclasses.field(default_factory=dict)
     workers: WorkerSettings = dataclasses.field(default_factory=WorkerSettings)
+    collections: dict[str, list[str]] = dataclasses.field(default_factory=dict)
 
 
 # ===============================
@@ -203,7 +206,8 @@ def load_tasks_config(yaml_path: Path, download_config: Path | None = None) -> T
         ValueError: If the YAML structure violates any registry
             invariant (missing fields, malformed keys, unknown role
             or source kind, empty source keys, a malformed `workers`
-            section, etc.), or a training and a held-out or
+            section, a collection naming a key that is no entry, etc.), or a
+            training and a held-out or
             fine-tune-only entry of one task share documents (see
             `check_source_isolation`).
         KeyError: If an entry's task has no default converter in the
@@ -230,6 +234,7 @@ def load_tasks_config(yaml_path: Path, download_config: Path | None = None) -> T
     entries: list[TaskEntry] = []
     for key, value in entries_raw.items():
         entries.append(_parse_entry(key, value, converter_defaults))
+    collections = _parse_collections(raw.get("collections"), {e.key for e in entries})
 
     # check the train/held-out source isolation
     catalog_path = download_config or find_project_root() / "configs" / "data" / "download.yaml"
@@ -243,6 +248,7 @@ def load_tasks_config(yaml_path: Path, download_config: Path | None = None) -> T
         entries=entries,
         mlflow=raw.get("mlflow") or {},
         workers=parse_worker_settings(raw.get("workers"), f"Task registry {yaml_path}"),
+        collections=collections,
     )
 
 
@@ -377,6 +383,35 @@ def _parse_converter_defaults(raw: Any) -> dict[str, str]:
         if not isinstance(converter, str) or not converter:
             raise ValueError(f"Converter for task {task!r} must be a non-empty string.")
         out[task] = converter
+    return out
+
+
+def _parse_collections(raw: Any, known: set[str]) -> dict[str, list[str]]:
+    """Parses and validates the optional `collections:` map.
+
+    Args:
+        raw: Raw value of the `collections:` key from the YAML, or None.
+        known: Every entry key the registry declares.
+
+    Returns:
+        Mapping from collection name to its entry keys, empty when the map is absent.
+
+    Raises:
+        ValueError: If the map or a collection is malformed, or a collection
+            names a key that is no registry entry.
+    """
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise ValueError("Task registry `collections:` must be a mapping of name -> list of entry keys.")
+    out: dict[str, list[str]] = {}
+    for name, keys in raw.items():
+        if not isinstance(keys, list) or not keys:
+            raise ValueError(f"Task registry collection {name!r} must be a non-empty list of entry keys.")
+        for key in keys:
+            if not isinstance(key, str) or key not in known:
+                raise ValueError(f"Task registry collection {name!r} names {key!r}, which is not a registry entry.")
+        out[str(name)] = list(keys)
     return out
 
 

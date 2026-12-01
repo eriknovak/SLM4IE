@@ -1,6 +1,6 @@
-"""Shared run loop, ABC, and registry for the task-family converters.
+"""Shared run loop, ABC, and registry for the task converters.
 
-The task converters (`spans`, `sentiment`, `superglue`) all read the
+The task converters (per family, such as `spans`, or per source, such as `slorel`) all read the
 same `configs/data/tasks.yaml` registry and share one output convention -- one
 gzipped JSONL per declared split under
 `<roots.tasks>/<task>/<dataset>/<split>.jsonl.gz`. Only the per-family record
@@ -334,8 +334,16 @@ def get_converter(name: str) -> TaskConverter:
     return _CONVERTER_REGISTRY[name]()
 
 
+def available_converters() -> list[str]:
+    """Return the names of every registered converter, sorted.
+
+    Import `slm4ie.data.tasks.converters` first, which registers them.
+    """
+    return sorted(_CONVERTER_REGISTRY)
+
+
 class TaskConverter(abc.ABC):
-    """Abstract base for a single task-family converter.
+    """Abstract base for a single task converter.
 
     A concrete converter declares its registry `name`, its `split_policy`, and
     a one-line `description`, then implements `iter_examples`. Family-specific
@@ -422,6 +430,30 @@ def assign_hash_split(key: str, targets: list[str]) -> str:
     return hash_split(key, targets, train_pct=0, val_pct=_HELD_OUT_VAL_PCT)
 
 
+def assign_source_split(key: str, candidates: tuple[str, ...], splits: list[str]) -> str:
+    """Assign an example of one source split to one of the output splits it may go to.
+
+    A source split that maps to one output split keeps it; one that maps to
+    several (a labelled dev set split into val and test) is hash-split by `key`
+    across those the role gate kept.
+
+    Args:
+        key: Stable key of the example, or of the group that must share a split.
+        candidates: The output splits the example's source split may go to.
+        splits: Target split names after the role gate.
+
+    Returns:
+        One of `candidates` that is in `splits`.
+
+    Raises:
+        ValueError: If the role gate kept none of `candidates`.
+    """
+    kept = [split for split in candidates if split in splits]
+    if not kept:
+        raise ValueError(f"none of the splits {list(candidates)} is a target split; targets: {splits}")
+    return kept[0] if len(kept) == 1 else assign_hash_split(key, kept)
+
+
 def split_key_of(entry: TaskEntry, metadata: dict[str, Any], doc_key: str) -> str:
     """Return the split key a converter yields for one document.
 
@@ -464,7 +496,7 @@ def convert_entry(
         entry: The parsed task entry.
         roots: Filesystem roots.
         ctx: Per-run options from the CLI.
-        converter: The converter instance for this entry's family.
+        converter: The converter instance the entry names.
         force: Re-derive even when every target output already exists.
 
     Returns:

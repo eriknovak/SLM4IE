@@ -35,9 +35,15 @@ def test_loads_successfully(tasks_config: TasksConfig) -> None:
     assert isinstance(tasks_config, TasksConfig)
 
 
-def test_has_fifteen_entries(tasks_config: TasksConfig) -> None:
-    """The registry currently declares 15 task entries."""
-    assert len(tasks_config.entries) == 15
+def test_has_twenty_four_entries(tasks_config: TasksConfig) -> None:
+    """The registry currently declares 24 task entries."""
+    assert len(tasks_config.entries) == 24
+
+
+def test_slovene_benchmark_holds_every_entry_but_superglue(tasks_config: TasksConfig) -> None:
+    """The showcase collection lists every registry entry outside SuperGLUE-SL, which joins after #73."""
+    expected = {e.key for e in tasks_config.entries if e.suite != "superglue_sl"}
+    assert set(tasks_config.collections["slovene_benchmark"]) == expected
 
 
 def test_parlasent_is_a_finetune_only_entry(tasks_config: TasksConfig) -> None:
@@ -251,3 +257,31 @@ class TestSourceIsolation:
     def test_shipped_registry_is_isolated(self) -> None:
         """The committed registry passes the check against the committed catalog."""
         load_tasks_config(TASKS_YAML)
+
+
+class TestCollections:
+    """The registry's `collections:` map names lists of entry keys."""
+
+    def test_collection_resolves_to_its_entry_keys(self, tmp_path: Path) -> None:
+        """A collection loads as its listed entry keys, in the order listed."""
+        entries = {"ner/a": _ner_entry("finetune_and_eval", ["small"]), "ner/b": _ner_entry("held_out", ["other"])}
+        path = _write_registry(tmp_path, entries, _CATALOG)
+        body = yaml.safe_load(path.read_text())
+        path.write_text(yaml.safe_dump({**body, "collections": {"showcase": ["ner/b", "ner/a"]}}))
+        assert load_tasks_config(path, tmp_path / "download.yaml").collections == {"showcase": ["ner/b", "ner/a"]}
+
+    def test_collection_naming_a_missing_entry_is_refused(self, tmp_path: Path) -> None:
+        """A collection key that is no registry entry fails, naming the collection and the key."""
+        path = _write_registry(tmp_path, {"ner/a": _ner_entry("finetune_and_eval", ["small"])}, _CATALOG)
+        body = yaml.safe_load(path.read_text())
+        path.write_text(yaml.safe_dump({**body, "collections": {"showcase": ["ner/a", "ner/missing"]}}))
+        with pytest.raises(ValueError, match=r"collection 'showcase'.*'ner/missing'"):
+            load_tasks_config(path, tmp_path / "download.yaml")
+
+    def test_collection_item_that_is_not_a_string_is_refused(self, tmp_path: Path) -> None:
+        """A mapping item (the YAML typo `- ner/a:`) fails with the error naming the collection."""
+        path = _write_registry(tmp_path, {"ner/a": _ner_entry("finetune_and_eval", ["small"])}, _CATALOG)
+        body = yaml.safe_load(path.read_text())
+        path.write_text(yaml.safe_dump({**body, "collections": {"showcase": [{"ner/a": None}]}}))
+        with pytest.raises(ValueError, match=r"collection 'showcase'"):
+            load_tasks_config(path, tmp_path / "download.yaml")

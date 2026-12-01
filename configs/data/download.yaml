@@ -454,6 +454,8 @@ datasets:
       six Slavic languages, with PER, ORG, LOC, EVT and PRO mentions as character
       offsets. The Slovene part holds 503 documents and 20,698 mentions. Pinned
       to the 2024-05-18 commit; public on GitHub, so models may have seen it.
+      This is the 2024 corpus of arXiv 2404.00482: it consolidates the BSNLP
+      shared-task data, so there is no newer superset to swap in.
       License: none stated; research use per the LREC-COLING 2024 paper.
 
   superglue_sl:
@@ -518,6 +520,188 @@ datasets:
       Negative 1,010, Positive 181). JSONL; md5 1117ec542bd1812681a2fff7f0eae1e2.
       The sentences come from Slovenian parliament transcripts, so they recur
       in siparl and parlamint_si. License: CC BY-SA 4.0.
+
+  si_nli:
+    enabled: true
+    role: benchmark
+    source: http
+    publisher: clarin.si
+    name: "SI-NLI (Slovene Natural Language Inference Dataset)"
+    urls:
+      - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1707/SI-NLI.zip?sequence=1&isAllowed=y"
+    output_dir: si_nli
+    tasks:
+      - NLI
+    note: >
+      5,937 human-written premise-hypothesis pairs from ccKres sentences, three
+      hypotheses per premise (entailment, neutral, contradiction). TSV files
+      train (4,392), dev (547) and test (998); the test labels are hidden behind
+      the SloBENCH leaderboard. HuggingFace's cjvt/si_nli only wraps this zip in
+      a loading script, which datasets 4 no longer runs, so it is fetched from
+      CLARIN.SI directly. License: CC BY-NC-SA 4.0 (landing page, read 2026-11-30).
+
+  slorel:
+    enabled: true
+    role: benchmark
+    source: http
+    publisher: clarin.si
+    name: "SloREL 1.1 (Slovene corpus for general relation extraction)"
+    urls:
+      - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1730/SloREL.zip?sequence=1&isAllowed=y"
+    output_dir: slorel
+    tasks:
+      - RE
+    note: >
+      Wikipedia sentences with entity mentions linked to WikiData and relations
+      labelled with 29 WikiData properties (plus P0, no relation), one XML file
+      per split, labelled semi-automatically. The train (205,842) and validation
+      (25,730) files hold every sentence twice, the copy with renumbered mention
+      ids; without repeats the split is 100,651 / 12,648 / 12,664 sentences.
+      Across splits, 178 validation and 175 test sentences repeat a train text,
+      and 58 test sentences a validation text. The 24ur news part (896 sentences) has entities but no
+      relations. License: CC BY 4.0 (landing page, read 2026-11-30).
+
+  senticoref:
+    enabled: true
+    role: benchmark
+    source: http
+    publisher: clarin.si
+    name: "SentiCoref 1.0 (Slovene corpus for aspect-based sentiment analysis)"
+    urls:
+      - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1285/SentiCoref_1.0.zip?sequence=1&isAllowed=y"
+    output_dir: senticoref
+    overlaps: [sentinews, suk]
+    tasks:
+      - NER
+      - COREF
+      - SA
+    note: >
+      837 SentiNews articles in WebAnno TSV 3.2 with named entities, coreference
+      chains and a five-point sentiment toward each entity. The same articles
+      are SUK's SentiCoref part and come from SentiNews, hence `overlaps`.
+      License: CC BY 4.0 (landing page, read 2026-11-30).
+
+  squad2_sl:
+    enabled: true
+    role: benchmark
+    source: http
+    publisher: clarin.si
+    name: "Slovene translation of the SQuAD 2.0 dataset"
+    urls:
+      - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1756/squad2-slo-mt-train.json?sequence=2&isAllowed=y"
+      - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1756/squad2-slo-mt-dev.json?sequence=1&isAllowed=y"
+    output_dir: squad2_sl
+    tasks:
+      - QA
+    note: >
+      SQuAD 2.0 machine-translated into Slovene, as flat JSON lists of questions
+      with their context and answers; the dev set holds 11,680 questions on 35
+      articles, about half unanswerable. Translation moved 1,530 of the dev set's
+      19,164 answer offsets; in train, 349 of 125,382 questions keep no answer
+      that occurs in their context and are dropped.
+      License: CC BY 4.0 (landing page, read 2026-11-30).
+
+  sentinews_keyphrase:
+    enabled: true
+    role: benchmark
+    source: http
+    publisher: clarin.si
+    name: "Slovenian keyword extraction dataset from SentiNews 1.0"
+    urls:
+      - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1495/slovenian_train.json.gz?sequence=5&isAllowed=y"
+      - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1495/slovenian_test.json.gz?sequence=4&isAllowed=y"
+    output_dir: sentinews_keyphrase
+    overlaps: [sentinews]
+    tasks:
+      - KEYPHRASE
+    note: >
+      SentiNews articles with their editors' keywords, as gzipped JSON lines of
+      title, body and `;`-separated keywords: train 5,995 and test 1,519 articles.
+      The articles come from SentiNews, hence `overlaps`.
+      License: CC BY-SA 4.0 (landing page, read 2026-11-30).
+
+  belebele:
+    enabled: true
+    role: benchmark
+    source: http
+    publisher: huggingface.co
+    name: "Belebele (Slovene part, slv_Latn)"
+    urls:
+      # Pinned to the dataset revision of 2026-11-30 so the questions cannot drift.
+      - "https://huggingface.co/datasets/facebook/belebele/resolve/c8e56b6fb6e58e7000e648ffb8828375ac7c059b/data/slv_Latn.jsonl"
+    output_dir: belebele
+    overlaps: [sib200]
+    tasks:
+      - MRC
+    note: >
+      900 four-way multiple-choice questions on FLORES-200 passages, one test
+      split only. SIB-200 labels FLORES-200 sentences too, hence `overlaps`.
+      License: CC BY-SA 4.0 (dataset card, read 2026-11-30).
+
+  sib200:
+    enabled: true
+    role: benchmark
+    source: http
+    publisher: huggingface.co
+    name: "SIB-200 (Slovene part, slv_Latn)"
+    urls:
+      # Pinned to the dataset revision of 2024-02-19 so the split cannot drift.
+      - "https://huggingface.co/datasets/Davlan/sib200/resolve/38977a667f6fc264d5c26ec57a01e16db040b358/data/slv_Latn/train.tsv"
+      - "https://huggingface.co/datasets/Davlan/sib200/resolve/38977a667f6fc264d5c26ec57a01e16db040b358/data/slv_Latn/dev.tsv"
+      - "https://huggingface.co/datasets/Davlan/sib200/resolve/38977a667f6fc264d5c26ec57a01e16db040b358/data/slv_Latn/test.tsv"
+    output_dir: sib200
+    tasks:
+      - TOPIC
+    note: >
+      FLORES-200 sentences labelled with 7 topics: train 701, dev 99 and test
+      204, as tab-separated index_id, category and text.
+      License: CC BY-SA 4.0 (dataset card, read 2026-11-30).
+
+  ssj_ud:
+    enabled: true
+    role: benchmark
+    source: http
+    publisher: github.com
+    name: "Universal Dependencies Slovenian-SSJ 2.19"
+    urls:
+      # Pinned to the r2.19 release commit so the split cannot drift.
+      - "https://raw.githubusercontent.com/UniversalDependencies/UD_Slovenian-SSJ/369da1444a9682610d1fb25cd792d949a32db657/sl_ssj-ud-train.conllu"
+      - "https://raw.githubusercontent.com/UniversalDependencies/UD_Slovenian-SSJ/369da1444a9682610d1fb25cd792d949a32db657/sl_ssj-ud-dev.conllu"
+      - "https://raw.githubusercontent.com/UniversalDependencies/UD_Slovenian-SSJ/369da1444a9682610d1fb25cd792d949a32db657/sl_ssj-ud-test.conllu"
+    output_dir: ssj_ud
+    overlaps: [ssj500k, suk]
+    tasks:
+      - POS
+      - LEMMA
+      - DEP
+    note: >
+      The current UD release of the SSJ treebank (2.19, 2026-11), with its fixed
+      train (10,903), dev (1,250) and test (1,282) sentences. Its sentences come
+      from ssj500k and SUK, hence `overlaps`.
+      License: CC BY-SA 4.0 (the release's LICENSE.txt, read 2026-11-30).
+
+  ssj_ud_2_3:
+    enabled: true
+    role: benchmark
+    source: http
+    publisher: github.com
+    name: "Universal Dependencies Slovenian-SSJ 2.3"
+    urls:
+      # Pinned to the r2.3 release commit, the release the SloBERTa papers used.
+      - "https://raw.githubusercontent.com/UniversalDependencies/UD_Slovenian-SSJ/a778311b58aad2cc77386c89463ac9b7705607d9/sl_ssj-ud-train.conllu"
+      - "https://raw.githubusercontent.com/UniversalDependencies/UD_Slovenian-SSJ/a778311b58aad2cc77386c89463ac9b7705607d9/sl_ssj-ud-dev.conllu"
+      - "https://raw.githubusercontent.com/UniversalDependencies/UD_Slovenian-SSJ/a778311b58aad2cc77386c89463ac9b7705607d9/sl_ssj-ud-test.conllu"
+    output_dir: ssj_ud_2_3
+    overlaps: [ssj500k, suk]
+    tasks:
+      - POS
+      - LEMMA
+      - DEP
+    note: >
+      UD release 2.3 (2018-11) of the SSJ treebank, with the split the SloBERTa
+      papers report on: train 6,478, dev 734 and test 788 sentences. Its
+      sentences are an ssj500k subset, hence `overlaps`.
+      License: CC BY-NC-SA 4.0 (the release's LICENSE.txt).
 
   sloleks:
     enabled: true

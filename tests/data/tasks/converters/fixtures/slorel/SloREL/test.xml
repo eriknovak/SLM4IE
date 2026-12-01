@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<sentence text="Bled leži na Gorenjskem .">
+ <entity end="4" id="1" kbID="Q160" start="0" type="LEXICAL"/>
+ <entity end="23" id="2" kbID="Q4407" start="13" type="LEXICAL"/>
+ <relation kbID="P131" left_id="1" right_id="2"/>
+</sentence>

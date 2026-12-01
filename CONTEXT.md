@@ -282,8 +282,17 @@ never logits or prompts, so scores from different approaches compare.
 _Avoid_: output format, answer format
 
 **Converter**:
-The backend that turns one task family's entries into its schema.
+The backend that turns entries into their task family's schema: one per family
+for document-shaped sources (`spans`, `pos`, `sentiment`), one per task-native
+source otherwise (`conllu`, `si_nli`, `slorel`, ...). An entry names it, or takes
+its family's default from the registry's `converters:` map.
 _Avoid_: adapter, parser, transformer
+
+**Collection**:
+A named list of entry keys in the task registry's `collections:` map, such as
+`slovene_benchmark`, the entries the showcase reports. One entry may belong to
+several; scripts select one with `--collection NAME`.
+_Avoid_: suite (an entry's parent benchmark), benchmark set
 
 **Role**:
 The field on an entry that fixes train/test isolation: `finetune_and_eval` keeps
