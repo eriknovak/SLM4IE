@@ -11,8 +11,6 @@ import scripts.prepare_datasets as prepare
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "prepare_datasets.py"
 
-pytestmark = pytest.mark.dependency_groups("data", "tracking")
-
 
 class TestSelection:
     """Every subcommand takes positional keys or `--all`, never both."""
@@ -100,7 +98,6 @@ class TestCollection:
             "source": {"kind": "raw", "keys": ["x"]},
             "splits": {"train": "train.jsonl.gz", "val": "val.jsonl.gz", "test": "test.jsonl.gz"},
             "labels": ["PER"],
-            "suite": None,
             "language": "sl",
             "license": "cc-by-4.0",
             "converter": "unbuilt",

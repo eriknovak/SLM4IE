@@ -14,8 +14,6 @@ from slm4ie.data.curate.paths import (
     record_bucket,
 )
 
-pytestmark = pytest.mark.dependency_groups()
-
 
 def _paths(tmp_path: Path) -> CuratePaths:
     """Build a CuratePaths anchored under *tmp_path* for structural tests."""

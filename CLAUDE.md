@@ -36,22 +36,16 @@ than synonyms when writing code, configs or records.
 - **Ruff** is configured with `line-length = 120`, `target-version = "py313"`,
   double quotes, `docstring-code-format = true`. Match this when generating
   code; do not raise the line length.
-- **pytest** lives under `tests/`. Run the whole suite with
-  `uv run python scripts/run_test_suite.py run`. The `evaluation` group
-  conflicts with `data`, `corpus`, `tokenizers`, `embeddings` and `pretokenize`,
-  so no one environment holds every test's imports;
-  the script packs the modules into passes and gives each pass its own
-  environment under `.venv-tests/`. `plan` lists the passes (`--json` emits the
-  CI matrix), `--pass N` runs one, `--skip-group G` leaves out the modules
-  needing `G`, and trailing paths limit the run to the passes holding them.
-  End-to-end pipeline runs carry the `slow` marker and run only with `--slow`.
-  `uv run pytest <path>` still works for a subset, in an environment that
-  holds that subset's groups.
-- Every test module declares its dependency groups with
-  `pytestmark = pytest.mark.dependency_groups("evaluation")`, or with no
-  arguments when it needs only the base install. An undeclared module fails
-  the run. CI runs one job per pass and skips the `analysis` group unless
-  the `DATACHART_THEMES_TOKEN` secret is set.
+- **pytest** lives under `tests/`. The `evaluation` group conflicts with
+  `data`, `corpus`, `tokenizers`, `embeddings` and `pretokenize`, so no one
+  environment holds every test's imports. The whole suite is two commands,
+  the two CI jobs in `.github/workflows/tests.yaml`, listed in
+  `docs/setup.md`: the evaluation tests (`tests/evaluation`, `tests/finetune`
+  and their two script tests) in the `.venv-tests/evaluation` environment,
+  and every other test with the remaining groups. `tests/experiments` needs
+  the `analysis` group; CI skips it unless the `DATACHART_THEMES_TOKEN`
+  secret is set. End-to-end pipeline runs carry the `slow` marker, which
+  both commands leave out with `-m "not slow"`.
 
 ## Repository layout
 
@@ -63,7 +57,6 @@ scripts/     Thin CLI wrappers around slm4ie/. Argument parsing + config load.
              One script per pipeline, named verb + object, with one subcommand
              per step: prepare_datasets, curate_pretraining_corpus,
              sweep_tokenizers, pretokenize_corpus, finetune_encoders.
-             run_test_suite is the one non-pipeline script: it runs the tests.
 configs/     Shared registries only: the dataset catalogs, the task registry,
              the curation settings, the tokenizer sweep, the pretokenize
              registry and the shared fine-tuning config, each named for
@@ -195,8 +188,7 @@ after curation. There are four routes, and they own disjoint output trees:
    `slm4ie/data/curate/run.py`, which runs eight sentinel-skippable stages
    (0–7) on top of [datatrove](https://github.com/huggingface/datatrove).
    Each stage is one module under `slm4ie/data/curate/stages/` (both dedup
-   stages share `dedup.py`), registered in `stages/__init__.py`; read-only
-   tools over a built corpus live in `curate/inspect/`.
+   stages share `dedup.py`), registered in `stages/__init__.py`.
    Stage 0 (`convert`) lifts `extracted/<key>.jsonl` into the `Document` shape
    (`text` / `id` / `metadata`, with `dataset` and `domain` for
    source-weighted sampling); stages 1–7 do language filtering, adult/SEO-spam
@@ -227,7 +219,7 @@ after curation. There are four routes, and they own disjoint output trees:
    - `pos` handles every `pos/*` entry (`{id, words, tags}`); it refuses
      sentences whose word and tag counts differ.
    - `superglue` handles every SuperGLUE-SL subtask, dissolved into
-     `nli/`, `qa/`, `coref/`, `wsd/`, `commonsense/`. The `--variant`
+     `nli/`, `qa/`, `coref/`, `commonsense/`. The `--variant`
      flag picks `humant` (default) or `googlemt`.
 
    Train/test isolation is enforced by each entry's `role` field
@@ -249,7 +241,7 @@ after curation. There are four routes, and they own disjoint output trees:
    layout: it tokenizes with an exported tokenizer, chunks at sentence
    boundaries, splits by document, and writes every output format an entry
    names from the same samples. Formats are registered writers
-   (`formats/`: `mds`, `mds-streaming`, `parquet`); a new trainer's layout
+   (`formats/`: `mds`, `parquet`); a new trainer's layout
    is a new writer, not a new script. `check` verifies an output against
    its manifest. See `docs/pretokenized-corpus.md`.
 
@@ -293,8 +285,8 @@ persistent sample.
   relative comparators, not absolute morphology.
 - Morph-Edit-Distance (raw, lower-better) and Morph-Consistency (F1) follow the
   MorphBPE paper (arXiv 2502.00894); MorphScore follows Arnett et al.
-- Adding new tokenizers means new `@register_tokenizer` backends under
-  `slm4ie/tokenizers/backends/`, not new scripts.
+- Adding a tokenizer means a new class under `slm4ie/tokenizers/backends/`,
+  listed in `TOKENIZERS` there, not a new script.
 
 ## Documentation style — Google-style docstrings (REQUIRED)
 
@@ -391,18 +383,17 @@ checks structure but not semantic agreement with the code.
   `tracking.py` logs to MLflow where the step tracks, and a backend-registry
   subpackage holds the pluggable implementations (`download/sources/`,
   `extract/extractors/`, `tokenization/lexicons/`, `tasks/converters/`,
-  `curate/stages/`). `config.py` is always the YAML loader; `registry` names
-  only in-code backend registries. Plumbing that knows nothing of the data
-  tiers (`io`, `parallel`, `versioning`, `config`) lives in `slm4ie/utils/`,
-  which never imports from `slm4ie/data/`.
+  `curate/stages/`). `config.py` is always the YAML loader. Plumbing that
+  knows nothing of the data tiers (`io`, `parallel`, `versioning`, `config`)
+  lives in `slm4ie/utils/`, which never imports from `slm4ie/data/`.
 - A parallel step's own pool is sized through `choose_workers` in
   `slm4ie/utils/parallel.py`, never from the core count alone (datatrove sizes
   curation stages 1–7 itself, and download stays at 4 threads): it takes the
   smallest of half the cores, the items and 80% of available memory divided by
-  the step's memory per worker. That figure and the optional items-per-worker
-  limit come from the `workers:` mapping of the step's registry, read by its
-  `config.py` through `parse_worker_settings` in `slm4ie/utils/parallel.py`;
-  without one it assumes 8 GB. See `docs/data-pipeline.md`, "Worker count by memory".
+  the step's memory per worker. That figure comes from the `workers:` mapping
+  of the step's registry, read by its `config.py` through
+  `parse_worker_settings` in `slm4ie/utils/parallel.py`; without one it
+  assumes 8 GB. See `docs/data-pipeline.md`, "Worker count by memory".
 - Long-running steps show progress with tqdm, unless the library driving
   them already draws a bar (datatrove readers). Inside a parallel pool only
   one task draws it; `workers_quiet()` in `slm4ie/utils/parallel.py` tells

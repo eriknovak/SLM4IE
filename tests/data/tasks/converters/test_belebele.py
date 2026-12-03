@@ -1,9 +1,5 @@
 """Tests for the Belebele backend (slm4ie/data/tasks/converters/belebele.py)."""
 
-import pytest
-
-pytestmark = pytest.mark.dependency_groups()
-
 
 def test_every_question_goes_to_test_with_a_zero_based_label(raw_source, convert_raw):
     """A held-out entry writes only test; the one-based correct answer becomes a zero-based index."""

@@ -55,7 +55,6 @@ Each sample holds `input_ids` (the wrapped ids), `len` (their count) and `id`
 | Format          | Reader                                                      | `input_ids` column                          |
 | --------------- | ----------------------------------------------------------- | ------------------------------------------- |
 | `mds`           | ModernBERT's non-streaming loader (`streaming: false`), the one with sequence packing | numpy array, uint16 (uint32 above 65,536 tokens) |
-| `mds-streaming` | ModernBERT's streaming loader (`streaming: true`)           | bytes of an int64 array, with `len`         |
 | `parquet`       | HuggingFace `datasets.load_dataset("parquet", ...)`         | list of uint16 (uint32 above 65,536 tokens) |
 
 MDS shards are written uncompressed by mosaicml-streaming 0.10, whose format the
@@ -71,7 +70,7 @@ pretokenized/<corpus>/<tokenizer>-<length>/
   mds/{train,validation}/          index.json + one folder of MDS shards per input shard
   parquet/{train,validation}/      one <part>.parquet per input shard
   _parts/<part>.json               a finished input shard and its counts
-  _settings.json  _inputs.json     the settings and input listing, for resume
+  _settings.json                   the settings and input digest, for resume
 ```
 
 Parts are numbered in input-shard order (`00000`, `00001`, ...), and every
@@ -79,9 +78,9 @@ format holds the same samples in the same order. The manifest records the
 tokenizer path and digest, the lengths, seed and formats, the validation share
 used, the input shards with their digest and document counts, and per source
 and split the counts of documents, samples, tokens and dropped chunks and
-tokens. `last_run` holds the latest run's time and throughput, which the run also
-writes to `logs/pretokenize/<timestamp>/summary.log` beside the per-shard logs,
-with the number of chunks dropped.
+tokens. The run's closing line, with the parts converted and resumed and the
+chunks dropped, goes to `logs/pretokenize/<timestamp>/summary.log` beside the
+per-shard logs.
 
 ## Commands
 
@@ -124,12 +123,9 @@ split below `min_validation_docs` is a warning.
 
 - **ModernBERT (ModernSloBERT)**: copy or link one output's `mds/` folder as the
   data root, with `streaming: false` and the `train` and `validation` splits.
-  Set the special-token ids from the tokenizer export's summary
-  (`tokenizers/_reports/export-summary.json`). A MorphPiece tokenizer needs
+  Set the special-token ids from the tokenizer export's
+  `tokenizer_config.json`. A MorphPiece tokenizer needs
   `trust_remote_code=True` where the trainer loads it.
-- **ModernBERT, streaming loader**: add `mds-streaming` to the entry's
-  `formats`, then point the loader at the output's `mds-streaming/` folder with
-  `streaming: true`. Sequence packing is not available in this mode.
 - **HuggingFace**: `datasets.load_dataset("parquet", data_files={"train":
   "<output>/parquet/train/*.parquet", "validation":
   "<output>/parquet/validation/*.parquet"})`. Sort the files by name to keep

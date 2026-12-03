@@ -10,8 +10,7 @@ without calling the model again.
 The answers are then scored: each window's mentions are aligned to spans of the
 window text and shifted by the window's start into document offsets
 (`slm4ie.evaluation.scoring`). The run logs one MLflow run with the scores, the
-miss rate, the tokens, the speed and, for a model in this process, the peak GPU
-memory; the answers file is its artifact.
+miss rate, the tokens and the speed; the answers file is its artifact.
 """
 
 import json
@@ -31,7 +30,8 @@ from tqdm import tqdm
 
 from slm4ie.data.tasks.config import load_tasks_config, resolve_output_dir
 from slm4ie.data.tasks.splits import iter_jsonl, outputs_for_splits
-from slm4ie.evaluation.backends import MAX_NEW_TOKENS, ChatBackend, get_backend
+from slm4ie.evaluation.backends import BACKENDS
+from slm4ie.evaluation.backends.base import MAX_NEW_TOKENS, ChatBackend
 from slm4ie.evaluation.prompts import (
     DEFAULT_EXAMPLES,
     MAX_WINDOW_CHARS,
@@ -74,7 +74,7 @@ class BenchmarkRun:
     """The settings of one run: one model on one split of one task registry entry.
 
     Attributes:
-        backend: Chat backend name, one of `available_backends()`.
+        backend: Chat backend name, a key of `BACKENDS`.
         model: The model in the backend's own naming.
         entry: Task registry entry key, such as `ner/suk`.
         split: Split name, such as `val` or `test`.
@@ -82,7 +82,7 @@ class BenchmarkRun:
         labels_config: Path to the label descriptions, `configs/evaluation/ner-labels.yaml`.
         answers_dir: Directory the answers file is written to.
         examples: Label example variant, `unseen` or `common`.
-        backend_options: Backend-specific settings passed to `get_backend`.
+        backend_options: Backend-specific settings passed to the backend class.
         window_budget: Stop after the first document that brings the window count to this; all when `None`.
         resume: Keep the answers already in the answers file and ask only for the missing windows.
         force: Discard an existing answers file and start over.
@@ -162,7 +162,7 @@ def run_benchmark(run: BenchmarkRun) -> dict[str, float]:
     if answers_path.exists() and run.force:
         answers_path.unlink()
 
-    backend = get_backend(run.backend, run.model, **run.backend_options)
+    backend = BACKENDS[run.backend](run.model, **run.backend_options)
     tracking = run.experiment is not None and ml.ensure_experiment(run.experiment)
     tags = {
         "language": entry.language,
@@ -181,15 +181,10 @@ def run_benchmark(run: BenchmarkRun) -> dict[str, float]:
         )
 
         # answer every window, then score the answers
-        backend.reset_peak_gpu_memory()
         answers, reused = answer_split(backend, documents, descriptions, labels, answers_path, run.window_budget)
-        peak = backend.peak_gpu_memory_bytes()
         score = score_split(documents, answers, labels)
         metrics = split_metrics(answers, score)
         metrics["reused_windows"] = float(reused)
-        # a resumed run generated only part of the windows in this process
-        if peak is not None and reused == 0:
-            metrics["peak_gpu_memory_bytes"] = float(peak)
 
         # log the metrics, the prompt and the answers
         ml.log_metrics(metrics, enabled=tracking)
@@ -222,7 +217,7 @@ def load_model_spec(config_path: Path, key: str, backend: str) -> tuple[str, dic
     Args:
         config_path: Path to the model list, such as the experiment's `configs/benchmark-models.yaml`.
         key: The model key under `models`.
-        backend: The backend whose block to read, such as `vllm` or `transformers`.
+        backend: The backend whose block to read, such as `vllm` or `claude`.
 
     Returns:
         The model in that backend's naming and its backend options.

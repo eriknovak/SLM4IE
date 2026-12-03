@@ -33,9 +33,7 @@ Document ids:
 
     The scheme is deterministic and independent of worker count: the
     orchestrator shards by whole files and preserves per-file block
-    order, so a document's id is the same under the serial and sharded
-    writers. It replaces the orchestrator's positional `idx-` fallback,
-    which varied with both worker count and file-discovery order.
+    order, so a document's id is the same at one worker and at several.
 """
 
 import logging
@@ -43,7 +41,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from slm4ie.data.extract.extractors import FileBasedExtractor, register_extractor
+from slm4ie.data.extract.extractors import BaseExtractor, register_extractor
 from slm4ie.data.extract.extractors.assembly import positional_doc_id, relative_unit
 from slm4ie.data.schema import Document
 
@@ -66,7 +64,7 @@ _BLOCK_WIDTH = 6
 # ===============================
 
 
-class TextExtractor(FileBasedExtractor):
+class TextExtractor(BaseExtractor):
     """Extracts Documents from plain .txt files.
 
     Documents are delimited by blank lines (the CC100 convention).

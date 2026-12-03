@@ -7,8 +7,6 @@ import pytest
 
 from slm4ie.data.extract.extractors.json import JsonExtractor
 
-pytestmark = pytest.mark.dependency_groups()
-
 
 @pytest.fixture()
 def extractor() -> JsonExtractor:

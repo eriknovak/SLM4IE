@@ -26,7 +26,6 @@ from slm4ie.data.tasks.run import (
     TaskConverter,
     iter_extracted_records,
     label_allow_set,
-    register_converter,
     synthesize_id,
 )
 
@@ -131,7 +130,6 @@ def _iter_extracted(
 # ===============================
 
 
-@register_converter("sentiment")
 class SentimentConverter(TaskConverter):
     """Converter for the sentiment-analysis task family."""
 

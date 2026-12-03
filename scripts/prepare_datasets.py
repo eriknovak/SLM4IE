@@ -39,11 +39,11 @@ from pathlib import Path
 
 from slm4ie.data.download.run import download_datasets
 from slm4ie.data.extract.run import extract_datasets
-import slm4ie.data.tasks.converters  # noqa: F401  (registers converters on import)
 from slm4ie.utils.parallel import configure_script_logging
 from slm4ie.data.tasks.config import load_tasks_config
-from slm4ie.data.tasks.run import available_converters, convert_tasks
-from slm4ie.data.tasks.converters.superglue import DEFAULT_VARIANT, VARIANT_DIRS
+from slm4ie.data.tasks.converters import CONVERTERS
+from slm4ie.data.tasks.run import convert_tasks
+from slm4ie.data.tasks.converters.superglue import DEFAULT_VARIANT, VARIANT_ZIPS
 from slm4ie.data.tokenization.run import convert_tokenization_datasets
 from slm4ie.utils.cli import (
     add_keys,
@@ -86,11 +86,6 @@ def _add_download_parser(subparsers: argparse._SubParsersAction) -> None:
         "Download every dataset declared in the config.",
     )
     parser.add_argument("--config", type=Path, default=None, help="Path to the download config YAML.")
-    parser.add_argument(
-        "--config-name",
-        default="download",
-        help="Config in configs/data/ to use, without extension (default: 'download').",
-    )
     parser.add_argument("--force", action="store_true", help="Re-download even if output exists.")
     parser.add_argument("--output-dir", default=None, help="Override base output directory.")
     role = parser.add_mutually_exclusive_group()
@@ -124,11 +119,6 @@ def _add_extract_parser(subparsers: argparse._SubParsersAction) -> None:
         "Extract every dataset declared in the config.",
     )
     parser.add_argument("--config", type=Path, default=None, help="Path to the extract config YAML.")
-    parser.add_argument(
-        "--config-name",
-        default="extract",
-        help="Config in configs/data/ to use, without extension (default: 'extract').",
-    )
     parser.add_argument("--input-dir", default=None, help="Override the configured input directory.")
     parser.add_argument("--output-dir", default=None, help="Override the configured output directory.")
     parser.add_argument("--force", action="store_true", help="Re-extract even if the output already exists.")
@@ -142,7 +132,7 @@ def _add_extract_parser(subparsers: argparse._SubParsersAction) -> None:
         parser,
         (
             "Shard workers used WITHIN each dataset (datasets run sequentially). 0=auto (by cores, files and memory), "
-            "1=serial single pass, N=N worker processes. Only file-based extractors with enough input "
+            "1=parse every file in this process, N=N worker processes. Only datasets with enough input "
             "files are sharded."
         ),
     )
@@ -172,7 +162,7 @@ def _add_tasks_parser(subparsers: argparse._SubParsersAction) -> None:
     )
     parser.add_argument(
         "--variant",
-        choices=tuple(VARIANT_DIRS.keys()),
+        choices=tuple(VARIANT_ZIPS),
         default=DEFAULT_VARIANT,
         help=f"SuperGLUE-SL variant to read; ignored by other families (default: {DEFAULT_VARIANT}).",
     )
@@ -239,7 +229,7 @@ def _run_download(args: argparse.Namespace) -> int:
     Returns:
         Process exit code.
     """
-    config_path = resolve_config(args.config, "configs", "data", f"{args.config_name}.yaml")
+    config_path = resolve_config(args.config, "configs", "data", "download.yaml")
     configure_script_logging(parallel=args.max_workers > 1, console_level=logging.WARNING)
     log_dir = stamped_log_dir("download")
     print(f"Logs: {log_dir}", file=sys.stderr)
@@ -271,7 +261,7 @@ def _run_extract(args: argparse.Namespace) -> int:
     Returns:
         Process exit code.
     """
-    config_path = resolve_config(args.config, "configs", "data", f"{args.config_name}.yaml")
+    config_path = resolve_config(args.config, "configs", "data", "extract.yaml")
     configure_script_logging(parallel=args.max_workers > 1, console_level=logging.WARNING)
     log_dir = stamped_log_dir("extract")
     print(f"Logs: {log_dir}", file=sys.stderr)
@@ -316,7 +306,7 @@ def _run_tasks(args: argparse.Namespace) -> int:
             logger.error("%s", exc.args[0] if exc.args else exc)
             return ERROR_EXIT_CODE
         converter_of = {entry.key: entry.converter for entry in registry.entries}
-        registered = set(available_converters())
+        registered = set(CONVERTERS)
         try:
             entry_keys = resolve_collection(
                 args.collection, registry.collections, answers=lambda key: converter_of[key] in registered

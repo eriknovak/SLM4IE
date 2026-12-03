@@ -4,7 +4,6 @@ import gzip
 import json
 from pathlib import Path
 
-import pytest
 
 from slm4ie.tokenizers.corpus import stable_rank
 from slm4ie.tokenizers.morphology import (
@@ -22,7 +21,6 @@ from slm4ie.tokenizers.morphology import (
     without_forms,
 )
 
-pytestmark = pytest.mark.dependency_groups()
 
 #: Three Sloleks-style entries exercising the alignment paths: a regular
 #: feminine noun (clean stem+suffix), a fleeting-vowel masculine noun, and an

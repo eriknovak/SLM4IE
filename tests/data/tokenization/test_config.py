@@ -3,11 +3,8 @@
 from pathlib import Path
 from textwrap import dedent
 
-import pytest
 
 from slm4ie.data.tokenization import config as tokenization
-
-pytestmark = pytest.mark.dependency_groups()
 
 
 class TestLoadTokenizationConfig:

@@ -7,8 +7,6 @@ import pytest
 
 from slm4ie.utils import mlflow as mlflow_utils
 
-pytestmark = pytest.mark.dependency_groups("tracking")
-
 
 class TestIsRemoteStore:
     """Tests for distinguishing remote tracking servers from local stores."""

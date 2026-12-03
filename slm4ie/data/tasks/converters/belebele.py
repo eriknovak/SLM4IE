@@ -18,7 +18,6 @@ from slm4ie.data.tasks.run import (
     ConvertContext,
     SplitPolicy,
     TaskConverter,
-    register_converter,
 )
 from slm4ie.data.tasks.splits import SPLIT_TEST, iter_jsonl
 
@@ -34,7 +33,6 @@ CHOICE_FIELDS = ("mc_answer1", "mc_answer2", "mc_answer3", "mc_answer4")
 # ===============================
 
 
-@register_converter("belebele")
 class BelebeleConverter(TaskConverter):
     """Converter for Belebele's Slovene part: every question goes to test."""
 

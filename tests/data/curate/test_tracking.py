@@ -7,17 +7,13 @@ from pathlib import Path
 import pytest
 
 from slm4ie.data.curate import tracking
-from slm4ie.data.curate.lineage import (
-    write_dataset_sentinel,
-    write_sentinel,
-)
+from slm4ie.data.curate.lineage import write_sentinel
 from slm4ie.data.curate.stages import (
     SCOPED_STAGES,
     STAGE_DIRS,
     STAGE_NAMES,
 )
 
-pytestmark = pytest.mark.dependency_groups("tracking")
 
 DATASETS = ("alpha", "beta")
 
@@ -34,9 +30,8 @@ def _build_tree(root: Path) -> None:
         folder.mkdir(parents=True, exist_ok=True)
         if stage in SCOPED_STAGES:
             for d in DATASETS:
-                write_dataset_sentinel(
-                    folder,
-                    d,
+                write_sentinel(
+                    folder / d,
                     config_slice={"s": stage},
                     config_hash_value="h",
                     records_in=100 - index,
@@ -74,9 +69,8 @@ def _build_tree(root: Path) -> None:
 def _add_orphan(root: Path, key: str = "gamma") -> None:
     """Give every scoped stage a sentinel-bearing folder for a deselected dataset."""
     for stage in SCOPED_STAGES:
-        write_dataset_sentinel(
-            root / STAGE_DIRS[stage],
-            key,
+        write_sentinel(
+            root / STAGE_DIRS[stage] / key,
             config_slice={"s": stage},
             config_hash_value="h",
             records_in=1000,

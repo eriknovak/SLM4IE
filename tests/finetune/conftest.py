@@ -60,7 +60,6 @@ def fixture_entry() -> Callable[..., TaskEntry]:
             source=EntrySource(kind="raw", keys=["tiny"]),
             splits=SPLITS,
             labels=labels,
-            suite=None,
             language="sl",
             license="cc-by-4.0",
             converter="tiny",

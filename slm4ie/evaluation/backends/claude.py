@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 from typing import Any
 
-from slm4ie.evaluation.backends.base import ChatBackend, ChatResult, register_backend
+from slm4ie.evaluation.backends.base import ChatBackend, ChatResult
 
 # ===============================
 # Defaults
@@ -45,7 +45,6 @@ OFF_SCHEMA_SUBTYPE = "error_max_structured_output_retries"
 # ===============================
 
 
-@register_backend("claude")
 class ClaudeBackend(ChatBackend):
     """Chat through `claude -p`, with the answer schema passed as `--json-schema`.
 

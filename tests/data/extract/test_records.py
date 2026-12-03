@@ -8,8 +8,6 @@ import pytest
 
 from slm4ie.data.extract.records import find_dataset_files, iter_joined_records
 
-pytestmark = pytest.mark.dependency_groups()
-
 
 def _write_jsonl(path: Path, records) -> None:
     """Write *records* as one JSON object per line to *path*."""

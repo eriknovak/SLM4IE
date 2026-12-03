@@ -2,11 +2,8 @@
 
 import json
 
-import pytest
 
 from slm4ie.data.schema import Annotations, Document, Token, render_sentence
-
-pytestmark = pytest.mark.dependency_groups()
 
 
 class TestRenderSentence:

@@ -57,7 +57,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from slm4ie.data.extract.extractors import FileBasedExtractor, register_extractor
+from slm4ie.data.extract.extractors import BaseExtractor, register_extractor
 from slm4ie.data.extract.extractors.assembly import probe_doc_id, project_metadata
 from slm4ie.data.schema import Document
 
@@ -82,12 +82,12 @@ _STRUCTURAL_FIELDS = {"paragraphs", "conll"}
 # ===============================
 
 
-class JsonExtractor(FileBasedExtractor):
+class JsonExtractor(BaseExtractor):
     """Extracts Documents from JSON files containing a top-level array.
 
     Recursively discovers .json files under the given directory; the
     `include:` knob in extract.yaml narrows them, as for every
-    file-based extractor. Each file is expected to be a JSON array of
+    extractor. Each file is expected to be a JSON array of
     objects; non-array top-level structures are skipped with a warning.
     One Document is produced per array element with a non-empty text
     field. The text field, id field, and the set of record fields kept

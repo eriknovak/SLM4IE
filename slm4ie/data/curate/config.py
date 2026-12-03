@@ -2,7 +2,7 @@
 
 The pipeline is driven by a single curation config (`configs/data/curate.yaml`
 or an experiment's own variant). `load_curate_config` reads it once into a `CurateConfig`
-holding everything a run, a status check or an adoption derives from it: the
+holding everything a run or a status check derives from it: the
 resolved paths, the dataset roster, the stopword and spam assets, the lock
 file's location, and each unit's expected config hash.
 
@@ -580,7 +580,7 @@ def _stage_extra(stage: str, stopwords_bytes: bytes, spam_bytes: bytes, dataset_
 
 @dataclass
 class CurateConfig:
-    """Everything a run, a status check or an adoption derives from the config.
+    """Everything a run or a status check derives from the config.
 
     Attributes:
         cfg: The parsed pretrain config.
@@ -595,7 +595,7 @@ class CurateConfig:
         stopwords: Loaded stopword set.
         stopwords_raw: Raw stopword bytes folded into config hashes.
         spam_assets: Loaded spam lexicons and domain blocklist.
-        workers: Memory per worker and items per worker of the convert pool; no stage hashes it.
+        workers: Memory per worker of the convert pool; no stage hashes it.
     """
 
     cfg: dict[str, Any]
@@ -725,7 +725,7 @@ def load_curate_config(
         OverrideConfigError: If the global `spam:` slice is out of bounds,
             a dedup block holds an unknown key or an out-of-range
             `min_kept_fraction`, or a profile is invalid or unknown.
-        ValueError: If the `workers` section is malformed or sets `max_items_per_worker`.
+        ValueError: If the `workers` section is malformed.
         ConfigError: If the download catalog's relations are invalid.
     """
     # resolve the paths
@@ -746,11 +746,6 @@ def load_curate_config(
 
     # read the convert pool settings
     workers = parse_worker_settings(cfg.get("workers"), f"Curate config {pretrain_config}")
-    if workers.max_items_per_worker is not None:
-        raise ValueError(
-            f"Curate config {pretrain_config}: workers.max_items_per_worker is not supported; "
-            "the convert stage cannot be edited without rebuilding the corpus"
-        )
 
     # assemble the config
     return CurateConfig(

@@ -10,18 +10,11 @@ permissions:
   contents: read
 
 jobs:
-  # Lists the passes of the test suite. Some dependency groups conflict, so
-  # the suite runs as one pass per conflict-free set of groups. The modules
-  # that need `analysis` install the private datachart-themes repo, so they
-  # run only when the DATACHART_THEMES_TOKEN secret (read access to that repo)
-  # is set; fork pull requests never get it and skip them. Skipped modules go
-  # to stderr and show in this job's log, and each pass's overall line counts
-  # them.
-  plan:
+  # The evaluation group conflicts with data, corpus, tokenizers, embeddings
+  # and pretokenize (see [tool.uv] conflicts), so its tests run in a job and
+  # an environment of their own. Slow tests stay out of both jobs.
+  evaluation:
     runs-on: ubuntu-latest
-    outputs:
-      matrix: ${{ steps.plan.outputs.matrix }}
-      skip: ${{ steps.plan.outputs.skip }}
     steps:
       - uses: actions/checkout@v6
 
@@ -31,31 +24,18 @@ jobs:
           enable-cache: true
           python-version: "3.13"
 
-      - name: Install dev dependencies
-        run: uv sync
+      - name: Run the evaluation tests
+        run: >-
+          uv run --group evaluation pytest -m "not slow"
+          tests/evaluation tests/finetune
+          tests/scripts/test_evaluate_llms.py tests/scripts/test_finetune_encoders.py
 
-      - name: Plan the passes
-        id: plan
-        env:
-          THEME_TOKEN: ${{ secrets.DATACHART_THEMES_TOKEN }}
-        run: |
-          skip=""
-          if [ -z "${THEME_TOKEN}" ]; then
-            skip="--skip-group analysis"
-          fi
-          matrix=$(uv run python scripts/run_test_suite.py plan --json ${skip})
-          echo "matrix=${matrix}" >> "$GITHUB_OUTPUT"
-          echo "skip=${skip}" >> "$GITHUB_OUTPUT"
-
-  # One job per pass, each in its own environment, with the plan's skips.
-  # Slow tests stay out.
-  test:
-    needs: plan
+  # Every other test module. The modules under tests/experiments need the
+  # analysis group, which installs the private datachart-themes repo, so they
+  # run only when the DATACHART_THEMES_TOKEN secret (read access to that repo)
+  # is set; fork pull requests never get it and skip them.
+  rest:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    name: pass ${{ matrix.pass }} (${{ matrix.key }})
     steps:
       - uses: actions/checkout@v6
         with:
@@ -63,13 +43,19 @@ jobs:
           persist-credentials: false
 
       - name: Grant read access to datachart-themes
-        if: needs.plan.outputs.skip == ''
+        id: theme
         env:
           THEME_TOKEN: ${{ secrets.DATACHART_THEMES_TOKEN }}
         run: |
+          if [ -z "${THEME_TOKEN}" ]; then
+            echo "ignore=--ignore=tests/experiments" >> "$GITHUB_OUTPUT"
+            echo "No DATACHART_THEMES_TOKEN: skipping tests/experiments" >&2
+            exit 0
+          fi
           git config --global \
             "url.https://x-access-token:${THEME_TOKEN}@github.com/eriknovak/datachart-themes.insteadOf" \
             "https://github.com/eriknovak/datachart-themes"
+          echo "group=--group analysis" >> "$GITHUB_OUTPUT"
 
       - name: Set up uv (with Python 3.13)
         uses: astral-sh/setup-uv@v7
@@ -80,8 +66,11 @@ jobs:
           save-cache: false
           python-version: "3.13"
 
-      - name: Install dev dependencies
-        run: uv sync
-
-      - name: Run pass ${{ matrix.pass }}
-        run: uv run python scripts/run_test_suite.py run --pass ${{ matrix.pass }} ${{ needs.plan.outputs.skip }}
+      # the theme step sets either the analysis group or the experiments ignore
+      - name: Run the other tests
+        run: |
+          uv run --group corpus --group data --group pretokenize --group tokenizers --group tracking \
+            ${{ steps.theme.outputs.group }} \
+            pytest -m "not slow" ${{ steps.theme.outputs.ignore }} \
+            --ignore=tests/evaluation --ignore=tests/finetune \
+            --ignore=tests/scripts/test_evaluate_llms.py --ignore=tests/scripts/test_finetune_encoders.py

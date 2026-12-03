@@ -44,7 +44,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from slm4ie.data.extract.extractors import FileBasedExtractor, register_extractor
+from slm4ie.data.extract.extractors import BaseExtractor, register_extractor
 from slm4ie.data.schema import Annotations, Document
 
 # ===============================
@@ -66,7 +66,7 @@ _MENTION_COLUMNS = 6
 # ===============================
 
 
-class SlavicNERExtractor(FileBasedExtractor):
+class SlavicNERExtractor(BaseExtractor):
     """Extracts Documents with entity spans from the SlavicNER corpus.
 
     Discovers every `raw/<topic>/<lang>/*.txt` file under the input

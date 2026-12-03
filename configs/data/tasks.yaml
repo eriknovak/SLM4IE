@@ -9,8 +9,7 @@
 #   mlflow       Tracking for task conversion (see Notes: mlflow).
 #   workers      Optional; the process pool of the step. memory_per_worker_gb: peak
 #                memory of one worker in GB (positive number; absent assumes 8 GB and
-#                the run logs it). max_items_per_worker: items a worker handles before
-#                it is replaced (positive integer; absent keeps workers for the run).
+#                the run logs it).
 #   converters   Default converter backend per task family.
 #   entries      Map of <task>/<dataset> -> entry spec. The key IS the output dir.
 #   collections  Optional; map of collection name -> list of entry keys. A key
@@ -42,7 +41,6 @@
 #   splits       Split name -> output filename.
 #   labels       Label set for the task; required except for the label-free
 #                families `extractive_qa` and `keyphrase`.
-#   suite        Parent benchmark suite, or null.
 #   language     ISO language code.
 #   license      Dataset license identifier.
 #
@@ -76,7 +74,6 @@ converters:
   nli: superglue
   qa: superglue
   coref: superglue
-  wsd: superglue
   commonsense: superglue
   # the families of #76: each has one source so far, read by its own converter
   relation: slorel
@@ -95,7 +92,6 @@ entries:
     source: { kind: extracted, keys: [ssj500k], annotated_in: [suk] }
     splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [PER, LOC, ORG, MISC, DERIV-PER]
-    suite: null
     language: sl
     license: cc-by-sa-4.0
 
@@ -105,7 +101,6 @@ entries:
     source: { kind: extracted, keys: [suk], exclude: [ssj500k] }
     splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [PER, LOC, ORG, MISC, DERIV-PER]
-    suite: null
     language: sl
     license: cc-by-sa-4.0
 
@@ -114,7 +109,6 @@ entries:
     source: { kind: extracted, keys: [janes_tag] }
     splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [PER, LOC, ORG, MISC, DERIV-PER]
-    suite: null
     language: sl
     license: cc-by-sa-4.0
 
@@ -127,7 +121,6 @@ entries:
     # the paper's single-topic-out split: US Election 2020 is the test topic
     split_on: { field: topic, values: { test: [us_election_2020] }, otherwise: [train, val] }
     labels: [PER, ORG, LOC, EVT, PRO]
-    suite: null
     language: sl
     license: research-only
 
@@ -136,7 +129,6 @@ entries:
     source: { kind: extracted, keys: [ssj500k] }
     splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [ADJ, ADP, ADV, AUX, CCONJ, DET, INTJ, NOUN, NUM, PART, PRON, PROPN, PUNCT, SCONJ, SYM, VERB, X]
-    suite: null
     language: sl
     license: cc-by-sa-4.0
 
@@ -146,7 +138,6 @@ entries:
     source: { kind: extracted, keys: [suk], exclude: [ssj500k] }
     splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [ADJ, ADP, ADV, AUX, CCONJ, DET, INTJ, NOUN, NUM, PART, PRON, PROPN, PUNCT, SCONJ, SYM, VERB, X]
-    suite: null
     language: sl
     license: cc-by-sa-4.0
 
@@ -155,7 +146,6 @@ entries:
     source: { kind: extracted, keys: [janes_tag] }
     splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [ADJ, ADP, ADV, AUX, CCONJ, DET, INTJ, NOUN, NUM, PART, PRON, PROPN, PUNCT, SCONJ, SYM, VERB, X]
-    suite: null
     language: sl
     license: cc-by-sa-4.0
 
@@ -167,7 +157,6 @@ entries:
     converter: conllu
     splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [ADJ, ADP, ADV, AUX, CCONJ, DET, INTJ, NOUN, NUM, PART, PRON, PROPN, PUNCT, SCONJ, SYM, VERB, X]
-    suite: null
     language: sl
     license: cc-by-sa-4.0
 
@@ -178,7 +167,6 @@ entries:
     converter: conllu
     splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [ADJ, ADP, ADV, AUX, CCONJ, DET, INTJ, NOUN, NUM, PART, PRON, PROPN, PUNCT, SCONJ, SYM, VERB, X]
-    suite: null
     language: sl
     license: cc-by-nc-sa-4.0
 
@@ -193,7 +181,6 @@ entries:
       exclude_doc_ids: ["192", "351", "349", "1780", "1481", "3459", "7188", "8731", "9069", "9516", "10175"]
     splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [negative, neutral, positive]
-    suite: null
     language: sl
     license: cc-by-sa-4.0
 
@@ -202,7 +189,6 @@ entries:
     source: { kind: extracted, keys: [parlasent] }
     splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [negative, neutral, positive]
-    suite: null
     language: sl
     license: cc-by-sa-4.0
 
@@ -215,7 +201,6 @@ entries:
     converter: si_nli
     splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [entailment, neutral, contradiction]
-    suite: null
     language: sl
     license: cc-by-nc-sa-4.0
 
@@ -243,7 +228,6 @@ entries:
     splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [P17, P19, P20, P22, P25, P27, P31, P39, P40, P50, P106, P131, P136, P138, P140, P150,
              P155, P156, P172, P276, P279, P361, P463, P527, P607, P641, P1001, P3373, P3450]
-    suite: null
     language: sl
     license: cc-by-4.0
 
@@ -259,7 +243,6 @@ entries:
     source: { kind: raw, keys: [senticoref] }
     splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [negative, neutral, positive]
-    suite: null
     language: sl
     license: cc-by-4.0
 
@@ -272,7 +255,6 @@ entries:
     source: { kind: raw, keys: [squad2_sl] }
     splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
     labels: null
-    suite: null
     language: sl
     license: cc-by-4.0
 
@@ -283,7 +265,6 @@ entries:
     source: { kind: raw, keys: [sentinews_keyphrase] }
     splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
     labels: null
-    suite: null
     language: sl
     license: cc-by-sa-4.0
 
@@ -295,7 +276,6 @@ entries:
     source: { kind: raw, keys: [belebele] }
     splits: { test: test.jsonl.gz }
     labels: [0, 1, 2, 3]
-    suite: null
     language: sl
     license: cc-by-sa-4.0
 
@@ -306,7 +286,6 @@ entries:
     source: { kind: raw, keys: [sib200] }
     splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [science/technology, travel, politics, sports, health, entertainment, geography]
-    suite: null
     language: sl
     license: cc-by-sa-4.0
 
@@ -319,7 +298,6 @@ entries:
     source: { kind: raw, keys: [superglue_sl] }
     splits: { val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [entailment, neutral, contradiction]
-    suite: superglue_sl
     language: sl
     license: cc-by-4.0
 
@@ -328,7 +306,6 @@ entries:
     source: { kind: raw, keys: [superglue_sl] }
     splits: { val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [entailment, not_entailment]
-    suite: superglue_sl
     language: sl
     license: cc-by-4.0
 
@@ -337,7 +314,6 @@ entries:
     source: { kind: raw, keys: [superglue_sl] }
     splits: { val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [true, false]
-    suite: superglue_sl
     language: sl
     license: cc-by-4.0
 
@@ -346,7 +322,6 @@ entries:
     source: { kind: raw, keys: [superglue_sl] }
     splits: { val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [true, false]
-    suite: superglue_sl
     language: sl
     license: cc-by-4.0
 
@@ -355,7 +330,6 @@ entries:
     source: { kind: raw, keys: [superglue_sl] }
     splits: { val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [true, false]
-    suite: superglue_sl
     language: sl
     license: cc-by-4.0
 
@@ -364,7 +338,6 @@ entries:
     source: { kind: raw, keys: [superglue_sl] }
     splits: { val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [0, 1]
-    suite: superglue_sl
     language: sl
     license: cc-by-4.0
 

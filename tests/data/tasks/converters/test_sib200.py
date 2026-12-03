@@ -1,9 +1,5 @@
 """Tests for the SIB-200 backend (slm4ie/data/tasks/converters/sib200.py)."""
 
-import pytest
-
-pytestmark = pytest.mark.dependency_groups()
-
 LABELS = ["science/technology", "travel", "politics", "sports", "health", "entertainment", "geography"]
 
 

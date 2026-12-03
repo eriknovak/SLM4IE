@@ -33,7 +33,6 @@ from slm4ie.data.tasks.run import (
     SplitPolicy,
     TaskConverter,
     label_allow_set,
-    register_converter,
 )
 
 # ===============================
@@ -148,7 +147,6 @@ def content_key(example: dict[str, Any]) -> tuple:
 # ===============================
 
 
-@register_converter("slorel")
 class SlorelConverter(TaskConverter):
     """Converter for SloREL: one relation example per sentence, published split kept."""
 

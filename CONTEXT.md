@@ -292,7 +292,7 @@ _Avoid_: adapter, parser, transformer
 A named list of entry keys in the task registry's `collections:` map, such as
 `slovene_benchmark`, the entries the showcase reports. One entry may belong to
 several; scripts select one with `--collection NAME`.
-_Avoid_: suite (an entry's parent benchmark), benchmark set
+_Avoid_: suite, benchmark set
 
 **Role**:
 The field on an entry that fixes train/test isolation: `finetune_and_eval` keeps
@@ -332,7 +332,7 @@ _Avoid_: pretokenized dataset, shards, tokenized corpus
 
 **Output format**:
 A layout of a pretokenized output that one kind of trainer reads (`mds`,
-`mds-streaming`, `parquet`), registered as a writer. Every format holds the same
+`parquet`), registered as a writer. Every format holds the same
 samples in the same order.
 _Avoid_: layout writer, export format
 

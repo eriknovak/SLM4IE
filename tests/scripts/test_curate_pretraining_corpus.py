@@ -4,7 +4,6 @@ import pytest
 
 import scripts.curate_pretraining_corpus as curate_cli
 
-pytestmark = pytest.mark.dependency_groups("corpus")
 
 #: Argument prefix every `run` invocation needs; `_load_yaml` is never called
 #: here, so the path only has to satisfy the required flag.
@@ -103,10 +102,6 @@ class TestWorkers:
         """`--max-workers 0` is the cpu_default sentinel."""
         assert curate_cli.parse_args([*RUN, "--all", "--max-workers", "0"]).workers == 0
 
-    def test_tasks_alias(self) -> None:
-        """`--tasks N` is accepted as an alias for `--max-workers N`."""
-        assert curate_cli.parse_args([*RUN, "--all", "--tasks", "4"]).workers == 4
-
 
 class TestStatus:
     """`status` is a read-only report over the whole roster."""
@@ -115,7 +110,6 @@ class TestStatus:
         """`status` needs neither positional datasets nor `--all`."""
         args = curate_cli.parse_args(["status", "--config", "curation.yaml"])
         assert args.command == "status"
-        assert args.adopt is False
 
     def test_status_rejects_targets(self) -> None:
         """`status` covers every unit, so it takes no dataset selection."""
@@ -123,12 +117,6 @@ class TestStatus:
             curate_cli.parse_args(["status", "--config", "curation.yaml", "--all"])
         with pytest.raises(SystemExit):
             curate_cli.parse_args(["status", "--config", "curation.yaml", "alfa"])
-
-    def test_status_adopt_flag(self) -> None:
-        """`--adopt` is opt-in."""
-        args = curate_cli.parse_args(["status", "--config", "curation.yaml", "--adopt", "--max-workers", "8"])
-        assert args.adopt is True
-        assert args.workers == 8
 
     def test_status_requires_a_curation_config(self) -> None:
         """The curation config must be explicit here too."""

@@ -27,7 +27,6 @@ from slm4ie.data.tasks.run import (
     SplitPolicy,
     TaskConverter,
     assign_source_split,
-    register_converter,
 )
 
 # ===============================
@@ -87,7 +86,6 @@ def aligned_answers(context: str, texts: list[str], starts: list[int]) -> tuple[
 # ===============================
 
 
-@register_converter("squad2_sl")
 class Squad2SlConverter(TaskConverter):
     """Converter for the Slovene SQuAD 2.0: train kept, dev hash-split by article into val and test."""
 

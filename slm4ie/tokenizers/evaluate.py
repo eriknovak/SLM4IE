@@ -23,7 +23,6 @@ from typing import Any, cast
 
 import numpy as np
 
-import slm4ie.tokenizers.backends  # noqa: F401  (registers backends on import)
 from slm4ie.tokenizers import stats as st
 from slm4ie.tokenizers.config import SweepConfig
 from slm4ie.tokenizers.corpus import check_sample_side, iter_sample, materialize_sample
@@ -45,7 +44,7 @@ from slm4ie.tokenizers.morphology import (
     split_lexemes,
     without_forms,
 )
-from slm4ie.tokenizers.registry import get_tokenizer
+from slm4ie.tokenizers.backends import TOKENIZERS
 from slm4ie.tokenizers.train import (
     MLFLOW_LINK_FILENAME,
     corpus_split_for,
@@ -223,7 +222,7 @@ def load_tokenizer_artifact(artifact_dir: Path):
     if not meta_path.exists():
         raise FileNotFoundError(f"No tokenizer metadata under {artifact_dir}")
     name = json.loads(meta_path.read_text(encoding="utf-8"))["name"]
-    return get_tokenizer(name).load(artifact_dir)
+    return TOKENIZERS[name].load(artifact_dir)
 
 
 def evaluate_artifact(

@@ -66,7 +66,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from slm4ie.data.extract.extractors import FileBasedExtractor, register_extractor
+from slm4ie.data.extract.extractors import BaseExtractor, register_extractor
 from slm4ie.data.extract.extractors.assembly import positional_doc_id, probe_doc_id, project_metadata
 from slm4ie.data.schema import Document
 
@@ -162,7 +162,7 @@ def _candidate_texts(record: dict[str, Any]) -> list[tuple[str, str]]:
 # ===============================
 
 
-class ColeslawExtractor(FileBasedExtractor):
+class ColeslawExtractor(BaseExtractor):
     """Extracts Documents from the COLESLAW v1.0 corpus.
 
     Recursively discovers .jsonl files under input_dir, so the catalogue's

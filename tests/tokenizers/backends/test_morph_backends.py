@@ -10,12 +10,10 @@ from typing import List, Tuple
 
 import pytest
 
-import slm4ie.tokenizers.backends  # noqa: F401  (registers backends)
 from slm4ie.tokenizers.base import TrainContext
 from slm4ie.tokenizers.morphology import MorphLexicon, _add_to_lexicon, segment_form
-from slm4ie.tokenizers.registry import get_tokenizer
+from slm4ie.tokenizers.backends import TOKENIZERS
 
-pytestmark = pytest.mark.dependency_groups("tokenizers")
 
 _LEXICON_ENTRIES = [
     ("hiša", "hiša", "Ncfsn"),
@@ -62,7 +60,7 @@ def _train(name: str, vocab_size: int = 80):
     Returns:
         BaseTokenizer: The trained tokenizer.
     """
-    tokenizer = get_tokenizer(name)()
+    tokenizer = TOKENIZERS[name]()
     context = TrainContext(special_tokens=["<unk>"], lexicon=_build_lexicon())
     tokenizer.train(iter(_CORPUS), vocab_size, config=context)
     return tokenizer
@@ -103,7 +101,7 @@ class TestMorphBackends:
     def test_requires_lexicon(self, name: str):
         """Training without a lexicon raises ValueError."""
         with pytest.raises(ValueError, match="lexicon"):
-            get_tokenizer(name)().train(iter(_CORPUS), 80, config=TrainContext())
+            TOKENIZERS[name]().train(iter(_CORPUS), 80, config=TrainContext())
 
     def test_offsets_tile_word(self, name: str):
         """Token offsets cover every character of a known word."""
@@ -127,14 +125,14 @@ class TestMorphBackends:
         """Save then load reproduces encoding."""
         tokenizer = _train(name)
         tokenizer.save(tmp_path)
-        loaded = get_tokenizer(name).load(tmp_path)
+        loaded = TOKENIZERS[name].load(tmp_path)
         assert loaded.encode("hišami gradijo") == tokenizer.encode("hišami gradijo")
 
 
 def test_morphbpe_capped_alphabet_leaves_out_the_rest():
     """MorphBPE learns no token holding a character outside the alphabet; it encodes as `<unk>`."""
     alphabet = frozenset("".join(_CORPUS)) - {"š", " "}
-    tokenizer = get_tokenizer("morphbpe")()
+    tokenizer = TOKENIZERS["morphbpe"]()
     context = TrainContext(special_tokens=["<unk>"], lexicon=_build_lexicon(), alphabet=alphabet)
     tokenizer.train(iter(_CORPUS), 80, config=context)
     assert not any("š" in token for token in tokenizer.vocab)
@@ -145,7 +143,7 @@ def test_morphbpe_composes_accents_before_the_alphabet_filter():
     """A decomposed "š" in the corpus trains as "š", not as a bare "s" with its accent stripped."""
     corpus = [line.replace("š", "s\u030c") for line in _CORPUS]
     alphabet = frozenset("".join(_CORPUS)) - {" "}
-    tokenizer = get_tokenizer("morphbpe")()
+    tokenizer = TOKENIZERS["morphbpe"]()
     context = TrainContext(special_tokens=["<unk>"], lexicon=_build_lexicon(), alphabet=alphabet)
     tokenizer.train(iter(corpus), 80, config=context)
     assert "š" in tokenizer.vocab

@@ -2,11 +2,9 @@
 
 from pathlib import Path
 
-import pytest
 
 from slm4ie.data.pretokenize.formats import Sample, get_format
 
-pytestmark = pytest.mark.dependency_groups("pretokenize")
 
 _SAMPLES = [Sample((2, 10, 3), "c4:a#0"), Sample((2, 11, 12, 3), "c4:a#1"), Sample((2, 13, 3), "kas:b#0")]
 

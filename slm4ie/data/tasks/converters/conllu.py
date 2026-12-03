@@ -25,7 +25,6 @@ from slm4ie.data.tasks.run import (
     SplitPolicy,
     TaskConverter,
     label_allow_set,
-    register_converter,
 )
 
 # ===============================
@@ -96,7 +95,6 @@ def _treebank_file(directory: Path, split: str) -> Path:
 # ===============================
 
 
-@register_converter("conllu")
 class ConlluConverter(TaskConverter):
     """Converter for Universal Dependencies treebanks: one POS example per sentence, published split kept."""
 

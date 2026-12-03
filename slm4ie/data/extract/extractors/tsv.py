@@ -32,7 +32,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from slm4ie.data.extract.extractors import FileBasedExtractor, register_extractor
+from slm4ie.data.extract.extractors import BaseExtractor, register_extractor
 from slm4ie.data.extract.extractors.assembly import positional_doc_id, probe_doc_id, project_metadata, relative_unit
 from slm4ie.data.schema import Document
 
@@ -72,7 +72,7 @@ def _blank_to_none(value: Any) -> Any:
 # ===============================
 
 
-class TsvExtractor(FileBasedExtractor):
+class TsvExtractor(BaseExtractor):
     """Extracts Documents from tab-separated files with a header row."""
 
     def iter_input_files(self, input_dir: Path) -> list[Path]:

@@ -6,7 +6,6 @@ import pytest
 
 from slm4ie.data.extract.extractors.slavicner import SlavicNERExtractor
 
-pytestmark = pytest.mark.dependency_groups()
 
 # ===============================
 # Test Data

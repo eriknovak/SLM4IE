@@ -54,7 +54,7 @@ class PretokenizeEntry:
         seed: Seed of the document hash that assigns the split.
         shard_size_bytes: Target size of one output shard.
         language: Language tag logged with the lineage.
-        workers: Memory per worker and items per worker of the conversion pool.
+        workers: Memory per worker of the conversion pool.
     """
 
     key: str

@@ -9,8 +9,6 @@ from slm4ie.data.pretokenize.run import convert_entry, run_pretokenize
 from slm4ie.data.pretokenize.tracking import DEFAULT_EXPERIMENT, log_pretokenized
 from tests.data.pretokenize.conftest import make_entry, write_corpus
 
-pytestmark = pytest.mark.dependency_groups("pretokenize")
-
 
 @pytest.fixture
 def store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
@@ -89,7 +87,7 @@ def test_same_manifest_is_logged_once_unless_forced(store: str, tmp_path: Path, 
 
 
 def test_forced_rebuild_replaces_its_run(store: str, tmp_path: Path, tokenizer_dir: Path):
-    """A forced rebuild of the same output keeps one run, though its timings differ."""
+    """A forced rebuild of the same output keeps one run under the same digest."""
     write_corpus(tmp_path / "corpus")
     entry = make_entry(tmp_path, tokenizer_dir)
     config = PretokenizeConfig(entries={entry.key: entry}, mlflow={"enabled": True, "tracking_uri": store})

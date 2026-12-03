@@ -9,8 +9,6 @@ pytest.importorskip("datachart_themes.slm4ie")
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "experiments" / "tools"))
 import create_assets  # noqa: E402  — path set above so the shared helper resolves
 
-pytestmark = pytest.mark.dependency_groups("analysis")
-
 
 def test_session_starts_in_the_project_theme() -> None:
     """The installed default theme is slm4ie, so every chart draws in its palette."""

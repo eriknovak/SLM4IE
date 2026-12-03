@@ -24,7 +24,6 @@ from slm4ie.data.tasks.run import (
     SplitPolicy,
     TaskConverter,
     label_allow_set,
-    register_converter,
 )
 
 # ===============================
@@ -45,7 +44,6 @@ SPLIT_FILES: dict[str, str] = {"train": "train.tsv", "val": "dev.tsv", "test": "
 # ===============================
 
 
-@register_converter("sib200")
 class Sib200Converter(TaskConverter):
     """Converter for SIB-200's Slovene part: one topic example per sentence, published split kept."""
 

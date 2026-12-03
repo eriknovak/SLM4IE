@@ -9,8 +9,6 @@ import pytest
 from slm4ie.data.tasks import tracking as tt
 from slm4ie.data.tasks.config import TaskEntry, TasksConfig, EntrySource, TasksRoots
 
-pytestmark = pytest.mark.dependency_groups("tracking")
-
 
 def _entry(task: str = "sentiment", dataset: str = "demo", splits=None, labels=None) -> TaskEntry:
     """Build a minimal TaskEntry for tests."""
@@ -21,7 +19,6 @@ def _entry(task: str = "sentiment", dataset: str = "demo", splits=None, labels=N
         source=EntrySource(kind="extracted", keys=["demo"]),
         splits=splits or {"test": "test.jsonl.gz"},
         labels=labels,
-        suite=None,
         language="sl",
         license="cc",
         converter="sentiment",

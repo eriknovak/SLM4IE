@@ -8,8 +8,6 @@ import scripts.pretokenize_corpus as cli
 from slm4ie.data.pretokenize import PretokenizeConfig, PretokenizeSummary
 from slm4ie.data.pretokenize.check import CheckReport
 
-pytestmark = pytest.mark.dependency_groups("pretokenize")
-
 
 class TestParseArgs:
     """The run and check subcommands select entries by key or with --all."""

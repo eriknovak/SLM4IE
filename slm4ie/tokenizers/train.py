@@ -13,16 +13,13 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import threading
+import shutil
 import time
-from collections.abc import Iterator
-from contextlib import contextmanager
 from dataclasses import dataclass, field
 from itertools import product
 from pathlib import Path
 from typing import Any
 
-import slm4ie.tokenizers.backends  # noqa: F401  (registers backends on import)
 from slm4ie.tokenizers.base import TrainContext, covering_alphabet
 from slm4ie.tokenizers.config import SweepConfig
 from slm4ie.tokenizers.corpus import (
@@ -45,7 +42,7 @@ from slm4ie.tokenizers.morphology import (
     split_lexemes,
     without_forms,
 )
-from slm4ie.tokenizers.registry import get_tokenizer
+from slm4ie.tokenizers.backends import TOKENIZERS
 from slm4ie.utils import mlflow as ml
 from slm4ie.utils.cli import stamped_log_dir
 from slm4ie.utils.parallel import (
@@ -68,9 +65,6 @@ logger = logging.getLogger(__name__)
 #: Sidecar carrying per-run training stats, read by the MLflow logger.
 TRAIN_STATS_FILENAME = "train_stats.json"
 
-#: Seconds between two reads of the process's resident memory while a run trains.
-RSS_POLL_SECONDS = 1.0
-
 #: Glob patterns identifying a trained tokenizer's defining artifacts under its
 #: export dir -- the vocab/merges file (`tokenizer.json` for HuggingFace
 #: backends, `spm.model` for SentencePiece) plus its `metadata.json`. Volatile
@@ -81,6 +75,8 @@ TOKENIZER_ARTIFACT_GLOBS: tuple[str, ...] = ("tokenizer.json", "spm.model", "met
 #: Sidecar carrying the MLflow run linkage, read by the evaluation logger to
 #: cross-link each eval run back to the training run that produced it.
 MLFLOW_LINK_FILENAME = "mlflow_train.json"
+# a run's HuggingFace exports sit in `<run>/hf-<target>/`
+EXPORT_DIR_PREFIX = "hf-"
 
 # ===============================
 # Sweep planning
@@ -116,18 +112,6 @@ def parse_sweep_run_key(key: str) -> tuple[str, int]:
     if not name or not vocab.isdigit():
         raise ValueError(f"Malformed run key: {key!r} (expected '<name>-<vocab>').")
     return name, int(vocab)
-
-
-def plan_sweep_runs(cfg: SweepConfig) -> list[str]:
-    """Enumerate every tokenizer x vocab-size run key in the sweep.
-
-    Args:
-        cfg: The resolved sweep configuration.
-
-    Returns:
-        Run keys in tokenizer-major, vocab-minor order.
-    """
-    return [sweep_run_key(name, vocab) for name, vocab in product(cfg.tokenizers, cfg.vocab_sizes)]
 
 
 def corpus_split_for(cfg: SweepConfig, max_workers: int = 1) -> CorpusSplit | None:
@@ -296,76 +280,42 @@ def train_one(
         lexicon=lexicon,
         alphabet=alphabet,
     )
-    tokenizer = get_tokenizer(name)()
+    tokenizer = TOKENIZERS[name]()
     logger.info("Training %s (vocab=%d)", name, vocab_size)
     start = time.perf_counter()
-    with track_peak_rss() as memory:
-        tokenizer.train(iter_sample(sample_path), vocab_size, config=context)
+    tokenizer.train(iter_sample(sample_path), vocab_size, config=context)
     train_seconds = time.perf_counter() - start
+    peak_rss_bytes = _peak_rss_bytes()
 
-    # save the tokenizer and its stats
+    # save the tokenizer and its stats; its exports were built from the old one
+    for export_dir in out_dir.glob(f"{EXPORT_DIR_PREFIX}*"):
+        shutil.rmtree(export_dir)
     tokenizer.save(out_dir)
-    _write_train_stats(out_dir, key, name, vocab_size, len(tokenizer.vocab), train_seconds, cfg, memory, alphabet)
+    _write_train_stats(
+        out_dir, key, name, vocab_size, len(tokenizer.vocab), train_seconds, cfg, peak_rss_bytes, alphabet
+    )
     logger.info("Saved %s -> %s (%.1fs)", key, out_dir, train_seconds)
     return out_dir
 
 
 # ===============================
-# Memory tracking
+# Training stats
 # ===============================
 
 
-def _resident_bytes() -> int | None:
-    """Return this process's resident memory, read from `/proc/self/status`.
+def _peak_rss_bytes() -> int:
+    """Return this process's peak resident memory, read from `/proc/self/status`.
+
+    `VmHWM` starts fresh when a spawned pool worker execs, unlike `ru_maxrss`,
+    which carries over the parent's peak, so in a fresh worker it is the run's
+    own peak.
 
     Returns:
-        Resident set size in bytes, or None where `/proc` is absent.
+        The peak resident set size in bytes.
     """
-    try:
-        with open("/proc/self/status", encoding="ascii") as handle:
-            for line in handle:
-                if line.startswith("VmRSS:"):
-                    return int(line.split()[1]) * 1024
-    except OSError:
-        return None
-    return None
-
-
-@contextmanager
-def track_peak_rss() -> Iterator[dict[str, int | None]]:
-    """Track the peak resident memory of this process while the block runs.
-
-    A pool worker trains several runs in one process, so the lifetime peak
-    (`ru_maxrss`) would carry over from earlier runs; polling during the block
-    gives each run its own peak.
-
-    Yields:
-        `start_rss_bytes` and, once the block exits,
-            `peak_rss_bytes`; both None where `/proc` is absent.
-    """
-    # take the starting reading
-    start = _resident_bytes()
-    reading: dict[str, int | None] = {"start_rss_bytes": start, "peak_rss_bytes": start}
-    stop = threading.Event()
-
-    def record() -> None:
-        current = _resident_bytes()
-        if current is not None and current > (reading["peak_rss_bytes"] or 0):
-            reading["peak_rss_bytes"] = current
-
-    def poll() -> None:
-        while not stop.wait(RSS_POLL_SECONDS):
-            record()
-
-    # poll the peak in the background while the block runs
-    poller = threading.Thread(target=poll, daemon=True)
-    poller.start()
-    try:
-        yield reading
-    finally:
-        stop.set()
-        poller.join()
-        record()
+    with open("/proc/self/status", encoding="ascii") as handle:
+        kib = next(int(line.split()[1]) for line in handle if line.startswith("VmHWM:"))
+    return kib * 1024
 
 
 def _write_train_stats(
@@ -376,7 +326,7 @@ def _write_train_stats(
     vocab_used: int,
     train_seconds: float,
     cfg: SweepConfig,
-    memory: dict[str, int | None],
+    peak_rss_bytes: int,
     alphabet: frozenset[str] | None = None,
 ) -> None:
     """Write the per-run training-stats sidecar for later MLflow logging.
@@ -392,7 +342,9 @@ def _write_train_stats(
         vocab_used: Actual vocabulary size after training.
         train_seconds: Wall-clock training time in seconds.
         cfg: The resolved sweep configuration.
-        memory: What `track_peak_rss` measured.
+        peak_rss_bytes: Peak resident memory of the process that trained
+            the run: the run alone in a pool worker, the whole command when
+            the sweep trains serially.
         alphabet: The base alphabet the run trained
             with, or None for every character.
     """
@@ -411,7 +363,7 @@ def _write_train_stats(
         "alphabet_sha256": None
         if alphabet is None
         else hashlib.sha256("".join(sorted(alphabet)).encode("utf-8")).hexdigest(),
-        **memory,
+        "peak_rss_bytes": peak_rss_bytes,
     }
     (out_dir / TRAIN_STATS_FILENAME).write_text(json.dumps(stats, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -419,44 +371,6 @@ def _write_train_stats(
 # ===============================
 # Run selection
 # ===============================
-
-
-def select_sweep_runs(
-    cfg: SweepConfig,
-    *,
-    run_keys: list[str] | None = None,
-    tokenizers: list[str] | None = None,
-    vocab_sizes: list[int] | None = None,
-) -> list[str]:
-    """Resolve which run keys to execute from explicit keys or filters.
-
-    Args:
-        cfg: The resolved sweep configuration.
-        run_keys: Explicit run keys; takes precedence.
-        tokenizers: Restrict to these tokenizer names.
-        vocab_sizes: Restrict to these vocab sizes.
-
-    Returns:
-        The selected run keys, preserving sweep order.
-    """
-    # explicit keys take precedence
-    planned = plan_sweep_runs(cfg)
-    if run_keys:
-        planned_set = set(planned)
-        unknown = [k for k in run_keys if k not in planned_set]
-        if unknown:
-            logger.warning("Run key(s) not in the configured sweep: %s", unknown)
-        return list(run_keys)
-
-    # filter by tokenizer and vocab size
-    selected = planned
-    if tokenizers:
-        wanted = set(tokenizers)
-        selected = [k for k in selected if parse_sweep_run_key(k)[0] in wanted]
-    if vocab_sizes:
-        wanted_vocab = set(vocab_sizes)
-        selected = [k for k in selected if parse_sweep_run_key(k)[1] in wanted_vocab]
-    return selected
 
 
 def resolve_sweep_runs(
@@ -468,8 +382,8 @@ def resolve_sweep_runs(
 ) -> list[str]:
     """Resolve run keys from the shared one-or-all CLI selection.
 
-    The tokenizer scripts (`train`, `analyze`, `export`) select runs the same
-    way: either every run (`all_runs`) or a single `tokenizer`, optionally
+    The tokenizer subcommands (`train`, `evaluate`, `export`) select runs the
+    same way: either every run (`all_runs`) or a single `tokenizer`, optionally
     narrowed to one `vocab_size`. The two modes are mutually exclusive.
 
     Args:
@@ -480,24 +394,26 @@ def resolve_sweep_runs(
             or None for all of its sizes.
 
     Returns:
-        The selected run keys, in sweep order.
+        The selected run keys, tokenizer-major and vocab-minor in config order.
 
     Raises:
         ValueError: If the selection is missing, combined illegally, or names a
             tokenizer/vocab size that is not in the configured sweep.
     """
-    if all_runs:
-        if tokenizer or vocab_size is not None:
-            raise ValueError("--all takes no other selector; drop --tokenizer/--vocab-size.")
-        return select_sweep_runs(cfg)
-    if not tokenizer:
+    # check the selection against the configured sweep
+    if all_runs and (tokenizer or vocab_size is not None):
+        raise ValueError("--all takes no other selector; drop --tokenizer/--vocab-size.")
+    if not all_runs and not tokenizer:
         raise ValueError("Specify --tokenizer NAME (optionally --vocab-size N), or --all.")
-    if tokenizer not in cfg.tokenizers:
+    if tokenizer and tokenizer not in cfg.tokenizers:
         raise ValueError(f"Unknown tokenizer {tokenizer!r}. Configured: {', '.join(cfg.tokenizers)}.")
     if vocab_size is not None and vocab_size not in cfg.vocab_sizes:
         raise ValueError(f"Unknown vocab size {vocab_size}. Configured: {cfg.vocab_sizes}.")
-    vocab_sizes = [vocab_size] if vocab_size is not None else None
-    return select_sweep_runs(cfg, tokenizers=[tokenizer], vocab_sizes=vocab_sizes)
+
+    # list the selected runs
+    names = [tokenizer] if tokenizer else cfg.tokenizers
+    sizes = cfg.vocab_sizes if vocab_size is None else [vocab_size]
+    return [sweep_run_key(name, size) for name, size in product(names, sizes)]
 
 
 # ===============================
@@ -645,7 +561,7 @@ def log_train_runs(keys: list[str], cfg: SweepConfig) -> None:
                     {
                         "train_seconds": stats["train_seconds"],
                         "vocab_used": stats["vocab_used"],
-                        **{k: stats[k] for k in ("start_rss_bytes", "peak_rss_bytes") if stats.get(k) is not None},
+                        "peak_rss_bytes": stats["peak_rss_bytes"],
                     }
                 )
                 # a `produced` dataset input lets a pretraining run declare its tokenizer
@@ -790,7 +706,8 @@ def train_sweep(
         pool="process",
         kwargs_for=kwargs_for,
         log_dir=stamped_log_dir("tokenizer-train"),
-        max_items_per_worker=cfg.train_workers.max_items_per_worker,
+        # a fresh worker per run, so each run's peak memory is its own
+        max_items_per_worker=1,
     )
 
     # summarise the outcome

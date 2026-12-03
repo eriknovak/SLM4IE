@@ -1,6 +1,6 @@
 # classifier-lexicon.yaml — one marker-word list per domain, and the rule that reads them (M2).
 #
-# Read by: slm4ie/data/curate/inspect/domains.py::load_lexicons
+# Read by: analysis.py::load_lexicons
 #
 # Every document is scored per domain as the weighted number of marker hits per
 # thousand words. The highest domain is assigned when its score is at least

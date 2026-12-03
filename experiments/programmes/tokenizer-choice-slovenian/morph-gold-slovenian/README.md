@@ -433,6 +433,8 @@ concluded: 2026-10-25
 
 The Sloleks 3.2 file sits at `data/raw/sloleks/Sloleks 3.2/DSBS__inflect_morph_seg__2026-07.tsv`, placed by hand, and the curated corpus at `data/pretrain/06_sentence_dedup/`. The lexicon conversions `sloleks`, `sloleks_inflection`, `sloleks_relations` and `morphscore_slovenian` from `configs/data/tokenization.yaml` must exist under `data/tokenization/`.
 
+Note added 2026-12-03: main no longer reads peak memory once a second while a backend trains (#93). Each pooled run now trains in a fresh worker process and records that process's peak resident memory once, after training. The peak-memory figures of this record come from the once-a-second reading, so a rerun on main can report slightly higher peaks; the training itself is unchanged.
+
 ```bash
 export MLFLOW_TRACKING_URI=http://localhost:5555   # the shared server
 cd <repo>   # with data/ linked to /vault/data/SLM4IE

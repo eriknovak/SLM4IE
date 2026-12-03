@@ -32,7 +32,7 @@ import io
 import json
 import os
 from array import array
-from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Hashable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
 from dataclasses import dataclass
 from pathlib import Path
@@ -79,14 +79,11 @@ class UnitScan:
             scan was asked for ids only.
         id_hashes: Sorted 64-bit hashes of every document id, one per
             document (repeats kept), for the integrity check.
-        raw_sha256: SHA-256 of the files' bytes in the order read, when asked
-            for; lets one read serve both the id scan and a file hash.
     """
 
     records: int
     document_digest: str | None
     id_hashes: np.ndarray
-    raw_sha256: str | None = None
 
 
 def _format_digest(total: int) -> str:
@@ -163,13 +160,11 @@ class ScanRequest:
         files: Plain or gzipped JSONL files.
         id_key: Top-level field holding each document's id.
         digest: Compute the document digest.
-        raw_sha256: Also hash the raw bytes (meaningful for one plain file).
     """
 
     files: Sequence[Path]
     id_key: str = "id"
     digest: bool = True
-    raw_sha256: bool = False
 
 
 #: Bytes per sequential read, and the most a worker is handed of a plain file.
@@ -179,7 +174,7 @@ _READ_BYTES = 64 << 20
 _MAX_IN_FLIGHT_BYTES = 8 << 30
 
 
-def _plan_ranges(path: Path, buffer: bytearray, sha: Any | None) -> Iterator[tuple[int, int]]:
+def _plan_ranges(path: Path, buffer: bytearray) -> Iterator[tuple[int, int]]:
     """Read *path* once, sequentially, and yield the byte ranges workers should scan.
 
     The read goes into one reused *buffer*, so it costs no allocation or page
@@ -191,7 +186,6 @@ def _plan_ranges(path: Path, buffer: bytearray, sha: Any | None) -> Iterator[tup
     Args:
         path: File to read.
         buffer: Reusable read buffer; its length is the block size.
-        sha: A hash object to feed the raw bytes to, or `None`.
 
     Yields:
         `(start, end)` byte offsets in file order, covering the file.
@@ -204,8 +198,6 @@ def _plan_ranges(path: Path, buffer: bytearray, sha: Any | None) -> Iterator[tup
         # larger kernel readahead keeps the disk head on this file
         os.posix_fadvise(fh.fileno(), 0, 0, os.POSIX_FADV_SEQUENTIAL)
         while n := fh.readinto(view):
-            if sha is not None:
-                sha.update(view[:n])
             cut = 0 if gz else buffer.rfind(b"\n", 0, n) + 1
             if cut:
                 yield start, offset + cut
@@ -268,9 +260,7 @@ def _scan_range(path: Path, start: int, end: int, id_key: str, digest: bool) -> 
         return _scan_stream(io.BytesIO(fh.read(end - start)), id_key, digest)
 
 
-def scan_units(
-    requests: Mapping[K, ScanRequest], workers: int = 1, progress: Callable[[Path, int], None] | None = None
-) -> dict[K, UnitScan]:
+def scan_units(requests: Mapping[K, ScanRequest], workers: int = 1) -> dict[K, UnitScan]:
     """Scan many units with one sequential reader feeding a pool of workers.
 
     On a spinning disk, parallel readers make the head seek between files and
@@ -281,14 +271,12 @@ def scan_units(
     Args:
         requests: What to scan per unit key.
         workers: Worker processes for parsing and hashing; 1 runs in-process.
-        progress: Called with each file and its size once it has been read.
 
     Returns:
-        The `UnitScan` per unit key; `raw_sha256` is set where requested.
+        The `UnitScan` per unit key.
     """
     # set up the reader, the pool and the bookkeeping
     parts: dict[K, list[UnitScan]] = {key: [] for key in requests}
-    raw: dict[K, str] = {}
     buffer = bytearray(_READ_BYTES)
     pool = ProcessPoolExecutor(max_workers=workers) if workers > 1 else None
     pending: dict[Future, tuple[K, int]] = {}
@@ -305,8 +293,7 @@ def scan_units(
     try:
         for key, request in requests.items():
             for path in request.files:
-                sha = hashlib.sha256() if request.raw_sha256 else None
-                for start, end in _plan_ranges(path, buffer, sha):
+                for start, end in _plan_ranges(path, buffer):
                     if pool is None:
                         parts[key].append(_scan_range(path, start, end, request.id_key, request.digest))
                         continue
@@ -315,10 +302,6 @@ def scan_units(
                     future = pool.submit(_scan_range, path, start, end, request.id_key, request.digest)
                     pending[future] = (key, end - start)
                     in_flight += end - start
-                if sha is not None:
-                    raw[key] = sha.hexdigest()
-                if progress is not None:
-                    progress(path, path.stat().st_size)
         collect(wait(pending).done)
     finally:
         if pool is not None:
@@ -329,13 +312,11 @@ def scan_units(
     for key, request in requests.items():
         merged = merge_scans(parts[key])
         document_digest = (merged.document_digest or EMPTY_DIGEST) if request.digest else None
-        scans[key] = UnitScan(merged.records, document_digest, merged.id_hashes, raw.get(key))
+        scans[key] = UnitScan(merged.records, document_digest, merged.id_hashes)
     return scans
 
 
-def scan_documents(
-    files: Iterable[Path], *, id_key: str = "id", digest: bool = True, raw_sha256: bool = False
-) -> UnitScan:
+def scan_documents(files: Iterable[Path], *, id_key: str = "id", digest: bool = True) -> UnitScan:
     """Read JSONL documents once, in-process, collecting ids and optionally the digest.
 
     Args:
@@ -343,12 +324,11 @@ def scan_documents(
         id_key: Top-level field holding each document's id.
         digest: Compute the document digest; skip it when only the ids are
             needed (e.g. for a stage's input side).
-        raw_sha256: Also hash the raw bytes read (meaningful for one plain file).
 
     Returns:
         The `UnitScan` of every document across *files*.
     """
-    return scan_units({0: ScanRequest(list(files), id_key, digest, raw_sha256)})[0]
+    return scan_units({0: ScanRequest(list(files), id_key, digest)})[0]
 
 
 def scan_files(files: Sequence[Path], *, id_key: str = "id", digest: bool = True, workers: int = 1) -> UnitScan:

@@ -23,7 +23,7 @@ slm4ie = "datachart_themes.slm4ie:theme"
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
-# evaluation needs transformers 5 (Qwen3.5, Gemma 4), which pulls huggingface-hub 2;
+# evaluation pins transformers 5 for slm4ie/finetune/, which pulls huggingface-hub 2;
 # the groups below stay on transformers 4 and hub 0.x, so neither installs beside it
 [tool.uv]
 conflicts = [
@@ -136,7 +136,7 @@ corpus = [
     "regex>=2024.0",                  # text normalization
     "nltk>=3.8",                      # fallback sentence splitter
     "pyahocorasick>=2.0",             # filters
-    "lingua-language-detector>=2.0.0",  # language stage + leakage diagnostic
+    "lingua-language-detector>=2.0.0",  # language stage
     "numpy>=2.4.3",                   # seeded keep-fraction sampling in curate/spam.py
 ]
 
@@ -163,15 +163,14 @@ analysis = [
     "pandas>=2.2",                    # report tables from the MLflow store
     "datachart>=1.0.0",               # publication figures -> figures/*.svg
     "datachart-themes",               # the slm4ie theme (session default via entry point above)
-    "anthropic>=1.6.0",
     "marimo>=0.24.2",
     "pypdf>=5",                       # PDF text for the medical sizing pass
-    "scikit-learn>=1.6",              # TF-IDF + logistic regression domain classifier
+    "scikit-learn>=1.6",              # kpi-coverage-slovenian domain classifier
 ]
 
-# Sentence-embedding features for the supervised domain classifier
-# (slm4ie/data/curate/inspect/supervised.py). Imported lazily: the TF-IDF
-# backend and the gate tables need none of it.
+# Sentence-embedding features for the supervised domain classifier of the
+# kpi-coverage-slovenian analysis. Imported lazily: the TF-IDF backend and the
+# gate tables need none of it.
 embeddings = [
     "sentence-transformers>=3.3",     # multilingual-e5 encoder
     "torch>=2.5",
@@ -197,14 +196,8 @@ pretokenize = [
 # Resolved apart from the other HuggingFace groups; see [tool.uv] conflicts.
 evaluation = [
     {include-group = "tracking"},
-    "accelerate>=1.0",                # slm4ie/evaluation/backends/huggingface.py single-GPU device map
-    "bitsandbytes>=0.45",             # slm4ie/evaluation/backends/huggingface.py 4-bit and 8-bit loading
-    "compressed-tensors>=0.12",       # slm4ie/evaluation/backends/huggingface.py Gemma 4 QAT checkpoints
     "numpy>=2.4.3",                   # slm4ie/evaluation/scoring.py document bootstrap
     "optuna>=5.1",                    # slm4ie/finetune/search.py hyperparameter search
-    "torch>=2.5",                     # slm4ie/evaluation/backends/huggingface.py local generation,
-                                      #   slm4ie/finetune/ training loop
-    "transformers>=5.22",             # slm4ie/evaluation/backends/huggingface.py tokenizer and model,
-                                      #   slm4ie/finetune/ encoders and task heads
-    "xgrammar>=0.2.8",                # slm4ie/evaluation/backends/huggingface.py schema-constrained decoding
+    "torch>=2.5",                     # slm4ie/finetune/ training loop
+    "transformers>=5.22",             # slm4ie/finetune/ encoders and task heads
 ]

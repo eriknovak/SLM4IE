@@ -472,6 +472,8 @@ The corpus build logs to the project's MLflow server. The judge runs through the
 
 Note added 2026-11-06: the shared corpus under `data/pretrain/` was rebuilt after this record concluded, so rerunning `analysis.py` no longer reproduces five of its tables. On main, the lock file `configs/data/curate.lock.yaml` records rebuilds on 2026-10-08 (8357955), 2026-10-28 (8856e2a) and 2026-11-01 (612512c). The current stage files date from 2026-10-28 to 2026-10-31. In `source-funnel.csv`, `domain-mix.csv` and `dataset-corpus-statistics.csv`, the committed corpus has 20 sources, 63,189,839 converted documents, 28,819,405 kept documents and 7,230,371,490 kept words. The current corpus has 18 sources, 63,956,505 converted documents, 22,806,079 kept documents and 6,616,744,710 kept words. `gated-totals.csv` moves the same kept totals, with 14 open sources where it had 16. `source-losses.csv` goes from 20 sources and 63,247,434 base documents to 18 sources and 63,956,505. The current corpus no longer holds `parlamint_si` or `legal_mc4`, and no source in it is doubled by stale files. The judged-sample tables, such as `stage-decisions.csv`, are unchanged. The throughput step now stops, because `data/pretrain/_logs/` no longer exists. Every number in this record is from the committed tables of 2026-09-30.
 
+Note added 2026-12-02: the tools this record ran to draw, judge, assess and profile its sample were removed from main (#93): `scripts/judge_documents.py`, the `sample`, `duplication` and `describe` subcommands, and `slm4ie/data/curate/inspect/`. Run those steps at the commit each names below. `analysis.py` now holds the three helpers it imported from them.
+
 ```bash
 export MLFLOW_TRACKING_URI=http://localhost:5555
 export CURATION=configs/data/curate.yaml

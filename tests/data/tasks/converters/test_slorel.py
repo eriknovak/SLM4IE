@@ -1,9 +1,5 @@
 """Tests for the SloREL backend (slm4ie/data/tasks/converters/slorel.py)."""
 
-import pytest
-
-pytestmark = pytest.mark.dependency_groups()
-
 LABELS = ["P17", "P19", "P131"]
 
 

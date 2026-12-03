@@ -17,7 +17,7 @@ class TokenizationConfig:
         input_dir: Root holding the per-dataset raw download directories.
         output_dir: Directory the `<key>.jsonl.gz` outputs are written to.
         datasets: Dataset keys declared for conversion.
-        workers: Memory per worker and items per worker of the conversion pool.
+        workers: Memory per worker of the conversion pool.
     """
 
     input_dir: Path

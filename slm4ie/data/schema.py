@@ -386,25 +386,6 @@ class CorefExample(TypedDict):
     label: bool
 
 
-class WsdExample(TypedDict):
-    """A single word-sense disambiguation example (e.g. WiC).
-
-    Attributes:
-        id: Example identifier.
-        sentence1: First sentence containing the target word.
-        sentence2: Second sentence containing the target word.
-        word: Target word whose sense is being compared.
-        label: True if the word has the same sense in both
-            sentences.
-    """
-
-    id: str
-    sentence1: str
-    sentence2: str
-    word: str
-    label: bool
-
-
 class CommonsenseCopaExample(TypedDict):
     """A single COPA-style commonsense reasoning example.
 

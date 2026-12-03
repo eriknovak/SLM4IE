@@ -8,13 +8,11 @@ import pytest
 from slm4ie.tokenizers.config import load_sweep_config
 from slm4ie.utils.parallel import WorkerSettings
 
-pytestmark = pytest.mark.dependency_groups()
 
 _BASE_CONFIG = dedent(
     """\
     corpus:
       root: /data/pretrain/06_sentence_dedup
-      datasets: [macocu_sl]
       budget:
         max_bytes: 1000
         seed: 5
@@ -112,7 +110,10 @@ def test_split_keys_default_to_none(tmp_path: Path):
 
 def test_split_keys_load(tmp_path: Path):
     """The corpus split share and the held-out lexeme settings reach the config."""
-    text = _BASE_CONFIG.replace("  datasets: [macocu_sl]\n", "  datasets: [macocu_sl]\n  split: { train_share: 0.8 }\n")
+    text = _BASE_CONFIG.replace(
+        "  root: /data/pretrain/06_sentence_dedup\n",
+        "  root: /data/pretrain/06_sentence_dedup\n  split: { train_share: 0.8 }\n",
+    )
     text = text.replace(
         "  min_stem_len: 3\n",
         "  min_stem_len: 3\n  inflection_path: /data/tokenization/sloleks_inflection.jsonl.gz\n"
@@ -235,7 +236,7 @@ def test_export_target_without_template_rejected(tmp_path: Path):
 
 
 def test_workers_default_to_unset_for_both_pools(tmp_path: Path):
-    """Without a workers section train and evaluate declare no memory and no item limit."""
+    """Without a workers section train and evaluate declare no memory."""
     cfg = load_sweep_config(_write(tmp_path / "s.yaml", _BASE_CONFIG))
     assert (cfg.train_workers, cfg.eval_workers) == (WorkerSettings(), WorkerSettings())
 
@@ -246,13 +247,6 @@ def test_workers_load_per_pool(tmp_path: Path):
     cfg = load_sweep_config(_write(tmp_path / "s.yaml", text))
     assert cfg.train_workers == WorkerSettings(memory_per_worker_gb=12.0)
     assert cfg.eval_workers == WorkerSettings(memory_per_worker_gb=3.0)
-
-
-def test_evaluate_max_items_per_worker_rejected(tmp_path: Path):
-    """Evaluation workers inherit their inputs by fork, so an item limit is rejected."""
-    text = _BASE_CONFIG + "workers:\n  evaluate: {max_items_per_worker: 5}\n"
-    with pytest.raises(ValueError, match="max_items_per_worker"):
-        load_sweep_config(_write(tmp_path / "s.yaml", text))
 
 
 def test_workers_with_unknown_pool_rejected(tmp_path: Path):

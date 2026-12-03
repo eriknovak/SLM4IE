@@ -115,7 +115,7 @@ celerybeat.pid
 # Environments
 .env
 .venv
-# one environment per test pass, from scripts/run_test_suite.py
+# the evaluation tests' own environment (docs/setup.md, Tests)
 .venv-tests/
 env/
 venv/

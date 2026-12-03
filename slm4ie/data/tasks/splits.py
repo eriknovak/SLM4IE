@@ -239,20 +239,3 @@ def iter_jsonl(path: Path) -> Iterator[dict[str, Any]]:
             if not line:
                 continue
             yield json.loads(line)
-
-
-def find_first_existing(
-    candidates: list[Path],
-) -> Path | None:
-    """Return the first path in *candidates* that exists on disk.
-
-    Args:
-        candidates: Candidate paths in priority order.
-
-    Returns:
-        The first existing path, or `None` if none exist.
-    """
-    for path in candidates:
-        if path.exists():
-            return path
-    return None

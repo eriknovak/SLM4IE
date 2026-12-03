@@ -25,7 +25,6 @@ from slm4ie.data.tasks.run import (
     SplitPolicy,
     TaskConverter,
     assign_source_split,
-    register_converter,
 )
 from slm4ie.data.tasks.splits import iter_jsonl
 
@@ -67,7 +66,6 @@ def article_id(body: str) -> str:
 # ===============================
 
 
-@register_converter("sentinews_keyphrase")
 class SentinewsKeyphraseConverter(TaskConverter):
     """Converter for the SentiNews keyword set: test kept, train hash-split into train and val."""
 

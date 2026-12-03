@@ -21,11 +21,9 @@ from slm4ie.evaluation.scoring import (
     score_relations,
     score_spans,
     score_tags,
-    scorer_for,
     token_accuracy,
 )
 
-pytestmark = pytest.mark.dependency_groups("evaluation")
 
 # ===============================
 # Test Data
@@ -644,46 +642,3 @@ def test_prediction_count_unlike_example_count_raises():
     """Predictions align by position, so a missing tail is an error."""
     with pytest.raises(ValueError, match="1 predictions for 2 examples"):
         score_labels([{"id": "a", "label": "x"}, {"id": "b", "label": "x"}], ["x"])
-
-
-@pytest.mark.parametrize(
-    ("family", "scorer"),
-    [
-        ("ner", score_spans),
-        ("pos", score_tags),
-        ("sentiment", score_labels),
-        ("nli", score_labels),
-        ("qa", score_labels),
-        ("coref", score_labels),
-        ("wsd", score_labels),
-        ("entity_sentiment", score_labels),
-        ("topic", score_labels),
-        ("commonsense", score_choices),
-        ("reading_mc", score_choices),
-        ("extractive_qa", score_extractive_qa),
-        ("keyphrase", score_keyphrases),
-    ],
-)
-def test_scorer_for_returns_the_family_scorer(family, scorer):
-    """Each family maps to the scorer of its prediction shape."""
-    assert scorer_for(family) is scorer
-
-
-def test_scorer_for_binds_the_relation_setting():
-    """The relation scorer with gold entities bound takes only examples and predictions."""
-    scorer = scorer_for("relation", gold_entities=True)
-    assert scorer([RELATION_EXAMPLE], [PERFECT_RELATIONS]) == pytest.approx(
-        {"relation_f1": 1.0, "relation_macro_f1": 1.0}
-    )
-
-
-def test_scorer_for_relation_without_its_setting_raises_naming_it():
-    """The relation scorer needs `gold_entities`, so asking for it without one raises with the family and option."""
-    with pytest.raises(ValueError, match="'relation'.*gold_entities"):
-        scorer_for("relation")
-
-
-def test_scorer_for_unknown_family_raises_naming_it():
-    """A family with no scorer raises with its name."""
-    with pytest.raises(KeyError, match="'dependency'"):
-        scorer_for("dependency")

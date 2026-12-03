@@ -8,7 +8,6 @@ shard layout, count JSONL rows, keep the per-stage index of executor log
 folders — and import nothing beyond the standard library.
 """
 
-import gzip
 import hashlib
 import json
 import shutil
@@ -200,36 +199,6 @@ def executor_task_stats(logging_dir: Path) -> list[Path]:
 # ===============================
 
 
-def count_jsonl_rows(path: Path) -> int:
-    """Count newline-delimited records in a `.jsonl` or `.jsonl.gz` file.
-
-    Counts newline bytes over the raw (decompressed) stream in megabyte
-    chunks, skipping per-line UTF-8 decoding — far faster at corpus scale,
-    where a full backfill reads tens of millions of rows. Every JSONL
-    record is newline-terminated, so a trailing newline is added when the
-    final byte is not one (a file with no trailing newline still counts
-    its last record).
-
-    Args:
-        path: Path to a plain or gzipped JSONL file.
-
-    Returns:
-        The number of rows (documents) in the file.
-    """
-    # count newline bytes chunk by chunk
-    opener = gzip.open if path.suffix == ".gz" else open
-    count = 0
-    last = b"\n"
-    with opener(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            count += chunk.count(b"\n")
-            last = chunk[-1:]
-    # a final record without a trailing newline still counts
-    if last not in (b"\n", b""):
-        count += 1
-    return count
-
-
 def filter_stage_subset(stage_dir: Path, keys: list[str], holder: Path | None = None) -> Path:
     """Materialize a folder of symlinks restricted to *keys* under *stage_dir*.
 
@@ -312,22 +281,3 @@ def shard_layout(view: Path) -> tuple[int, str]:
     for shard in shards:
         digest.update(f"{shard.relative_to(view)}\t{shard.stat().st_size}\n".encode("utf-8"))
     return len(shards), digest.hexdigest()
-
-
-def human_bytes(num: int) -> str:
-    """Render a byte count as a human-readable string.
-
-    Args:
-        num: A non-negative byte count.
-
-    Returns:
-        The count scaled to the largest binary unit below 1024, with
-        one decimal place for KiB and above (e.g. 1536 -> `"1.5 KiB"`)
-        and no decimal for plain bytes (e.g. 512 -> `"512 B"`).
-    """
-    size = float(num)
-    for unit in ("B", "KiB", "MiB", "GiB", "TiB", "PiB"):
-        if size < 1024.0:
-            return f"{int(size)} {unit}" if unit == "B" else f"{size:.1f} {unit}"
-        size /= 1024.0
-    return f"{size:.1f} EiB"

@@ -29,17 +29,16 @@ import argparse
 import csv
 import json
 import math
+import random
 import sys
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-from slm4ie.data.curate.inspect.judge import interleave
-from slm4ie.data.curate.inspect.profile import iter_stage_sentinels
 from slm4ie.data.curate.paths import executor_task_stats, read_bucket_index
 from slm4ie.utils.stats import cohen_kappa, wilson
 
@@ -175,6 +174,7 @@ FIGURE_TABLE_COLUMNS: dict[str, tuple[str, ...]] = {
     LARGEST_LOSS_FIGURE: ("source", "stage", "largest_stage_loss"),
     "curate-cpu-hours-by-stage": ("stage", "cpu_hours", "share_of_cpu_hours"),
 }
+
 
 # ===============================
 # Helper functions
@@ -628,8 +628,8 @@ def profile_rows(profiles: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     """Flatten the corpus profile into one row per source.
 
     Args:
-        profiles: Output of `slm4ie.data.curate.inspect.profile.profile_corpus`, read
-            from the JSON it was written to.
+        profiles: The per-source corpus profile, read from the JSON it was
+            written to.
 
     Returns:
         One row per source, longest median document first.
@@ -1407,6 +1407,64 @@ def print_throughput(rows: list[dict[str, Any]]) -> None:
         used = f"{row['worker_use'] * row['workers']:.1f} of {row['workers']}" if row["worker_use"] != "" else ""
         flag = "  (one bucket only)" if row["scope"] == "one bucket" else ""
         print(f"{name:26s}{docs:>12s}{row['cpu_hours']:>9.2f}{row['wall_hours']:>8.2f}{rate:>13s}{used:>14s}{flag}")
+
+
+# ===============================
+# Corpus helpers
+# ===============================
+
+
+def interleave(strata: dict[Any, list[dict[str, Any]]], size: int, seed: int) -> list[dict[str, Any]]:
+    """Take documents round-robin across strata, in a seeded order.
+
+    A labeller may stop before the end, so the order matters as much as the
+    choice: taking one document from each stratum in turn keeps any prefix of
+    the result spread over every stratum.
+
+    Args:
+        strata: Documents grouped by stratum; the lists are shuffled in place.
+        size: How many documents to take; fewer if the strata run out.
+        seed: Seed fixing the order of the strata and the pick within one.
+
+    Returns:
+        The chosen documents, in the order they were taken.
+    """
+    # shuffle the strata and the documents within each
+    rng = random.Random(seed)
+    order = sorted(strata)
+    rng.shuffle(order)
+    for key in order:
+        rng.shuffle(strata[key])
+
+    # take one document per stratum in turn
+    chosen: list[dict[str, Any]] = []
+    while len(chosen) < size and any(strata[key] for key in order):
+        for key in order:
+            if not strata[key]:
+                continue
+            chosen.append(strata[key].pop())
+            if len(chosen) == size:
+                break
+    return chosen
+
+
+def iter_stage_sentinels(pretrain_dir: Path, stages: Sequence[str]) -> Iterator[tuple[str, str, int, int]]:
+    """Yield the per-source document counts each scoped stage recorded.
+
+    The stages stamp `records_in` and `records_out` into a `.complete` sentinel
+    beside their output, so the survival funnel needs no corpus read.
+
+    Args:
+        pretrain_dir: The curation `output_dir`.
+        stages: Stage folder names, in pipeline order.
+
+    Yields:
+        Stage, source, documents read, documents written.
+    """
+    for stage in stages:
+        for path in sorted((pretrain_dir / stage).glob("*/.complete")):
+            sentinel = json.loads(path.read_text(encoding="utf-8"))
+            yield stage, path.parent.name, sentinel["records_in"], sentinel["records_out"]
 
 
 # ===============================

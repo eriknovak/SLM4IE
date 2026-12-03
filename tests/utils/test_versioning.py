@@ -26,8 +26,6 @@ from slm4ie.utils.versioning import (  # noqa: E402
     write_lock,
 )
 
-pytestmark = pytest.mark.dependency_groups("corpus")
-
 
 def _doc(i: int, **metadata: Any) -> Dict[str, Any]:
     """Return a datatrove-shaped document with id `d<i>`."""
@@ -172,15 +170,6 @@ def test_parallel_scan_matches_serial(tmp_path: Path) -> None:
     assert (parallel.id_hashes == serial.id_hashes).all()
 
 
-def test_scan_can_hash_raw_bytes_in_the_same_pass(tmp_path: Path) -> None:
-    """The raw-bytes hash of a scanned file equals its file hash, blank lines included."""
-    path = tmp_path / "k.jsonl"
-    path.write_text(json.dumps({"uid": "k:1"}) + "\n\n" + json.dumps({"uid": "k:2"}))
-    scan = scan_documents([path], id_key="uid", digest=False, raw_sha256=True)
-    assert scan.raw_sha256 == file_sha256(path)
-    assert scan.records == 2
-
-
 @pytest.mark.parametrize("workers", [1, 3])
 def test_scan_units_matches_per_file_scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, workers: int) -> None:
     """Chunked sequential reading gives the same scans as reading each file whole."""
@@ -192,20 +181,17 @@ def test_scan_units_matches_per_file_scan(tmp_path: Path, monkeypatch: pytest.Mo
     for n in range(2):
         _write_shard(tmp_path / "s" / f"{n:05d}.jsonl.gz", [_doc(n * 10 + i) for i in range(5)])
     requests = {
-        "plain": versioning.ScanRequest([plain], id_key="uid", digest=False, raw_sha256=True),
+        "plain": versioning.ScanRequest([plain], id_key="uid", digest=False),
         "shards": versioning.ScanRequest(shard_files(tmp_path / "s")),
         "empty": versioning.ScanRequest([]),
     }
-    seen = []
-    scans = versioning.scan_units(requests, workers, progress=lambda path, size: seen.append(path.name))
+    scans = versioning.scan_units(requests, workers)
     assert scans["plain"].records == 40
-    assert scans["plain"].raw_sha256 == file_sha256(plain)
     assert scans["plain"].document_digest is None
     expected = scan_documents(shard_files(tmp_path / "s"))
     assert scans["shards"].document_digest == expected.document_digest
     assert (scans["shards"].id_hashes == expected.id_hashes).all()
     assert scans["empty"].records == 0 and scans["empty"].document_digest == EMPTY_DIGEST
-    assert seen == ["k.jsonl", "00000.jsonl.gz", "00001.jsonl.gz"]
 
 
 def test_scan_units_keeps_lines_longer_than_a_block(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -215,9 +201,8 @@ def test_scan_units_keeps_lines_longer_than_a_block(tmp_path: Path, monkeypatch:
     monkeypatch.setattr(versioning, "_READ_BYTES", 16)
     path = tmp_path / "k.jsonl"
     path.write_text(json.dumps({"uid": "k:long", "text": "y" * 200}) + "\n" + json.dumps({"uid": "k:short"}))
-    scan = versioning.scan_units({"k": versioning.ScanRequest([path], id_key="uid", raw_sha256=True)}, 2)["k"]
+    scan = versioning.scan_units({"k": versioning.ScanRequest([path], id_key="uid")}, 2)["k"]
     assert scan.records == 2
-    assert scan.raw_sha256 == file_sha256(path)
 
 
 def _write_rows_shard(path: Path, rows: int) -> None:

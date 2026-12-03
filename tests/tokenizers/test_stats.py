@@ -2,11 +2,8 @@
 
 import numpy as np
 
-import pytest
 
 from slm4ie.tokenizers import stats
-
-pytestmark = pytest.mark.dependency_groups("tokenizers")
 
 
 def _mean(total: np.ndarray, count: np.ndarray) -> np.ndarray:

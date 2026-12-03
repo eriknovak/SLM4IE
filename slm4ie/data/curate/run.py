@@ -47,9 +47,7 @@ from slm4ie.data.curate.lineage import (
     has_input,
     integrity_failure,
     invalidate_dataset_sentinels,
-    legacy_units,
     pass_through_label,
-    read_sentinel,
     recover_promotion,
     refresh_lock,
     run_info,
@@ -62,7 +60,6 @@ from slm4ie.data.curate.paths import (
     bucket_log_scope,
     filter_stage_subset,
     has_stage_output,
-    human_bytes,
     record_bucket,
     shard_layout,
 )
@@ -139,63 +136,6 @@ def _prepare_corpus_stage(paths: CuratePaths, stage: str, config_hash_value: str
     staging.mkdir(parents=True)
     progress_file.write_text(json.dumps(expected), encoding="utf-8")
     return False
-
-
-def _starting_input_hint(paths: CuratePaths, stage: str) -> str:
-    """Return an ` (input records ~N)` suffix for a stage's start log line.
-
-    The approximate input size is read from the upstream stage's
-    sentinel `records_out` field — already on disk from that stage's
-    own run, so no shard scan is needed.
-
-    Args:
-        paths: Resolved curation paths.
-        stage: Stage about to run.
-
-    Returns:
-        An ` (input records ~N)` suffix when the upstream stage's
-        sentinel is present, or an empty string otherwise (the first
-        stage, or an upstream stage that has not completed).
-    """
-    upstream = upstream_stage(stage)
-    if upstream is None:
-        return ""
-    sentinel = read_sentinel(paths.stage_dir(upstream))
-    if sentinel is None:
-        return ""
-    return f" (input records ~{sentinel.records_out})"
-
-
-def _extracted_input_summary(input_dir: Path, keys: list[str]) -> tuple[int, int]:
-    """Summarize the convert stage's input without reading record contents.
-
-    The convert stage performs a 1:1 format conversion, so its input
-    record count is redundant with the output shard count taken after
-    the run. Counting input lines would mean reading every `<key>.jsonl`
-    in full; instead this reports the dataset count and the summed
-    on-disk size via `stat` only.
-
-    Args:
-        input_dir: Directory holding extraction output JSONLs.
-        keys: Dataset keys to include.
-
-    Returns:
-        Tuple `(num_datasets_present, total_bytes)`: the count of keys
-        whose `<key>.jsonl` exists under *input_dir* and the summed
-        on-disk size of those files. Keys with no `<key>.jsonl` are
-        excluded from both figures (the convert stage reports them as
-        skipped).
-    """
-    # count the present datasets and their bytes
-    present = 0
-    total_bytes = 0
-    for key in keys:
-        path = input_dir / f"{key}.jsonl"
-        if not path.exists():
-            continue
-        present += 1
-        total_bytes += path.stat().st_size
-    return present, total_bytes
 
 
 def _resolve_requested_stages(stage: str, run_all: bool) -> tuple[str, ...]:
@@ -516,16 +456,14 @@ def _curate_scoped(
                 records_out,
             )
             continue
+        logger.info("[%s] starting (%d dataset(s))", stage, len(bucket_keys))
         if stage == "convert":
-            n_datasets, input_bytes = _extracted_input_summary(paths.input_folder, bucket_keys)
-            logger.info("[convert] starting (%d dataset(s), %s)", n_datasets, human_bytes(input_bytes))
             # the convert stage takes this count as given, so its sizing lives here
             stage_workers = choose_workers(
                 requested_workers, len(bucket_keys), setup.workers.memory_per_worker_gb, label="curate convert"
             )
         else:
             stage_workers = workers
-            logger.info("[%s] starting%s", stage, _starting_input_hint(paths, stage))
         records_in, records_out = _run_scoped_bucket(
             setup,
             stage,
@@ -595,14 +533,7 @@ def _curate_corpus(setup: CurateConfig, stage: str, workers: int, info: dict[str
     # one task per shard caps task memory and keeps a crashed run resumable
     tasks, shards = shard_layout(view)
     resumed = _prepare_corpus_stage(paths, stage, expected_hash, tasks, f"{input_digest}|{shards}")
-    logger.info(
-        "[%s] %s%s (tasks=%d, workers=%d)",
-        stage,
-        "resuming" if resumed else "starting",
-        _starting_input_hint(paths, stage),
-        tasks,
-        workers,
-    )
+    logger.info("[%s] %s (tasks=%d, workers=%d)", stage, "resuming" if resumed else "starting", tasks, workers)
     staging = paths.staging_dir(stage)
     job = StageRun(
         paths=paths,
@@ -698,8 +629,7 @@ def curate(
     Raises:
         ValueError: If `datasets` is non-empty while `run_all` is True, or
             `prune` is set without `run_all`.
-        RuntimeError: If a unit still carries a legacy sentinel, or a stage's
-            output fails its integrity check.
+        RuntimeError: If a stage's output fails its integrity check.
     """
     if run_all and datasets:
         raise ValueError("datasets must be empty when run_all is True")
@@ -741,13 +671,7 @@ def curate(
     if force:
         _apply_force(output_dir, stage=stage, run_all=run_all, dataset_keys=dataset_keys)
 
-    # refuse legacy units and handle orphans
-    legacy = legacy_units(setup, dataset_keys, corpus=run_all)
-    if legacy:
-        raise RuntimeError(
-            f"{len(legacy)} unit(s) lack lineage or a code version (e.g. {legacy[0]}). "
-            "Run `curate_pretraining_corpus.py status --adopt` first to adopt them without a rebuild."
-        )
+    # handle orphans
     if run_all:
         _handle_orphans(setup, prune)
 
