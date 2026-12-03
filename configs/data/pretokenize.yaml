@@ -16,15 +16,13 @@
 #   max_seq_len         Longest sample in tokens, special tokens included.
 #   min_chunk_tokens    Shorter chunks are dropped and counted in the manifest.
 #   formats             Output writers: mds (ModernBERT non-streaming loader, sequence
-#                       packing), mds-streaming (ModernBERT streaming loader), parquet
-#                       (HuggingFace datasets). Default mds and parquet.
+#                       packing), parquet (HuggingFace datasets). Default mds and parquet.
 #   validation_share    Share of documents in the validation split, the same in every source.
 #   min_validation_docs Fewest validation documents; raises the share when needed.
 #   seed                Seed of the document hash that assigns the split.
 #   shard_size_mb       Target size of one output shard.
 #   workers             Optional; memory_per_worker_gb (positive number, GB of peak memory of one
-#                       worker; absent assumes 8 GB) and max_items_per_worker (positive integer;
-#                       absent keeps workers for the run). An entry's value replaces the default.
+#                       worker; absent assumes 8 GB). An entry's value replaces the default.
 #   language            Language tag on the lineage run.
 #
 # Notes:

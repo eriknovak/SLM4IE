@@ -70,7 +70,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from slm4ie.data.extract.extractors import FileBasedExtractor, register_extractor
+from slm4ie.data.extract.extractors import BaseExtractor, register_extractor
 from slm4ie.data.extract.metadata_table import MetadataTable
 from slm4ie.data.schema import Annotations, Document, Token, render_sentence
 
@@ -466,7 +466,7 @@ def _build_document(
 # ===============================
 
 
-class ConlluExtractor(FileBasedExtractor):
+class ConlluExtractor(BaseExtractor):
     """Extracts Documents from CoNLL-U / CoNLL files.
 
     Groups sentence blocks into Documents using `# newdoc id`

@@ -11,7 +11,6 @@ import yaml
 
 from slm4ie.data.tasks.run import convert_tasks
 
-pytestmark = pytest.mark.dependency_groups()
 
 # ===============================
 # Fixtures
@@ -73,7 +72,6 @@ def _write_layout(tmp_path: Path, annotations: list[dict[str, Any]]) -> Path:
                 "source": {"kind": "extracted", "keys": ["toy"]},
                 "splits": {"train": "train.jsonl.gz", "val": "val.jsonl.gz", "test": "test.jsonl.gz"},
                 "labels": UPOS_TAGS,
-                "suite": None,
                 "language": "sl",
                 "license": "cc-by-sa-4.0",
             },

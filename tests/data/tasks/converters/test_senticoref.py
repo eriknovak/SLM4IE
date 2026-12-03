@@ -1,9 +1,5 @@
 """Tests for the SentiCoref backend (slm4ie/data/tasks/converters/senticoref.py)."""
 
-import pytest
-
-pytestmark = pytest.mark.dependency_groups()
-
 LABELS = ["negative", "neutral", "positive"]
 
 

@@ -9,8 +9,8 @@ workers does not fill the machine's RAM. Process pools can replace workers
 after a set number of items, and give each worker's tokenizer its share
 of the cores.
 
-Also provides per-task file logging and a single self-updating tqdm
-bar in parallel mode, so that worker output does not interleave on the
+Also provides per-task file logging and a single tqdm bar in parallel
+mode, so that worker output does not interleave on the
 console.
 """
 
@@ -69,7 +69,7 @@ MEMORY_BUDGET_SHARE = 0.8
 DEFAULT_MEMORY_PER_WORKER_GB = 8.0
 
 #: Keys a step's `workers:` mapping may hold.
-_WORKER_SETTINGS_KEYS = frozenset({"memory_per_worker_gb", "max_items_per_worker"})
+_WORKER_SETTINGS_KEYS = frozenset({"memory_per_worker_gb"})
 
 #: Linux file holding the `MemAvailable` reading.
 _MEMINFO_PATH = Path("/proc/meminfo")
@@ -91,12 +91,9 @@ class WorkerSettings:
     Attributes:
         memory_per_worker_gb: Peak memory of one worker in GB, or None when the
             step declares none and `DEFAULT_MEMORY_PER_WORKER_GB` applies.
-        max_items_per_worker: Items one worker handles before it is replaced,
-            or None to keep workers for the whole run.
     """
 
     memory_per_worker_gb: float | None = None
-    max_items_per_worker: int | None = None
 
 
 def parse_worker_settings(raw: Any, where: str) -> WorkerSettings:
@@ -110,9 +107,8 @@ def parse_worker_settings(raw: Any, where: str) -> WorkerSettings:
         The validated settings.
 
     Raises:
-        ValueError: If the section is not a mapping, holds an unknown key,
-            a memory that is not a positive number, or an item limit that is
-            not a positive integer.
+        ValueError: If the section is not a mapping, holds an unknown key, or
+            a memory that is not a positive number.
     """
     # read the section
     if raw is None:
@@ -127,16 +123,7 @@ def parse_worker_settings(raw: Any, where: str) -> WorkerSettings:
     memory = raw.get("memory_per_worker_gb")
     if memory is not None and (isinstance(memory, bool) or not isinstance(memory, (int, float)) or memory <= 0):
         raise ValueError(f"{where}: workers.memory_per_worker_gb must be a positive number, got {memory!r}")
-
-    # validate the item limit
-    max_items = raw.get("max_items_per_worker")
-    if max_items is not None and (isinstance(max_items, bool) or not isinstance(max_items, int) or max_items <= 0):
-        raise ValueError(f"{where}: workers.max_items_per_worker must be a positive integer, got {max_items!r}")
-
-    return WorkerSettings(
-        memory_per_worker_gb=None if memory is None else float(memory),
-        max_items_per_worker=max_items,
-    )
+    return WorkerSettings(memory_per_worker_gb=None if memory is None else float(memory))
 
 
 # ===============================
@@ -172,69 +159,35 @@ def cpu_default(n_items: int) -> int:
     return max(1, min(cores // 2, max(1, n_items)))
 
 
-@dataclass(frozen=True)
-class WorkerCount:
-    """A pool size and the limit that set it.
-
-    Attributes:
-        workers: Number of pool workers, at least 1.
-        limit: The binding limit: `"cores"`, `"items"`, `"memory"` or `"cap"`.
-        memory_per_worker_gb: Memory per worker the count was sized for.
-        is_memory_assumed: True when the step declared no memory per worker
-            and `DEFAULT_MEMORY_PER_WORKER_GB` was used.
-    """
-
-    workers: int
-    limit: str
-    memory_per_worker_gb: float
-    is_memory_assumed: bool
-
-
 def size_workers(
-    cores: int,
-    n_items: int,
-    available_gb: float,
-    memory_per_worker_gb: float | None,
-    cap: int | None = None,
-) -> WorkerCount:
+    cores: int, n_items: int, available_gb: float, memory_per_worker_gb: float, cap: int | None = None
+) -> tuple[int, str]:
     """Size a pool by cores, items and available memory.
 
     The count is the minimum of half the cores, the item count, the workers
-    that fit in `MEMORY_BUDGET_SHARE` of the available memory, and `cap`
-    when given; never below 1. On a tie the limit named first in that order
-    is reported.
+    that fit in `MEMORY_BUDGET_SHARE` of the available memory, and `cap` when
+    given; never below 1. On a tie the limit named first in that order is
+    reported.
 
     Args:
         cores: CPU cores the process may use.
         n_items: Number of items the pool will process.
         available_gb: Memory available on the machine, in GB.
-        memory_per_worker_gb: Peak memory of one worker, in GB, as the step
-            declares it; None assumes `DEFAULT_MEMORY_PER_WORKER_GB`.
+        memory_per_worker_gb: Peak memory of one worker, in GB.
         cap: Optional step-specific upper bound on the count.
 
     Returns:
-        The worker count, its binding limit and the memory it assumed.
+        The worker count and its binding limit: `"cores"`, `"items"`, `"memory"` or `"cap"`.
     """
-    # fall back to the default memory per worker
-    is_memory_assumed = memory_per_worker_gb is None
-    per_worker = DEFAULT_MEMORY_PER_WORKER_GB if memory_per_worker_gb is None else memory_per_worker_gb
-
-    # take the tightest limit
     limits = [
         ("cores", cores // 2),
         ("items", n_items),
-        ("memory", int(MEMORY_BUDGET_SHARE * available_gb // per_worker)),
+        ("memory", int(MEMORY_BUDGET_SHARE * available_gb // memory_per_worker_gb)),
     ]
     if cap is not None:
         limits.append(("cap", cap))
     limit, workers = min(limits, key=lambda pair: pair[1])
-
-    return WorkerCount(
-        workers=max(1, workers),
-        limit=limit,
-        memory_per_worker_gb=per_worker,
-        is_memory_assumed=is_memory_assumed,
-    )
+    return max(1, workers), limit
 
 
 def available_memory_gb(meminfo: Path = _MEMINFO_PATH) -> float:
@@ -287,29 +240,26 @@ def choose_workers(
         logger.info("%s: %d workers, set by --max-workers", label, workers)
         return workers
 
-    # size the pool by the machine
+    # fall back to the default memory per worker
+    if memory_per_worker_gb is None:
+        memory_per_worker_gb = DEFAULT_MEMORY_PER_WORKER_GB
+        logger.info("%s: no memory per worker declared, assuming %.1f GB", label, memory_per_worker_gb)
+
+    # size the pool by the machine and log the limit that set it
     cores = os.process_cpu_count() or 2
     available_gb = available_memory_gb()
-    count = size_workers(cores, n_items, available_gb, memory_per_worker_gb, cap)
-
-    # log the count and the limit that set it
-    if count.is_memory_assumed:
-        logger.info(
-            "%s: no memory per worker declared, assuming %.1f GB",
-            label,
-            DEFAULT_MEMORY_PER_WORKER_GB,
-        )
+    workers, limit = size_workers(cores, n_items, available_gb, memory_per_worker_gb, cap)
     logger.info(
         "%s: %d workers, limited by %s (cores=%d items=%d available=%.1f GB per worker=%.1f GB)",
         label,
-        count.workers,
-        count.limit,
+        workers,
+        limit,
         cores,
         n_items,
         available_gb,
-        count.memory_per_worker_gb,
+        memory_per_worker_gb,
     )
-    return count.workers
+    return workers
 
 
 def io_default(n_items: int, cap: int = 4) -> int:
@@ -503,10 +453,9 @@ def run_parallel(
     without an executor so tracebacks stay unwrapped for debugging. When
     parallel, sets `SLM4IE_DATA_PARALLEL=1` for the duration of the
     pool so workers can call `workers_quiet()` to suppress their own
-    progress bars, and drives a single self-updating tqdm bar on stderr
-    with a postfix showing running/done/skipped/failed/waiting counts.
-    The start timestamp is logged once before the bar opens; elapsed
-    time is shown inside the bar itself.
+    progress bars, and drives a single tqdm bar on stderr, updated as each
+    task finishes, with a postfix showing running/done/skipped/failed/waiting
+    counts.
 
     In a process pool, each worker's HuggingFace fast tokenizers get
     `max(1, cores // max_workers)` threads, so the workers together do not
@@ -604,8 +553,6 @@ def run_parallel(
 
     prev_env = os.environ.get(_PARALLEL_ENV_VAR)
     os.environ[_PARALLEL_ENV_VAR] = "1"
-    ticker_stop = threading.Event()
-    ticker_thread: threading.Thread | None = None
     try:
         with (
             _make_executor() as executor,
@@ -641,14 +588,8 @@ def run_parallel(
                     refresh=False,
                 )
 
-            def _tick() -> None:
-                while not ticker_stop.wait(1.0):
-                    bar.refresh()
-
             _refresh_postfix()
             bar.refresh()
-            ticker_thread = threading.Thread(target=_tick, daemon=True)
-            ticker_thread.start()
             for future in as_completed(future_to_key):
                 key = future_to_key[future]
                 try:
@@ -666,9 +607,6 @@ def run_parallel(
                 _refresh_postfix()
                 bar.update(1)
     finally:
-        ticker_stop.set()
-        if ticker_thread is not None:
-            ticker_thread.join(timeout=2.0)
         if prev_env is None:
             os.environ.pop(_PARALLEL_ENV_VAR, None)
         else:

@@ -20,7 +20,6 @@ from slm4ie.data.extract.run import (
     load_extract_config,
 )
 
-pytestmark = pytest.mark.dependency_groups("data", "tracking")
 
 _STUB_DOC = Document(
     text="stub text",
@@ -30,19 +29,36 @@ _STUB_DOC = Document(
 )
 
 
-class _StubExtractor(BaseExtractor):
+class _StubBase(BaseExtractor):
+    """Stub base: the dataset dir is the one input; subclasses yield fixed documents."""
+
+    def iter_input_files(self, input_dir: Path) -> List[Path]:
+        """Return the dataset dir as the only input.
+
+        Args:
+            input_dir (Path): Dataset dir.
+
+        Returns:
+            List[Path]: The dataset dir alone.
+        """
+        return [input_dir]
+
+
+class _StubExtractor(_StubBase):
     """Yields one Document per call, regardless of input."""
 
-    def extract(
+    def extract_files(
         self,
-        input_dir: Path,
+        files: List[Path],
         source: str,
         domain: str,
+        input_dir: Path,
         metadata: Optional[Dict[str, Any]] = None,
     ) -> Iterator[Document]:
         """Yields a single stub document.
 
         Args:
+            files (List[Path]): Not used.
             input_dir (Path): Not used.
             source (str): Not used.
             domain (str): Not used.
@@ -62,19 +78,21 @@ class _StubExtractor(BaseExtractor):
 register_extractor("stub", _StubExtractor)
 
 
-class _AnnotatedStubExtractor(BaseExtractor):
+class _AnnotatedStubExtractor(_StubBase):
     """Yields one annotated Document per call."""
 
-    def extract(
+    def extract_files(
         self,
-        input_dir: Path,
+        files: List[Path],
         source: str,
         domain: str,
+        input_dir: Path,
         metadata: Optional[Dict[str, Any]] = None,
     ) -> Iterator[Document]:
         """Yields a single annotated document.
 
         Args:
+            files (List[Path]): Not used.
             input_dir (Path): Not used.
             source (str): Dataset key.
             domain (str): Domain label.
@@ -106,19 +124,21 @@ class _AnnotatedStubExtractor(BaseExtractor):
 register_extractor("annotated_stub", _AnnotatedStubExtractor)
 
 
-class _IdlessStubExtractor(BaseExtractor):
+class _IdlessStubExtractor(_StubBase):
     """Yields three Documents with no `doc_id`."""
 
-    def extract(
+    def extract_files(
         self,
-        input_dir: Path,
+        files: List[Path],
         source: str,
         domain: str,
+        input_dir: Path,
         metadata: Optional[Dict[str, Any]] = None,
     ) -> Iterator[Document]:
         """Yield three documents lacking `doc_id`.
 
         Args:
+            files (List[Path]): Not used.
             input_dir (Path): Not used.
             source (str): Dataset key.
             domain (str): Domain label.
@@ -138,19 +158,21 @@ class _IdlessStubExtractor(BaseExtractor):
 register_extractor("idless_stub", _IdlessStubExtractor)
 
 
-class _IdlessAnnotatedStubExtractor(BaseExtractor):
+class _IdlessAnnotatedStubExtractor(_StubBase):
     """Yields two annotated Documents with no `doc_id`."""
 
-    def extract(
+    def extract_files(
         self,
-        input_dir: Path,
+        files: List[Path],
         source: str,
         domain: str,
+        input_dir: Path,
         metadata: Optional[Dict[str, Any]] = None,
     ) -> Iterator[Document]:
         """Yield two annotated documents lacking `doc_id`.
 
         Args:
+            files (List[Path]): Not used.
             input_dir (Path): Not used.
             source (str): Dataset key.
             domain (str): Domain label.
@@ -174,7 +196,7 @@ class _IdlessAnnotatedStubExtractor(BaseExtractor):
 register_extractor("idless_annotated_stub", _IdlessAnnotatedStubExtractor)
 
 
-class _MixedStubExtractor(BaseExtractor):
+class _MixedStubExtractor(_StubBase):
     """Yields a mix of annotated and unannotated documents.
 
     Order: text-only, annotated, text-only, annotated. The leading
@@ -182,16 +204,18 @@ class _MixedStubExtractor(BaseExtractor):
     annotations begin, exercising the lockstep contract.
     """
 
-    def extract(
+    def extract_files(
         self,
-        input_dir: Path,
+        files: List[Path],
         source: str,
         domain: str,
+        input_dir: Path,
         metadata: Optional[Dict[str, Any]] = None,
     ) -> Iterator[Document]:
         """Yield four documents alternating annotated and plain.
 
         Args:
+            files (List[Path]): Not used.
             input_dir (Path): Not used.
             source (str): Dataset key.
             domain (str): Domain label.
@@ -237,19 +261,21 @@ class _MixedStubExtractor(BaseExtractor):
 register_extractor("mixed_stub", _MixedStubExtractor)
 
 
-class _RaisingMidStreamExtractor(BaseExtractor):
+class _RaisingMidStreamExtractor(_StubBase):
     """Yields two documents then raises a RuntimeError."""
 
-    def extract(
+    def extract_files(
         self,
-        input_dir: Path,
+        files: List[Path],
         source: str,
         domain: str,
+        input_dir: Path,
         metadata: Optional[Dict[str, Any]] = None,
     ) -> Iterator[Document]:
         """Yield two documents, then raise to simulate mid-stream failure.
 
         Args:
+            files (List[Path]): Not used.
             input_dir (Path): Not used.
             source (str): Dataset key.
             domain (str): Domain label.
@@ -463,14 +489,14 @@ class TestExtractDatasets:
         output_file = tmp_path / "processed" / "ds1.jsonl"
         records = [json.loads(ln) for ln in output_file.read_text().splitlines()]
         assert [r["doc_id"] for r in records] == [
-            "idx-00000000000000",
-            "idx-00000000000001",
-            "idx-00000000000002",
+            "idx-00000-0000000000",
+            "idx-00000-0000000001",
+            "idx-00000-0000000002",
         ]
         assert [r["uid"] for r in records] == [
-            "ds1:idx-00000000000000",
-            "ds1:idx-00000000000001",
-            "ds1:idx-00000000000002",
+            "ds1:idx-00000-0000000000",
+            "ds1:idx-00000-0000000001",
+            "ds1:idx-00000-0000000002",
         ]
 
     def test_synthesized_doc_ids_are_unique_across_sources(self, tmp_path: Path):
@@ -513,12 +539,12 @@ class TestExtractDatasets:
         with gzip.open(ann_file, "rt", encoding="utf-8") as f:
             records = [json.loads(ln) for ln in f.read().splitlines()]
         assert [r["doc_id"] for r in records] == [
-            "idx-00000000000000",
-            "idx-00000000000001",
+            "idx-00000-0000000000",
+            "idx-00000-0000000001",
         ]
         assert [r["uid"] for r in records] == [
-            "ds1:idx-00000000000000",
-            "ds1:idx-00000000000001",
+            "ds1:idx-00000-0000000000",
+            "ds1:idx-00000-0000000001",
         ]
 
     def test_mixed_dataset_keeps_streams_aligned(self, tmp_path: Path):
@@ -656,8 +682,8 @@ class TestAtomicWrites:
         assert len(records) == 1
         assert records[0]["doc_id"] == "ann-1"
 
-    def test_mid_run_failure_leaves_partial(self, tmp_path: Path):
-        """A mid-stream raise leaves `.partial` and no final text file."""
+    def test_mid_run_failure_leaves_no_output(self, tmp_path: Path):
+        """A mid-stream raise leaves no final text file and no partial or shard files."""
         input_base = tmp_path / "raw"
         output_base = tmp_path / "processed"
         (input_base / "ds1").mkdir(parents=True)
@@ -675,10 +701,9 @@ class TestAtomicWrites:
                 force=False,
             )
 
-        text_file = output_base / "ds1.jsonl"
-        text_partial = output_base / "ds1.jsonl.partial"
-        assert not text_file.exists()
-        assert text_partial.exists()
+        assert not (output_base / "ds1.jsonl").exists()
+        assert not (output_base / "ds1.jsonl.partial").exists()
+        assert not (output_base / ".ds1.shards").exists()
 
 
 class TestPathOverrides:
@@ -822,11 +847,11 @@ def test_too_few_files_logs_one_unsharded_worker(tmp_path: Path, caplog: pytest.
     assert "limited by" not in caplog.text
 
 
-def test_sharded_matches_serial(tmp_path: Path) -> None:
-    """Sharded extraction equals serial output for the same input.
+def test_several_workers_match_one(tmp_path: Path) -> None:
+    """Extraction across four workers equals extraction at one worker.
 
     Text JSONL must be byte-identical; annotations must match after
-    decompression (the sharded gzip is multi-member).
+    decompression (several shards merge into a multi-member gzip).
     """
     n_files = 12
     assert n_files >= 8  # _SHARD_MIN_FILES
@@ -836,16 +861,16 @@ def test_sharded_matches_serial(tmp_path: Path) -> None:
         _write_tei_file(src / f"doc{i:03d}.xml", f"doc{i:03d}", [f"w{i}a", f"w{i}b"])
 
     ds_cfg = {"extractor": "tei", "domain": "mixed"}
-    out_serial = tmp_path / "serial"
+    out_one = tmp_path / "one"
     out_shard = tmp_path / "shard"
-    out_serial.mkdir()
+    out_one.mkdir()
     out_shard.mkdir()
 
     _extract_one(
         "tei_ds",
         ds_cfg,
         tmp_path / "raw",
-        out_serial,
+        out_one,
         force=True,
         requested_workers=1,
     )
@@ -858,22 +883,21 @@ def test_sharded_matches_serial(tmp_path: Path) -> None:
         requested_workers=4,
     )
 
-    serial_text = (out_serial / "tei_ds.jsonl").read_bytes()
+    one_text = (out_one / "tei_ds.jsonl").read_bytes()
     shard_text = (out_shard / "tei_ds.jsonl").read_bytes()
-    assert serial_text == shard_text
+    assert one_text == shard_text
 
-    serial_ann = _read_gz_lines(out_serial / "tei_ds.annotations.jsonl.gz")
+    one_ann = _read_gz_lines(out_one / "tei_ds.annotations.jsonl.gz")
     shard_ann = _read_gz_lines(out_shard / "tei_ds.annotations.jsonl.gz")
-    assert serial_ann == shard_ann
-    assert len(serial_ann) == n_files
+    assert one_ann == shard_ann
+    assert len(one_ann) == n_files
 
 
 def test_text_doc_ids_are_worker_count_independent(tmp_path: Path) -> None:
     """The `text` extractor's ids do not depend on the worker count.
 
-    `text` derives its ids per file, so it must survive the transition
-    from the serial writer to the sharded one unchanged — this is the
-    property the orchestrator's positional fallback did not have.
+    `text` derives its ids per file, so they stay the same at one worker
+    and at several.
     """
     n_files = 12
     assert n_files >= 8  # _SHARD_MIN_FILES
@@ -887,7 +911,7 @@ def test_text_doc_ids_are_worker_count_independent(tmp_path: Path) -> None:
 
     ds_cfg = {"extractor": "text", "domain": "web"}
     outputs = {}
-    for label, workers in (("serial", 1), ("shard", 4)):
+    for label, workers in (("one", 1), ("four", 4)):
         out_dir = tmp_path / label
         out_dir.mkdir()
         _extract_one(
@@ -900,9 +924,9 @@ def test_text_doc_ids_are_worker_count_independent(tmp_path: Path) -> None:
         )
         outputs[label] = (out_dir / "cc100.jsonl").read_bytes()
 
-    assert outputs["serial"] == outputs["shard"]
+    assert outputs["one"] == outputs["four"]
 
-    records = [json.loads(line) for line in outputs["serial"].decode("utf-8").splitlines()]
+    records = [json.loads(line) for line in outputs["one"].decode("utf-8").splitlines()]
     ids = [r["doc_id"] for r in records]
     assert len(ids) == n_files * 2
     assert len(set(ids)) == len(ids)
@@ -910,19 +934,21 @@ def test_text_doc_ids_are_worker_count_independent(tmp_path: Path) -> None:
     assert records[0]["uid"] == "cc100:part000:000000"
 
 
-class _RepeatingStubExtractor(BaseExtractor):
+class _RepeatingStubExtractor(_StubBase):
     """Yields documents whose (doc_id, text) pairs come from the dataset dir's `docs.json`."""
 
-    def extract(
+    def extract_files(
         self,
-        input_dir: Path,
+        files: List[Path],
         source: str,
         domain: str,
+        input_dir: Path,
         metadata: Optional[Dict[str, Any]] = None,
     ) -> Iterator[Document]:
         """Yield one Document per `[doc_id, text, annotated]` triple in docs.json.
 
         Args:
+            files (List[Path]): Not used.
             input_dir (Path): Dataset dir holding `docs.json`.
             source (str): Dataset key.
             domain (str): Domain label.
@@ -944,7 +970,7 @@ register_extractor("repeating_stub", _RepeatingStubExtractor)
 
 
 def _run_repeating(tmp_path: Path, triples: list) -> Path:
-    """Extract a `repeating_stub` dataset serially and return its output dir.
+    """Extract a `repeating_stub` dataset at one worker and return its output dir.
 
     Args:
         tmp_path (Path): Temporary directory.
@@ -965,7 +991,7 @@ def _run_repeating(tmp_path: Path, triples: list) -> Path:
 def _write_conllu_parts(tmp_path: Path, key: str, docs: List[Tuple[str, str]]) -> Path:
     """Write one single-token CoNLL-U file per `(newdoc id, word)` and return the output dir.
 
-    The conllu extractor is file-based (so the sharded writer engages
+    The conllu extractor reads one file per document (so the writer shards
     past eight files) and takes its ids from `# newdoc id`, so two files
     can legitimately claim the same id.
 
@@ -1022,8 +1048,8 @@ class TestIdLedger:
         assert conflicts == []
 
 
-class TestSerialUniqueness:
-    """The serial writer enforces the id contract before promoting its output."""
+class TestOneWorkerUniqueness:
+    """At one worker the writer enforces the id contract before promoting its output."""
 
     def test_identical_repeats_dropped_from_text_and_sidecar(self, tmp_path: Path) -> None:
         """Both files lose the same lines, so they stay aligned."""
@@ -1041,7 +1067,7 @@ class TestSerialUniqueness:
 
 
 class TestShardedUniqueness:
-    """The sharded writer resolves repeats across shards before merging."""
+    """At several workers the writer resolves repeats across shards before merging."""
 
     def test_identical_repeat_in_another_shard_is_dropped(self, tmp_path: Path) -> None:
         """The later copy goes, whichever shard wrote it, from text and sidecar alike."""
@@ -1071,7 +1097,7 @@ class TestShardedUniqueness:
 
 
 class TestIncludeFilter:
-    """The `include:` knob narrows a file-based extractor's inputs."""
+    """The `include:` knob narrows an extractor's inputs."""
 
     def test_include_keeps_only_matching_files(self, tmp_path: Path) -> None:
         """Globs match the path under the dataset dir, `*` crossing directories."""
@@ -1121,10 +1147,15 @@ class TestIncludeFilter:
         with pytest.raises(ValueError, match="match no input file"):
             _extract_one("ds", cfg, tmp_path / "raw", tmp_path, force=True)
 
-    def test_include_on_non_file_extractor_raises(self, tmp_path: Path) -> None:
-        """Only file-based extractors expose a file list to filter."""
+    def test_include_narrows_jsonl_files(self, tmp_path: Path) -> None:
+        """The JSONL extractor's file list is narrowed like any other extractor's."""
         raw = tmp_path / "raw" / "ds"
         raw.mkdir(parents=True)
-        cfg = {"extractor": "stub", "domain": "test", "include": ["*"]}
-        with pytest.raises(ValueError, match="file-based"):
-            _extract_one("ds", cfg, tmp_path / "raw", tmp_path, force=True)
+        (raw / "keep.jsonl").write_text(json.dumps({"text": "kept"}) + "\n")
+        (raw / "drop.jsonl").write_text(json.dumps({"text": "dropped"}) + "\n")
+        out = tmp_path / "out"
+        out.mkdir()
+        cfg = {"extractor": "jsonl", "domain": "test", "include": ["keep.jsonl"]}
+        _extract_one("ds", cfg, tmp_path / "raw", out, force=True)
+        lines = (out / "ds.jsonl").read_text().splitlines()
+        assert [json.loads(line)["text"] for line in lines] == ["kept"]

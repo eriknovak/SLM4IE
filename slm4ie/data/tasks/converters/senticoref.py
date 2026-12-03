@@ -37,7 +37,6 @@ from slm4ie.data.tasks.run import (
     ConvertContext,
     SplitPolicy,
     TaskConverter,
-    register_converter,
 )
 
 # ===============================
@@ -173,7 +172,6 @@ def _read_document(raw: bytes) -> tuple[str, list[list[str]]]:
 # ===============================
 
 
-@register_converter("senticoref")
 class SenticorefConverter(TaskConverter):
     """Converter for SentiCoref: one example per sentiment-annotated entity, articles hash-split."""
 

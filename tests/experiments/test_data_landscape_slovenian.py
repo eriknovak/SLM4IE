@@ -16,7 +16,6 @@ from typing import Dict, List
 import pytest
 import yaml
 
-pytestmark = pytest.mark.dependency_groups("analysis")
 
 pytest.importorskip("datachart")
 

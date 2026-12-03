@@ -10,8 +10,6 @@ import pytest
 from slm4ie.data.tokenization import lexicons
 from slm4ie.data.tokenization.lexicons import sloleks
 
-pytestmark = pytest.mark.dependency_groups("data")
-
 
 #: A minimal sample mirroring the real Sloleks 3.1 `<lexicon>` schema: lemma at
 #: head/headword/lemma, forms under body/wordFormList/wordForm with the JOS

@@ -4,6 +4,7 @@ import os
 
 import pytest
 
+import slm4ie.utils.parallel as parallel
 from slm4ie.utils.parallel import (
     WorkerSettings,
     choose_workers,
@@ -11,8 +12,6 @@ from slm4ie.utils.parallel import (
     run_parallel,
     size_workers,
 )
-
-pytestmark = pytest.mark.dependency_groups()
 
 
 def _worker_pid(_key: str) -> int:
@@ -38,21 +37,19 @@ def test_tightest_limit_sets_the_count(
     cores: int, n_items: int, available_gb: float, cap: int | None, expected: tuple[int, str]
 ) -> None:
     """Half the cores, the items, 80% of memory or the cap: the smallest wins."""
-    count = size_workers(cores, n_items, available_gb, memory_per_worker_gb=4.0, cap=cap)
-    assert (count.workers, count.limit) == expected
+    assert size_workers(cores, n_items, available_gb, memory_per_worker_gb=4.0, cap=cap) == expected
 
 
-def test_undeclared_memory_assumes_eight_gb() -> None:
-    """No memory per worker sizes the pool for 8 GB and flags the assumption."""
-    count = size_workers(cores=40, n_items=100, available_gb=80.0, memory_per_worker_gb=None)
-    assert (count.workers, count.limit) == (8, "memory")
-    assert count.is_memory_assumed
+def test_undeclared_memory_assumes_eight_gb(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No memory per worker sizes the pool for 8 GB."""
+    monkeypatch.setattr(parallel, "available_memory_gb", lambda: 80.0)
+    monkeypatch.setattr(parallel.os, "process_cpu_count", lambda: 40)
+    assert choose_workers(0, n_items=100, memory_per_worker_gb=None, label="test") == 8
 
 
 def test_too_little_memory_still_gives_one_worker() -> None:
     """A worker larger than the memory budget still runs alone."""
-    count = size_workers(cores=40, n_items=100, available_gb=4.0, memory_per_worker_gb=8.0)
-    assert (count.workers, count.limit) == (1, "memory")
+    assert size_workers(cores=40, n_items=100, available_gb=4.0, memory_per_worker_gb=8.0) == (1, "memory")
 
 
 def test_explicit_worker_count_overrides_the_default() -> None:
@@ -88,9 +85,8 @@ def test_absent_workers_section_gives_defaults() -> None:
 
 
 def test_workers_section_values_are_read() -> None:
-    """Declared memory and item limit are returned, memory as a float."""
-    settings = parse_worker_settings({"memory_per_worker_gb": 3, "max_items_per_worker": 50}, "test")
-    assert settings == WorkerSettings(memory_per_worker_gb=3.0, max_items_per_worker=50)
+    """Declared memory is returned as a float."""
+    assert parse_worker_settings({"memory_per_worker_gb": 3}, "test") == WorkerSettings(memory_per_worker_gb=3.0)
 
 
 @pytest.mark.parametrize("memory", [0, -2.5])
@@ -98,13 +94,6 @@ def test_non_positive_memory_is_rejected(memory: float) -> None:
     """Zero or negative memory per worker raises, naming the key."""
     with pytest.raises(ValueError, match="memory_per_worker_gb"):
         parse_worker_settings({"memory_per_worker_gb": memory}, "test")
-
-
-@pytest.mark.parametrize("max_items", [2.5, 0, -1])
-def test_bad_item_limit_is_rejected(max_items: float) -> None:
-    """A non-integer or non-positive item limit raises, naming the key."""
-    with pytest.raises(ValueError, match="max_items_per_worker"):
-        parse_worker_settings({"max_items_per_worker": max_items}, "test")
 
 
 def test_unknown_workers_key_is_rejected() -> None:

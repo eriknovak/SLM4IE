@@ -1,119 +1,93 @@
 """Tests for slm4ie.data.archives module."""
 
 import gzip
+import io
+import lzma
 import tarfile
 import zipfile
 from pathlib import Path
 
 import pytest
+import zstandard
 
-from slm4ie.data.archives import extract_archive, unpack_archives
-
-pytestmark = pytest.mark.dependency_groups("data")
+from slm4ie.data.archives import unpack_archives
 
 
-class TestExtractArchive:
-    """Tests for extract_archive function."""
+class TestArchiveFormats:
+    """Each recognized format unpacks in place through `unpack_archives`."""
 
     def test_extract_gzip(self, tmp_path: Path):
-        """Create .jsonl.gz, extract, verify contents."""
+        """A single .jsonl.gz is decompressed next to itself, suffix stripped."""
         content = b'{"text": "hello world"}\n{"text": "foo"}\n'
         gz_path = tmp_path / "data.jsonl.gz"
         with gzip.open(gz_path, "wb") as f:
             f.write(content)
 
-        output_dir = tmp_path / "out"
-        output_dir.mkdir()
+        assert unpack_archives(tmp_path) == [gz_path]
+        assert (tmp_path / "data.jsonl").read_bytes() == content
 
-        result = extract_archive(gz_path, output_dir)
+    def test_extract_xz(self, tmp_path: Path):
+        """A single .xz file is decompressed next to itself, suffix stripped."""
+        xz_path = tmp_path / "sl.txt.xz"
+        with lzma.open(xz_path, "wb") as f:
+            f.write(b"xz content\n")
 
-        assert result == output_dir / "data.jsonl"
-        assert result.exists()
-        assert result.read_bytes() == content
+        unpack_archives(tmp_path)
+
+        assert (tmp_path / "sl.txt").read_bytes() == b"xz content\n"
 
     def test_extract_zip(self, tmp_path: Path):
-        """Create .zip with inner dir/file, extract, verify."""
-        zip_path = tmp_path / "archive.zip"
+        """A .zip with an inner dir/file unpacks with its layout."""
         inner_content = b"some data\n"
-        with zipfile.ZipFile(zip_path, "w") as zf:
+        with zipfile.ZipFile(tmp_path / "archive.zip", "w") as zf:
             zf.writestr("inner_dir/file.txt", inner_content)
 
-        output_dir = tmp_path / "out"
-        output_dir.mkdir()
+        unpack_archives(tmp_path)
 
-        result = extract_archive(zip_path, output_dir)
+        assert (tmp_path / "inner_dir" / "file.txt").read_bytes() == inner_content
 
-        assert result == output_dir
-        extracted = output_dir / "inner_dir" / "file.txt"
-        assert extracted.exists()
-        assert extracted.read_bytes() == inner_content
+    @pytest.mark.parametrize("name", ["archive.tgz", "archive.tar.gz"])
+    def test_extract_tar_gz(self, tmp_path: Path, name: str):
+        """Both gzip tar suffixes unpack their members."""
+        source = tmp_path / "src"
+        source.mkdir()
+        (source / "source.txt").write_bytes(b"tgz content\n")
+        with tarfile.open(tmp_path / name, "w:gz") as tf:
+            tf.add(source / "source.txt", arcname="source.txt")
 
-    def test_extract_tar_gz(self, tmp_path: Path):
-        """Create .tgz, extract, verify contents."""
-        inner_file = tmp_path / "source.txt"
-        inner_file.write_bytes(b"tgz content\n")
-        tgz_path = tmp_path / "archive.tgz"
-        with tarfile.open(tgz_path, "w:gz") as tf:
-            tf.add(inner_file, arcname="source.txt")
+        unpack_archives(tmp_path)
 
-        output_dir = tmp_path / "out"
-        output_dir.mkdir()
+        assert (tmp_path / "source.txt").read_bytes() == b"tgz content\n"
 
-        result = extract_archive(tgz_path, output_dir)
+    def test_extract_tar_zst(self, tmp_path: Path):
+        """A zstd tar streams its members out."""
+        tar_bytes = io.BytesIO()
+        with tarfile.open(fileobj=tar_bytes, mode="w") as tf:
+            info = tarfile.TarInfo("zst/member.txt")
+            payload = b"zst content\n"
+            info.size = len(payload)
+            tf.addfile(info, io.BytesIO(payload))
+        (tmp_path / "archive.tar.zst").write_bytes(zstandard.ZstdCompressor().compress(tar_bytes.getvalue()))
 
-        assert result == output_dir
-        assert (output_dir / "source.txt").exists()
-        assert (output_dir / "source.txt").read_bytes() == (b"tgz content\n")
+        unpack_archives(tmp_path)
 
-    def test_extract_tar_gz_long_ext(self, tmp_path: Path):
-        """Test that .tar.gz extension also works."""
-        inner_file = tmp_path / "data.txt"
-        inner_file.write_bytes(b"tar gz content\n")
-        tar_gz_path = tmp_path / "archive.tar.gz"
-        with tarfile.open(tar_gz_path, "w:gz") as tf:
-            tf.add(inner_file, arcname="data.txt")
-
-        output_dir = tmp_path / "out"
-        output_dir.mkdir()
-
-        result = extract_archive(tar_gz_path, output_dir)
-
-        assert result == output_dir
-        assert (output_dir / "data.txt").exists()
+        assert (tmp_path / "zst" / "member.txt").read_bytes() == b"zst content\n"
 
     def test_extract_skips_if_already_extracted(self, tmp_path: Path):
         """Gz skip when output exists — don't overwrite."""
-        original_content = b"original data\n"
-        new_content = b"new data\n"
+        expected_output = tmp_path / "data.jsonl"
+        expected_output.write_bytes(b"original data\n")
+        with gzip.open(tmp_path / "data.jsonl.gz", "wb") as f:
+            f.write(b"new data\n")
 
-        output_dir = tmp_path / "out"
-        output_dir.mkdir()
+        unpack_archives(tmp_path)
 
-        # Pre-create the output file with original content
-        expected_output = output_dir / "data.jsonl"
-        expected_output.write_bytes(original_content)
+        assert expected_output.read_bytes() == b"original data\n"
 
-        # Create a gz archive with different content
-        gz_path = tmp_path / "data.jsonl.gz"
-        with gzip.open(gz_path, "wb") as f:
-            f.write(new_content)
-
-        result = extract_archive(gz_path, output_dir)
-
-        assert result == expected_output
-        # Content should remain unchanged
-        assert expected_output.read_bytes() == original_content
-
-    def test_extract_unknown_format_raises(self, tmp_path: Path):
-        """Unknown format .xyz raises ValueError."""
-        unknown_path = tmp_path / "archive.xyz"
-        unknown_path.write_bytes(b"not an archive")
-
-        output_dir = tmp_path / "out"
-        output_dir.mkdir()
-
-        with pytest.raises(ValueError, match="Unsupported archive format"):
-            extract_archive(unknown_path, output_dir)
+    def test_unknown_format_is_ignored(self, tmp_path: Path):
+        """A file with an unrecognized suffix is left alone."""
+        (tmp_path / "archive.xyz").write_bytes(b"not an archive")
+        assert unpack_archives(tmp_path) == []
 
 
 class TestUnpackArchives:

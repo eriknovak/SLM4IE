@@ -13,8 +13,6 @@ from slm4ie.data.tasks.config import (
     resolve_source_paths,
 )
 
-pytestmark = pytest.mark.dependency_groups()
-
 
 REPO_ROOT: Path = Path(__file__).resolve().parents[3]
 TASKS_YAML: Path = REPO_ROOT / "configs" / "data" / "tasks.yaml"
@@ -42,7 +40,7 @@ def test_has_twenty_four_entries(tasks_config: TasksConfig) -> None:
 
 def test_slovene_benchmark_holds_every_entry_but_superglue(tasks_config: TasksConfig) -> None:
     """The showcase collection lists every registry entry outside SuperGLUE-SL, which joins after #73."""
-    expected = {e.key for e in tasks_config.entries if e.suite != "superglue_sl"}
+    expected = {e.key for e in tasks_config.entries if e.converter != "superglue"}
     assert set(tasks_config.collections["slovene_benchmark"]) == expected
 
 
@@ -122,7 +120,6 @@ def _ner_entry(role: str, keys: list, exclude: Optional[list] = None) -> dict:
         "source": source,
         "splits": splits,
         "labels": ["PER"],
-        "suite": None,
         "language": "sl",
         "license": "cc-by-4.0",
     }
@@ -144,14 +141,14 @@ def _write_registry(tmp_path: Path, entries: dict, catalog: Optional[dict] = Non
 
 
 def test_workers_section_absent_unset_and_present_read(tmp_path: Path) -> None:
-    """The registry's `workers` section is read; absent, memory and item limit are unset."""
+    """The registry's `workers` section is read; absent, memory is unset."""
     entries = {"ner/a": _ner_entry("finetune_and_eval", ["small"])}
     path = _write_registry(tmp_path, entries, _CATALOG_FOR_WORKERS)
     assert load_tasks_config(path, tmp_path / "download.yaml").workers.memory_per_worker_gb is None
     body = yaml.safe_load(path.read_text())
-    path.write_text(yaml.safe_dump({**body, "workers": {"memory_per_worker_gb": 5, "max_items_per_worker": 3}}))
+    path.write_text(yaml.safe_dump({**body, "workers": {"memory_per_worker_gb": 5}}))
     workers = load_tasks_config(path, tmp_path / "download.yaml").workers
-    assert (workers.memory_per_worker_gb, workers.max_items_per_worker) == (5.0, 3)
+    assert workers.memory_per_worker_gb == 5.0
 
 
 _CATALOG_FOR_WORKERS = {"small": {"role": "benchmark"}}

@@ -25,7 +25,6 @@ from slm4ie.data.tasks.run import (
     SplitPolicy,
     TaskConverter,
     iter_extracted_records,
-    register_converter,
     split_key_of,
     synthesize_id,
 )
@@ -41,7 +40,6 @@ logger = logging.getLogger(__name__)
 # ===============================
 
 
-@register_converter("pos")
 class PosConverter(TaskConverter):
     """Converter for the part-of-speech task family (one example per sentence)."""
 

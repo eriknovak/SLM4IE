@@ -13,8 +13,6 @@ pytest.importorskip("lingua")
 import slm4ie.data.curate.config as curate_config  # noqa: E402
 from slm4ie.data.curate.run import curate  # noqa: E402
 
-pytestmark = pytest.mark.dependency_groups("corpus")
-
 
 @pytest.fixture(autouse=True)
 def _project_root_in_tmp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

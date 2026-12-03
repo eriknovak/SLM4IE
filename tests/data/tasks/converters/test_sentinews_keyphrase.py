@@ -1,9 +1,5 @@
 """Tests for the SentiNews keyphrase backend (slm4ie/data/tasks/converters/sentinews_keyphrase.py)."""
 
-import pytest
-
-pytestmark = pytest.mark.dependency_groups()
-
 
 def test_test_is_kept_train_split_into_train_and_val_and_repeats_dropped(raw_source, convert_raw):
     """Test stays test; train hashes into train and val; a repeated body or one also in test is dropped."""

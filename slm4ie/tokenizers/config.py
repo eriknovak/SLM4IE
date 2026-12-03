@@ -83,7 +83,6 @@ class SweepConfig:
 
     Attributes:
         corpus_root (Path): Root of the deduplicated pretraining corpus.
-        corpus_datasets (list[str]): Dataset subdirs to sample, empty for all.
         train_budget (SampleBudget): Sampling budget for the training corpus.
         tokenizers (list[str]): Registry keys of the tokenizers to train.
         vocab_sizes (list[int]): Vocabulary sizes to sweep.
@@ -120,13 +119,11 @@ class SweepConfig:
             name, one per training project the tokenizers are exported for.
         export_parity_lines (int): Evaluation-sample lines on which an export
             must give the same ids as the trained backend.
-        train_workers (WorkerSettings): Memory per worker and items per worker
-            of the training pool.
+        train_workers (WorkerSettings): Memory per worker of the training pool.
         eval_workers (WorkerSettings): The same for the evaluation pool.
     """
 
     corpus_root: Path
-    corpus_datasets: list[str]
     train_budget: SampleBudget
     tokenizers: list[str]
     vocab_sizes: list[int]
@@ -249,8 +246,7 @@ def _budget_from_dict(raw: dict[str, Any]) -> SampleBudget:
     return SampleBudget(
         max_bytes=raw.get("max_bytes"),
         max_docs=raw.get("max_docs"),
-        seed=raw.get("seed", 0),
-        weight_key=raw.get("weight_key", "dataset"),
+        seed=raw.get("seed", SampleBudget.seed),
         source_weights=dict(raw.get("source_weights", {})),
     )
 
@@ -357,7 +353,7 @@ def load_sweep_config(config_path: Path) -> SweepConfig:
         missing.append("morphology.inflection_path (needed by morphology.heldout_lexeme_share)")
     if missing:
         raise ValueError(f"Tokenizer config {config_path} missing fields: {', '.join(missing)}")
-    character_coverage = raw.get("character_coverage", 1.0)
+    character_coverage = raw.get("character_coverage", SweepConfig.character_coverage)
     if not isinstance(character_coverage, (int, float)) or not 0.0 < character_coverage <= 1.0:
         raise ValueError(f"Tokenizer config {config_path}: character_coverage {character_coverage!r} outside (0, 1]")
 
@@ -377,11 +373,6 @@ def load_sweep_config(config_path: Path) -> SweepConfig:
     eval_workers = parse_worker_settings(
         workers_cfg.get("evaluate"), f"Tokenizer config {config_path} workers.evaluate"
     )
-    if eval_workers.max_items_per_worker is not None:
-        raise ValueError(
-            f"Tokenizer config {config_path}: workers.evaluate.max_items_per_worker is not supported; "
-            "evaluation workers inherit the eval inputs by fork, and replaced workers are spawned"
-        )
 
     # resolve the output paths
     output_root = Path(output["root"])
@@ -390,7 +381,6 @@ def load_sweep_config(config_path: Path) -> SweepConfig:
     # build the sweep config
     return SweepConfig(
         corpus_root=Path(corpus["root"]),
-        corpus_datasets=list(corpus.get("datasets") or []),
         train_budget=_budget_from_dict(corpus.get("budget") or {}),
         tokenizers=list(tokenizers),
         vocab_sizes=[int(v) for v in vocab_sizes],
@@ -407,10 +397,10 @@ def load_sweep_config(config_path: Path) -> SweepConfig:
         mlflow_experiment=mlflow_cfg.get("experiment", "slm4ie/tokenizers/sweep"),
         mlflow_enabled=bool(mlflow_cfg.get("enabled", False)),
         mlflow_tracking_uri=mlflow_cfg.get("tracking_uri"),
-        stats_n_resamples=int(stats_cfg.get("n_resamples", 2000)),
-        stats_ci_level=float(stats_cfg.get("ci_level", 0.95)),
-        stats_seed=int(stats_cfg.get("seed", 12345)),
-        stats_morph_form_sample=int(stats_cfg.get("morph_form_sample", 200000)),
+        stats_n_resamples=int(stats_cfg.get("n_resamples", SweepConfig.stats_n_resamples)),
+        stats_ci_level=float(stats_cfg.get("ci_level", SweepConfig.stats_ci_level)),
+        stats_seed=int(stats_cfg.get("seed", SweepConfig.stats_seed)),
+        stats_morph_form_sample=int(stats_cfg.get("morph_form_sample", SweepConfig.stats_morph_form_sample)),
         corpus_train_share=_optional_float((corpus.get("split") or {}).get("train_share")),
         inflection_path=Path(morphology["inflection_path"]) if morphology.get("inflection_path") else None,
         heldout_lexeme_share=_optional_float(morphology.get("heldout_lexeme_share")),

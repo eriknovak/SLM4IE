@@ -8,7 +8,6 @@ paths on disk.
 """
 
 import dataclasses
-import re
 from pathlib import Path
 from typing import Any, Literal
 
@@ -22,7 +21,6 @@ from slm4ie.utils.parallel import WorkerSettings, parse_worker_settings
 # Constants
 # ===============================
 
-_KEY_PATTERN = re.compile(r"^[a-z_]+/[a-z0-9_]+$")
 _VALID_ROLES = {"finetune_and_eval", "held_out", "finetune_only"}
 # roles kept out of every zero-shot training mix
 _ISOLATED_ROLES = {"held_out", "finetune_only"}
@@ -132,8 +130,6 @@ class TaskEntry:
             `"test"`) to the output filename for that split.
         labels: List of label values for the task. `None` only for a family in
             `LABEL_FREE_FAMILIES`, which has no closed label set.
-        suite: Optional benchmark suite name (e.g.
-            `"superglue_sl"`).
         language: ISO language code (e.g. `"sl"`).
         license: License identifier for the dataset.
         converter: Resolved converter module name (e.g.
@@ -149,7 +145,6 @@ class TaskEntry:
     source: EntrySource
     splits: dict[str, str]
     labels: list[Any] | None
-    suite: str | None
     language: str
     license: str
     converter: str
@@ -171,7 +166,7 @@ class TasksConfig:
         entries: All task entries in declaration order.
         mlflow: MLflow tracking settings (`enabled`, `experiment`,
             `tracking_uri`) for post-hoc per-dataset tracking.
-        workers: Memory per worker and items per worker of the conversion pool.
+        workers: Memory per worker of the conversion pool.
         collections: Named collections, each mapped to its entry keys in the
             order the registry lists them.
     """
@@ -203,16 +198,17 @@ def load_tasks_config(yaml_path: Path, download_config: Path | None = None) -> T
 
     Raises:
         FileNotFoundError: If `yaml_path` does not exist.
-        ValueError: If the YAML structure violates any registry
-            invariant (missing fields, malformed keys, unknown role
-            or source kind, empty source keys, a malformed `workers`
-            section, a collection naming a key that is no entry, etc.), or a
-            training and a held-out or
+        ValueError: If an entry has an unknown role or source kind, no
+            source keys, no labels for a labelled family, a source field
+            only an `extracted` source may set, or a `split_on` its
+            converter does not read or naming an undeclared split; if a
+            collection names a key that is no entry; if the `workers`
+            section is malformed; or if a training and a held-out or
             fine-tune-only entry of one task share documents (see
             `check_source_isolation`).
-        KeyError: If an entry's task has no default converter in the
-            `converters:` map and no per-entry `converter:`
-            override.
+        KeyError: If a required key is missing, or an entry's task has no
+            default converter in the `converters:` map and no per-entry
+            `converter:` override.
     """
     if not yaml_path.exists():
         raise FileNotFoundError(f"Task registry not found: {yaml_path}")
@@ -221,19 +217,10 @@ def load_tasks_config(yaml_path: Path, download_config: Path | None = None) -> T
     with yaml_path.open("r", encoding="utf-8") as f:
         raw = yaml.safe_load(f)
 
-    if not isinstance(raw, dict):
-        raise ValueError(f"Task registry must be a mapping at the top level; got {type(raw).__name__}")
-
     # parse roots, converter defaults and entries
-    roots = _parse_roots(raw.get("roots"))
-    converter_defaults = _parse_converter_defaults(raw.get("converters"))
-    entries_raw = raw.get("entries")
-    if not isinstance(entries_raw, dict) or not entries_raw:
-        raise ValueError("Task registry `entries:` must be a non-empty mapping.")
-
-    entries: list[TaskEntry] = []
-    for key, value in entries_raw.items():
-        entries.append(_parse_entry(key, value, converter_defaults))
+    roots = TasksRoots(**{name: resolve_project_path(raw["roots"][name]) for name in ("extracted", "raw", "tasks")})
+    converter_defaults: dict[str, str] = dict(raw["converters"])
+    entries = [_parse_entry(key, value, converter_defaults) for key, value in raw["entries"].items()]
     collections = _parse_collections(raw.get("collections"), {e.key for e in entries})
 
     # check the train/held-out source isolation
@@ -335,57 +322,6 @@ def _excludes(source: EntrySource, key: str, contains: dict[str, set[str]]) -> b
     return any(key == x or key in contains.get(x, set()) for x in source.exclude)
 
 
-def _parse_roots(raw: Any) -> TasksRoots:
-    """Parses and validates the `roots:` block.
-
-    Args:
-        raw: Raw value of the `roots:` key from the YAML.
-
-    Returns:
-        Parsed `TasksRoots`.
-
-    Raises:
-        ValueError: If any required root is missing or not a string.
-    """
-    if not isinstance(raw, dict):
-        raise ValueError("Task registry `roots:` must be a mapping.")
-    for required in ("extracted", "raw", "tasks"):
-        if required not in raw:
-            raise ValueError(f"Task registry `roots.{required}` is required.")
-        if not isinstance(raw[required], str) or not raw[required]:
-            raise ValueError(f"Task registry `roots.{required}` must be a non-empty string.")
-    return TasksRoots(
-        extracted=resolve_project_path(raw["extracted"]),
-        raw=resolve_project_path(raw["raw"]),
-        tasks=resolve_project_path(raw["tasks"]),
-    )
-
-
-def _parse_converter_defaults(raw: Any) -> dict[str, str]:
-    """Parses and validates the `converters:` defaults map.
-
-    Args:
-        raw: Raw value of the `converters:` key from the YAML.
-
-    Returns:
-        Mapping from task family to converter name.
-
-    Raises:
-        ValueError: If the map is missing, empty, or contains
-            non-string values.
-    """
-    if not isinstance(raw, dict) or not raw:
-        raise ValueError("Task registry `converters:` must be a non-empty mapping.")
-    out: dict[str, str] = {}
-    for task, converter in raw.items():
-        if not isinstance(task, str) or not task:
-            raise ValueError(f"Converter map keys must be non-empty strings; got {task!r}")
-        if not isinstance(converter, str) or not converter:
-            raise ValueError(f"Converter for task {task!r} must be a non-empty string.")
-        out[task] = converter
-    return out
-
-
 def _parse_collections(raw: Any, known: set[str]) -> dict[str, list[str]]:
     """Parses and validates the optional `collections:` map.
 
@@ -419,7 +355,7 @@ def _parse_entry(key: Any, value: Any, converter_defaults: dict[str, str]) -> Ta
     """Parses and validates a single entry under `entries:`.
 
     Args:
-        key: Entry key from the YAML (expected `<task>/<dataset>`).
+        key: Entry key from the YAML, `<task>/<dataset>`.
         value: Entry body mapping.
         converter_defaults: Default converter map from the registry.
 
@@ -427,16 +363,11 @@ def _parse_entry(key: Any, value: Any, converter_defaults: dict[str, str]) -> Ta
         Parsed `TaskEntry`.
 
     Raises:
-        ValueError: On any structural violation, or a labelled family without `labels`.
-        KeyError: If no converter can be resolved for the entry.
+        ValueError: On an unknown role, a malformed source or `split_on`, or a
+            labelled family without `labels`.
+        KeyError: If a required field is missing or no converter can be
+            resolved for the entry.
     """
-    if not isinstance(key, str) or not _KEY_PATTERN.match(key):
-        raise ValueError(
-            f"Entry key {key!r} must match '<task>/<dataset>' (lowercase/underscore task, lowercase/digit/underscore dataset)."
-        )
-    if not isinstance(value, dict):
-        raise ValueError(f"Entry {key!r} body must be a mapping.")
-
     task, dataset = key.split("/", 1)
 
     # validate role, source, splits and labels
@@ -444,39 +375,18 @@ def _parse_entry(key: Any, value: Any, converter_defaults: dict[str, str]) -> Ta
     if role not in _VALID_ROLES:
         raise ValueError(f"Entry {key!r} role must be one of {sorted(_VALID_ROLES)}; got {role!r}")
 
-    source = _parse_source(key, value.get("source"))
-    splits = _parse_splits(key, value.get("splits"))
-    labels = _parse_labels(key, value.get("labels"))
+    source = _parse_source(key, value["source"])
+    splits: dict[str, str] = dict(value["splits"])
+    labels: list[Any] | None = value.get("labels")
     if not labels and task not in LABEL_FREE_FAMILIES:
         raise ValueError(
             f"Entry {key!r} needs `labels`: task family {task!r} is labelled "
             f"(label-free families: {sorted(LABEL_FREE_FAMILIES)})."
         )
 
-    # validate suite, language and license
-    if "suite" not in value:
-        raise ValueError(f"Entry {key!r} must declare `suite` (may be null).")
-    suite = value["suite"]
-    if suite is not None and not isinstance(suite, str):
-        raise ValueError(f"Entry {key!r} `suite` must be a string or null.")
-
-    language = value.get("language")
-    if not isinstance(language, str) or not language:
-        raise ValueError(f"Entry {key!r} `language` must be a non-empty string.")
-
-    license_ = value.get("license")
-    if not isinstance(license_, str) or not license_:
-        raise ValueError(f"Entry {key!r} `license` must be a non-empty string.")
-
     # resolve the converter
-    converter_override = value.get("converter")
-    if converter_override is not None:
-        if not isinstance(converter_override, str) or not converter_override:
-            raise ValueError(f"Entry {key!r} `converter` override must be a non-empty string.")
-        converter = converter_override
-    elif task in converter_defaults:
-        converter = converter_defaults[task]
-    else:
+    converter = value.get("converter") or converter_defaults.get(task)
+    if converter is None:
         raise KeyError(
             f"No converter resolved for entry {key!r}: task {task!r} has no "
             f"entry in `converters:` and no per-entry override."
@@ -492,9 +402,8 @@ def _parse_entry(key: Any, value: Any, converter_defaults: dict[str, str]) -> Ta
         source=source,
         splits=splits,
         labels=labels,
-        suite=suite,
-        language=language,
-        license=license_,
+        language=value["language"],
+        license=value["license"],
         converter=converter,
         split_on=split_on,
     )
@@ -523,8 +432,6 @@ def _parse_split_on(key: str, raw: Any, splits: dict[str, str], role: str, conve
         raise ValueError(
             f"Entry {key!r} `split_on` needs one of the converters {sorted(_SPLIT_ON_CONVERTERS)}; got {converter!r}."
         )
-    if not isinstance(raw, dict) or not isinstance(raw.get("field"), str) or not isinstance(raw.get("values"), dict):
-        raise ValueError(f"Entry {key!r} `split_on` must map `field`, `values` and `otherwise`.")
     values = {str(split): [str(v) for v in listed] for split, listed in raw["values"].items()}
     otherwise = raw.get("otherwise")
     if isinstance(otherwise, list):
@@ -550,22 +457,18 @@ def _parse_source(key: str, raw: Any) -> EntrySource:
         Parsed `EntrySource`.
 
     Raises:
-        ValueError: If kind is unknown or keys are missing/invalid.
+        ValueError: If kind is unknown, keys are missing, or a field only an
+            `extracted` source may set is set on another.
     """
-    if not isinstance(raw, dict):
-        raise ValueError(f"Entry {key!r} `source` must be a mapping.")
     kind = raw.get("kind")
     if kind not in _VALID_KINDS:
         raise ValueError(f"Entry {key!r} source.kind must be one of {sorted(_VALID_KINDS)}; got {kind!r}")
     keys = raw.get("keys")
-    if not isinstance(keys, list) or not keys:
+    if not keys:
         raise ValueError(f"Entry {key!r} `source.keys` must be a non-empty list.")
-    for k in keys:
-        if not isinstance(k, str) or not k:
-            raise ValueError(f"Entry {key!r} `source.keys` entries must be non-empty strings.")
-    exclude = _extracted_string_list(key, raw, "exclude", "dataset keys", kind)
-    annotated_in = _extracted_string_list(key, raw, "annotated_in", "dataset keys", kind)
-    exclude_doc_ids = _extracted_string_list(key, raw, "exclude_doc_ids", "document ids", kind)
+    exclude = _extracted_only(key, raw, "exclude", kind)
+    annotated_in = _extracted_only(key, raw, "annotated_in", kind)
+    exclude_doc_ids = _extracted_only(key, raw, "exclude_doc_ids", kind)
     return EntrySource(
         kind=kind,
         keys=list(keys),
@@ -575,70 +478,26 @@ def _parse_source(key: str, raw: Any) -> EntrySource:
     )
 
 
-def _extracted_string_list(key: str, raw: dict[str, Any], field: str, what: str, kind: str) -> list[str]:
-    """Read an optional `source.<field>` list of non-empty strings that only an `extracted` source may set.
+def _extracted_only(key: str, raw: dict[str, Any], field: str, kind: str) -> list[str]:
+    """Read an optional `source.<field>` list that only an `extracted` source may set.
 
     Args:
         key: Owning entry key, used for error messages.
         raw: Raw `source` mapping.
         field: The list's key in `source`.
-        what: What the strings name, for the error message.
         kind: The source kind.
 
     Returns:
         The list, empty when the field is unset.
 
     Raises:
-        ValueError: If the value is not a list of non-empty strings, or is set on a non-`extracted` source.
+        ValueError: If the value is not a list of non-empty strings (a bare
+            string would read as its characters), or is set on a
+            non-`extracted` source.
     """
     values = raw.get(field) or []
     if not isinstance(values, list) or not all(isinstance(v, str) and v for v in values):
-        raise ValueError(f"Entry {key!r} `source.{field}` must be a list of {what}.")
+        raise ValueError(f"Entry {key!r} `source.{field}` must be a list of non-empty strings.")
     if values and kind != "extracted":
         raise ValueError(f"Entry {key!r} `source.{field}` needs an `extracted` source.")
     return list(values)
-
-
-def _parse_splits(key: str, raw: Any) -> dict[str, str]:
-    """Parses and validates an entry's `splits:` block.
-
-    Args:
-        key: Owning entry key, used for error messages.
-        raw: Raw `splits` mapping.
-
-    Returns:
-        Mapping from split name to output filename.
-
-    Raises:
-        ValueError: If splits is empty or values are not strings.
-    """
-    if not isinstance(raw, dict) or not raw:
-        raise ValueError(f"Entry {key!r} `splits` must be a non-empty mapping.")
-    out: dict[str, str] = {}
-    for split_name, filename in raw.items():
-        if not isinstance(split_name, str) or not split_name:
-            raise ValueError(f"Entry {key!r} split names must be non-empty strings.")
-        if not isinstance(filename, str) or not filename:
-            raise ValueError(f"Entry {key!r} split {split_name!r} filename must be a non-empty string.")
-        out[split_name] = filename
-    return out
-
-
-def _parse_labels(key: str, raw: Any) -> list[Any] | None:
-    """Parses and validates an entry's `labels` field.
-
-    Args:
-        key: Owning entry key, used for error messages.
-        raw: Raw `labels` value (list or null).
-
-    Returns:
-        The list of labels, or `None` if absent / null.
-
-    Raises:
-        ValueError: If `labels` is present but not a list.
-    """
-    if raw is None:
-        return None
-    if not isinstance(raw, list):
-        raise ValueError(f"Entry {key!r} `labels` must be a list or null.")
-    return list(raw)

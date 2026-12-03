@@ -17,8 +17,6 @@ from slm4ie.data.curate.stages import (
     statistics_dir,
 )
 
-pytestmark = pytest.mark.dependency_groups()
-
 
 def test_stage_names_are_in_pipeline_order() -> None:
     """STAGE_NAMES lists the eight stages in execution order."""

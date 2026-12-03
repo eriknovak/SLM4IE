@@ -1,10 +1,9 @@
-"""The chat-backend interface, its registry and the reasoning-block stripper.
+"""The chat-backend interface and the reasoning-block stripper.
 
 A backend answers one chat per call and returns it as a `ChatResult`: the answer text, the
-input and output token counts and the wall time. The transformers backend also reports the
-peak GPU memory; vllm does not, since vllm-service reserves most of the GPU up front. Every
-backend decodes greedily where it allows it and, where it can, constrains the answer to the
-JSON schema from `slm4ie.evaluation.prompts.answer_schema`.
+input and output token counts and the wall time. Every backend decodes greedily where it
+allows it and, where it can, constrains the answer to the JSON schema from
+`slm4ie.evaluation.prompts.answer_schema`.
 """
 
 import time
@@ -104,8 +103,8 @@ class ChatBackend(ABC):
     Subclasses implement `_complete`; `chat` times it and strips the reasoning block.
 
     Args:
-        model: The backend's name for the model (served name, HuggingFace id or Claude alias).
-        seed: The sampling seed. vllm and transformers use it; the Claude CLI has no seed option and ignores it.
+        model: The backend's name for the model (served name or Claude alias).
+        seed: The sampling seed. vllm uses it; the Claude CLI has no seed option and ignores it.
         fold_system: Fold the system turn into the first user turn, for a model whose template rejects it.
     """
 
@@ -131,62 +130,6 @@ class ChatBackend(ABC):
         raw = self._complete(messages, schema)
         return replace(raw, text=strip_think(raw.text), seconds=time.perf_counter() - start)
 
-    def peak_gpu_memory_bytes(self) -> int | None:
-        """Return the peak GPU memory of this process's model so far, or `None` where it cannot be measured."""
-        return None
-
-    def reset_peak_gpu_memory(self) -> None:
-        """Start a new peak-memory measurement; a no-op where memory is not measured."""
-
     @abstractmethod
     def _complete(self, messages: list[dict[str, str]], schema: dict[str, Any]) -> ChatResult:
         """Return the raw answer and its usage as a `ChatResult` with `seconds` 0 and the text not yet stripped."""
-
-
-# ===============================
-# Registry
-# ===============================
-
-_BACKEND_REGISTRY: dict[str, type[ChatBackend]] = {}
-
-
-def register_backend(name: str):
-    """Return a decorator registering a `ChatBackend` subclass by name.
-
-    Args:
-        name: Registry key (e.g. `"vllm"`).
-
-    Returns:
-        A class decorator that registers the class and returns it unchanged.
-    """
-
-    def decorator(cls: type[ChatBackend]) -> type[ChatBackend]:
-        """Register `cls` under the captured name."""
-        _BACKEND_REGISTRY[name] = cls
-        return cls
-
-    return decorator
-
-
-def get_backend(name: str, model: str, **options: Any) -> ChatBackend:
-    """Build the backend registered under `name`.
-
-    Args:
-        name: Registry key, one of `available_backends()`.
-        model: The model, in the backend's own naming.
-        **options: Backend-specific settings (endpoint URL, quantisation, ...).
-
-    Returns:
-        The backend, ready to chat.
-
-    Raises:
-        KeyError: If no backend is registered under `name`.
-    """
-    if name not in _BACKEND_REGISTRY:
-        raise KeyError(f"unknown chat backend {name!r}; available: {available_backends()}")
-    return _BACKEND_REGISTRY[name](model, **options)
-
-
-def available_backends() -> list[str]:
-    """Return the registered backend names, sorted."""
-    return sorted(_BACKEND_REGISTRY)

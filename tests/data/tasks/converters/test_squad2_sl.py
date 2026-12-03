@@ -1,9 +1,5 @@
 """Tests for the Slovene SQuAD 2.0 backend (slm4ie/data/tasks/converters/squad2_sl.py)."""
 
-import pytest
-
-pytestmark = pytest.mark.dependency_groups()
-
 
 def test_train_is_kept_dev_split_by_article_and_moved_answers_realigned(raw_source, convert_raw):
     """Train stays train and dev splits by title into val and test.

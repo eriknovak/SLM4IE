@@ -1,9 +1,5 @@
 """Tests for the SI-NLI backend (slm4ie/data/tasks/converters/si_nli.py)."""
 
-import pytest
-
-pytestmark = pytest.mark.dependency_groups()
-
 LABELS = ["entailment", "neutral", "contradiction"]
 
 

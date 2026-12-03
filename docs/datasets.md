@@ -232,14 +232,17 @@ measured figures read "`a` in `b` / `b` in `a`". Every pair not listed is
 
 ### Measured overlap
 
-Measured on 2026-10-05 with `curate_pretraining_corpus.py overlap` (see
-[pretraining-corpus.md](pretraining-corpus.md#measuring-overlap-between-extracted-corpora))
-over the 20 extracted pretraining corpora: seed 0, a 1,000,000-document sample
-of each measured side (all documents of smaller corpora), and a 1-in-16 hash
-slice of sentence units on both sides. A cell is the percentage of the row
-corpus's sampled sentences found in the column corpus, with the share of its
-distinct URLs in brackets where both record one. Repeated boilerplate counts as
-shared, so web cells read somewhat high.
+Measured on 2026-10-05 with the `overlap` subcommand of
+`curate_pretraining_corpus.py`, last present at commit 6eb8964 (#93), over
+the 20 extracted pretraining corpora: seed 0, a 1,000,000-document sample of
+each measured side (all documents of smaller corpora), and a 1-in-16 hash
+slice of sentence units on both sides. A sentence unit is a sentence reduced
+to its lowercased word tokens, at least 40 characters long, so tokenised and
+plain extractions compare equal. A cell is the percentage of the row corpus's
+sampled sentence units found in the column corpus, with the share of its
+distinct URLs in brackets where both record one. A URL is compared without its
+scheme, `www.`, fragment, tracking parameters and trailing slash. Repeated
+boilerplate counts as shared, so web cells read somewhat high.
 
 | `a` \ found in `b` | `fineweb2` | `culturax` | `c4` | `hplt` | `cc100` | `classla_web_sl` | `macocu_sl` | `slovenian_news` | `classlawiki_sl` |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

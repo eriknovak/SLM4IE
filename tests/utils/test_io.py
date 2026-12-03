@@ -4,15 +4,12 @@ import gzip
 import sys
 from pathlib import Path
 
-import pytest
 
 from slm4ie.utils.io import (
     find_project_root,
     open_output,
     resolve_project_path,
 )
-
-pytestmark = pytest.mark.dependency_groups()
 
 
 class TestResolveProjectPath:

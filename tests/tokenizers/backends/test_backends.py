@@ -11,11 +11,9 @@ from typing import List, Tuple
 
 import pytest
 
-import slm4ie.tokenizers.backends  # noqa: F401  (registers backends)
 from slm4ie.tokenizers.base import TrainContext
-from slm4ie.tokenizers.registry import get_tokenizer
+from slm4ie.tokenizers.backends import TOKENIZERS
 
-pytestmark = pytest.mark.dependency_groups("tokenizers")
 
 #: Small repeated Slovene corpus, enough for a tiny vocabulary to converge.
 _CORPUS: List[str] = [
@@ -43,7 +41,7 @@ def _train(name: str, vocab_size: int = 160):
     Returns:
         BaseTokenizer: The trained tokenizer.
     """
-    tokenizer = get_tokenizer(name)()
+    tokenizer = TOKENIZERS[name]()
     tokenizer.train(iter(_CORPUS), vocab_size, config=TrainContext(special_tokens=_SPECIAL_TOKENS))
     return tokenizer
 
@@ -64,13 +62,13 @@ def _covers_word(offsets: List[Tuple[str, int, int]], word: str) -> bool:
     return covered == set(range(len(word)))
 
 
-class TestBackendsRegistered:
-    """The backends register themselves on import."""
+class TestBackendRegistry:
+    """The `TOKENIZERS` backend registry holds every backend."""
 
-    def test_all_registered(self):
-        """Every expected backend resolves from the registry."""
+    def test_every_backend_is_listed_under_its_name(self):
+        """Every expected backend is in `TOKENIZERS` under its own name."""
         for name in _BACKENDS:
-            assert get_tokenizer(name).name == name
+            assert TOKENIZERS[name].name == name
 
 
 @pytest.mark.parametrize("name", _BACKENDS)
@@ -94,7 +92,7 @@ class TestBackendTraining:
         tokenizer = _train(name)
         tokenizer.save(tmp_path)
 
-        loaded = get_tokenizer(name).load(tmp_path)
+        loaded = TOKENIZERS[name].load(tmp_path)
         assert loaded.encode("hiše velike") == tokenizer.encode("hiše velike")
         assert loaded.vocab == tokenizer.vocab
         assert loaded.vocab_size == tokenizer.vocab_size
@@ -116,7 +114,7 @@ class TestUnigramLongLines:
         """A corpus of only over-long lines still trains, since no line is dropped whole."""
         long_document = " ".join(_CORPUS)
         assert len(long_document.encode("utf-8")) > 4192
-        tokenizer = get_tokenizer("unigram")()
+        tokenizer = TOKENIZERS["unigram"]()
         tokenizer.train(iter([long_document] * 3), 160, config=TrainContext(special_tokens=_SPECIAL_TOKENS))
         assert len(tokenizer.vocab) > 2 * len(_SPECIAL_TOKENS)
         assert "<unk>" not in tokenizer.encode("hiša stoji")
@@ -126,7 +124,7 @@ class TestUnigramLongLines:
 def test_capped_alphabet_leaves_out_the_rest(name: str):
     """A character outside the given alphabet gets no token and encodes as `<unk>`."""
     alphabet = frozenset("".join(_CORPUS)) - {"č", " "}
-    tokenizer = get_tokenizer(name)()
+    tokenizer = TOKENIZERS[name]()
     context = TrainContext(special_tokens=_SPECIAL_TOKENS, alphabet=alphabet)
     tokenizer.train(iter(_CORPUS), 160, config=context)
     assert not any("č" in token for token in tokenizer.vocab)
@@ -136,7 +134,7 @@ def test_capped_alphabet_leaves_out_the_rest(name: str):
 def test_unigram_capped_alphabet_leaves_out_the_rest():
     """Unigram gets the same alphabet as the other backends; a character outside it has no piece."""
     alphabet = frozenset("".join(_CORPUS)) - {"č", " "}
-    tokenizer = get_tokenizer("unigram")()
+    tokenizer = TOKENIZERS["unigram"]()
     context = TrainContext(special_tokens=_SPECIAL_TOKENS, alphabet=alphabet)
     tokenizer.train(iter(_CORPUS), 160, config=context)
     assert not any("č" in token for token in tokenizer.vocab)

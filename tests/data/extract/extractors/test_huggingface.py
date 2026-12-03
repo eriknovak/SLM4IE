@@ -6,12 +6,9 @@ from unittest.mock import MagicMock, patch
 
 from datasets import Dataset, DatasetDict
 
-import pytest
 
 from slm4ie.data.extract.extractors.huggingface import HuggingFaceExtractor
 from slm4ie.data.schema import Document
-
-pytestmark = pytest.mark.dependency_groups("data", "tracking")
 
 
 class TestHuggingFaceExtractor:

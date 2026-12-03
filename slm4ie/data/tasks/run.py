@@ -1,4 +1,4 @@
-"""Shared run loop, ABC, and registry for the task converters.
+"""Shared run loop and ABC for the task converters.
 
 The task converters (per family, such as `spans`, or per source, such as `slorel`) all read the
 same `configs/data/tasks.yaml` registry and share one output convention -- one
@@ -11,8 +11,8 @@ copy-paste:
   parallel dispatch with its skip / write / count / log wrapper and MLflow
   tracking tail. Each entry is routed to the converter its registry entry
   names, so one invocation can span every task family;
-* the `TaskConverter` ABC and its `@register_converter` registry, mirroring the
-  tokenizer route (`BaseTokenizer` + `@register_tokenizer`);
+* the `TaskConverter` ABC, whose subclasses `slm4ie.data.tasks.converters.CONVERTERS`
+  keys by name;
 * the shared `synthesize_id` id helper.
 
 Each family only provides `iter_examples` and a declared `SplitPolicy`.
@@ -283,63 +283,8 @@ def iter_extracted_records(entry: TaskEntry, roots: TasksRoots) -> Iterator[dict
 
 
 # ===============================
-# Converter registry and base class
+# Converter base class
 # ===============================
-
-_CONVERTER_REGISTRY: dict[str, type[TaskConverter]] = {}
-
-
-def register_converter(name: str):
-    """Return a decorator registering a `TaskConverter` subclass by name.
-
-    Mirrors `slm4ie.tokenizers.registry.register_tokenizer`. The name must match
-    the converter name resolved for entries in `tasks.yaml`.
-
-    Args:
-        name: Registry key (e.g. `"spans"`).
-
-    Returns:
-        A class decorator that registers the class and returns it unchanged.
-    """
-
-    def decorator(cls: type[TaskConverter]) -> type[TaskConverter]:
-        """Register `cls` under the captured name.
-
-        Args:
-            cls: The `TaskConverter` subclass being registered.
-
-        Returns:
-            The same class, unchanged.
-        """
-        _CONVERTER_REGISTRY[name] = cls
-        return cls
-
-    return decorator
-
-
-def get_converter(name: str) -> TaskConverter:
-    """Instantiate the registered converter for `name`.
-
-    Args:
-        name: Registry key (e.g. `"spans"`).
-
-    Returns:
-        A fresh instance of the registered converter class.
-
-    Raises:
-        KeyError: If no converter is registered under `name`.
-    """
-    if name not in _CONVERTER_REGISTRY:
-        raise KeyError(f"Converter {name!r} not found. Available: {sorted(_CONVERTER_REGISTRY)}")
-    return _CONVERTER_REGISTRY[name]()
-
-
-def available_converters() -> list[str]:
-    """Return the names of every registered converter, sorted.
-
-    Import `slm4ie.data.tasks.converters` first, which registers them.
-    """
-    return sorted(_CONVERTER_REGISTRY)
 
 
 class TaskConverter(abc.ABC):
@@ -599,9 +544,11 @@ def convert_tasks(
         Per-key record counts plus the skipped and failed keys.
 
     Raises:
-        KeyError: If a requested key is not declared in the registry.
+        KeyError: If a requested key is not declared in the registry, or an
+            entry names a converter missing from `CONVERTERS`.
     """
-    import slm4ie.data.tasks.converters  # noqa: F401  (registers converters on import)
+    # imported here: the converter modules import this one for `TaskConverter`
+    from slm4ie.data.tasks.converters import CONVERTERS
 
     # load the registry and resolve the entries
     tasks_config = load_tasks_config(config_path)
@@ -612,8 +559,11 @@ def convert_tasks(
         return TasksSummary()
 
     # prepare the converters and the workers
+    unknown = {key: by_key[key].converter for key in keys if by_key[key].converter not in CONVERTERS}
+    if unknown:
+        raise KeyError(f"entries name converters missing from CONVERTERS {sorted(CONVERTERS)}: {unknown}")
     ctx = ConvertContext(options=options)
-    converters = {key: get_converter(by_key[key].converter) for key in keys}
+    converters = {key: CONVERTERS[by_key[key].converter]() for key in keys}
     workers = choose_workers(max_workers, len(keys), tasks_config.workers.memory_per_worker_gb, label="tasks")
     configure_script_logging(parallel=workers > 1)
     roots = tasks_config.roots
@@ -644,7 +594,6 @@ def convert_tasks(
         pool="process",
         kwargs_for=kwargs_for,
         log_dir=stamped_log_dir("tasks"),
-        max_items_per_worker=tasks_config.workers.max_items_per_worker,
     )
 
     # summarize the run

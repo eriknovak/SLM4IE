@@ -8,25 +8,22 @@ from pathlib import Path
 import pytest
 
 from slm4ie.tokenizers.corpus import SampleBudget, write_sample
-from slm4ie.tokenizers.registry import get_tokenizer
+from slm4ie.tokenizers.backends import TOKENIZERS
 from slm4ie.tokenizers.train import (
     MLFLOW_LINK_FILENAME,
     TRAIN_STATS_FILENAME,
     log_train_runs,
     longest_first,
     parse_sweep_run_key,
-    plan_sweep_runs,
     prepare_inputs,
     resolve_sweep_runs,
     sample_alphabet,
     sweep_run_key,
-    select_sweep_runs,
     train_one,
     train_sweep,
 )
 from slm4ie.tokenizers.config import SweepConfig
 
-pytestmark = pytest.mark.dependency_groups("tokenizers")
 
 _CORPUS_LINES = [
     "hiša stoji ob cesti",
@@ -56,7 +53,6 @@ def _make_config(tmp_path: Path, tokenizers, vocab_sizes) -> SweepConfig:
 
     return SweepConfig(
         corpus_root=corpus_root,
-        corpus_datasets=[],
         train_budget=SampleBudget(max_docs=200, seed=1),
         tokenizers=tokenizers,
         vocab_sizes=vocab_sizes,
@@ -79,17 +75,6 @@ class TestRunKeys:
         """sweep_run_key and parse_sweep_run_key are inverses."""
         assert parse_sweep_run_key(sweep_run_key("morphbpe", 16000)) == ("morphbpe", 16000)
 
-    def test_plan_runs_cartesian(self, tmp_path: Path):
-        """plan_sweep_runs is the cartesian product in tokenizer-major order."""
-        cfg = _make_config(tmp_path, ["bpe", "wordpiece"], [16000, 32000])
-        assert plan_sweep_runs(cfg) == ["bpe-16000", "bpe-32000", "wordpiece-16000", "wordpiece-32000"]
-
-    def test_select_runs_filters(self, tmp_path: Path):
-        """select_sweep_runs narrows the sweep by tokenizer and vocab filters."""
-        cfg = _make_config(tmp_path, ["bpe", "wordpiece"], [16000, 32000])
-        assert select_sweep_runs(cfg, tokenizers=["bpe"]) == ["bpe-16000", "bpe-32000"]
-        assert select_sweep_runs(cfg, vocab_sizes=[32000]) == ["bpe-32000", "wordpiece-32000"]
-
 
 class TestTrainOne:
     """End-to-end training of a single library run."""
@@ -110,13 +95,22 @@ class TestTrainOne:
         # Forcing retrains.
         assert train_one("bpe-90", cfg=cfg, sample_path=sample_path, lexicon_path=None, force=True) is not None
 
+    def test_retraining_deletes_the_runs_exports(self, tmp_path: Path):
+        """A forced retrain removes the run's `hf-<target>/` exports, which the old tokenizer built."""
+        cfg = _make_config(tmp_path, ["bpe"], [90])
+        sample_path, _ = prepare_inputs(cfg)
+        out = train_one("bpe-90", cfg=cfg, sample_path=sample_path, lexicon_path=None)
+        (out / "hf-modernbert").mkdir()
+        train_one("bpe-90", cfg=cfg, sample_path=sample_path, lexicon_path=None, force=True)
+        assert not (out / "hf-modernbert").exists()
+
     def test_artifact_loads_and_encodes(self, tmp_path: Path):
         """The saved artifact can be loaded and used to encode."""
         cfg = _make_config(tmp_path, ["bpe"], [90])
         sample_path, _ = prepare_inputs(cfg)
         out = train_one("bpe-90", cfg=cfg, sample_path=sample_path, lexicon_path=None)
 
-        loaded = get_tokenizer("bpe").load(out)
+        loaded = TOKENIZERS["bpe"].load(out)
         assert loaded.encode("hiša") != []
 
     def test_writes_train_stats_sidecar(self, tmp_path: Path):
@@ -134,15 +128,33 @@ class TestTrainOne:
         assert stats["seed"] == cfg.train_budget.seed
 
 
-@pytest.mark.skipif(not Path("/proc/self/status").exists(), reason="reads memory from /proc")
 def test_train_stats_carry_peak_memory(tmp_path: Path):
-    """The stats sidecar records the run's peak resident memory, at least its starting memory."""
+    """The stats sidecar records the run's peak resident memory."""
     cfg = _make_config(tmp_path, ["bpe"], [90])
     sample_path, _ = prepare_inputs(cfg)
     out = train_one("bpe-90", cfg=cfg, sample_path=sample_path, lexicon_path=None)
 
     stats = json.loads((out / TRAIN_STATS_FILENAME).read_text(encoding="utf-8"))
-    assert stats["peak_rss_bytes"] >= stats["start_rss_bytes"] > 0
+    assert stats["peak_rss_bytes"] > 0
+
+
+def test_pooled_run_peak_excludes_the_parents_memory(tmp_path: Path):
+    """A pooled run records its own peak, below the parent's, which holds the same imports and a block."""
+    # written pages, so the parent's resident memory really holds the block
+    block = bytearray(b"x") * (256 * 2**20)
+    with open("/proc/self/status", encoding="ascii") as handle:
+        parent_peak = next(int(line.split()[1]) * 1024 for line in handle if line.startswith("VmHWM:"))
+    cfg = _make_config(tmp_path, ["bpe"], [90, 100])
+
+    summary = train_sweep(cfg, ["bpe-90", "bpe-100"], max_workers=2)
+
+    peaks = [
+        json.loads((cfg.output_root / key / TRAIN_STATS_FILENAME).read_text(encoding="utf-8"))["peak_rss_bytes"]
+        for key in ("bpe-90", "bpe-100")
+    ]
+    assert sorted(summary.trained) == ["bpe-100", "bpe-90"]
+    assert all(0 < peak < parent_peak for peak in peaks), (peaks, parent_peak)
+    del block
 
 
 def test_resumed_sweep_logs_runs_trained_before_it(tmp_path: Path, monkeypatch):

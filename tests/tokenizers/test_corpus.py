@@ -13,16 +13,13 @@ from slm4ie.tokenizers.corpus import (
     corpus_fingerprint,
     count_sample_characters,
     fit_corpus_split,
-    iter_dedup_documents,
     iter_sample,
+    iter_sample_documents,
     load_corpus_split,
     materialize_sample,
-    sample_corpus,
     save_corpus_split,
     write_sample,
 )
-
-pytestmark = pytest.mark.dependency_groups()
 
 
 def _write_corpus(root: Path, docs_by_source: Dict[str, List[str]]) -> Path:
@@ -45,51 +42,39 @@ def _write_corpus(root: Path, docs_by_source: Dict[str, List[str]]) -> Path:
     return root
 
 
-class TestIterDedupDocuments:
-    """Tests for iter_dedup_documents."""
+def _sample_texts(root: Path, budget: SampleBudget, split=None, side=None) -> List[str]:
+    """Return the texts `iter_sample_documents` draws, in order."""
+    return [text for _source, text in iter_sample_documents(root, budget, split, side)]
 
-    def test_reads_all_sources(self, tmp_path: Path):
-        """Every shard across subdirs is read."""
-        root = _write_corpus(tmp_path / "dd", {"a": ["x", "y"], "b": ["z"]})
-        records = list(iter_dedup_documents(root))
-        assert {r["text"] for r in records} == {"x", "y", "z"}
+
+class TestSampleDocuments:
+    """Tests for iter_sample_documents budget and weighting."""
 
     def test_skips_state_dirs(self, tmp_path: Path):
         """Underscore-prefixed subdirs (dedup state) are ignored."""
         root = _write_corpus(tmp_path / "dd", {"a": ["x"]})
         (root / "_dedup_state").mkdir()
         (root / "_dedup_state" / "00000.jsonl.gz").write_bytes(b"garbage")
-        records = list(iter_dedup_documents(root))
-        assert [r["text"] for r in records] == ["x"]
-
-    def test_dataset_filter(self, tmp_path: Path):
-        """The datasets filter restricts which subdirs are read."""
-        root = _write_corpus(tmp_path / "dd", {"a": ["x"], "b": ["z"]})
-        records = list(iter_dedup_documents(root, datasets=["b"]))
-        assert [r["text"] for r in records] == ["z"]
-
-
-class TestSampleCorpus:
-    """Tests for sample_corpus budget and weighting."""
+        assert _sample_texts(root, SampleBudget()) == ["x"]
 
     def test_doc_budget_caps_output(self, tmp_path: Path):
         """A document budget limits how many texts are yielded."""
         root = _write_corpus(tmp_path / "dd", {"a": [f"doc{i}" for i in range(20)]})
-        texts = list(sample_corpus(root, SampleBudget(max_docs=5)))
+        texts = _sample_texts(root, SampleBudget(max_docs=5))
         assert len(texts) <= 5
 
     def test_source_weight_zero_excludes(self, tmp_path: Path):
         """A zero weight excludes a source entirely."""
         root = _write_corpus(tmp_path / "dd", {"a": ["aa"], "b": ["bb"]})
         budget = SampleBudget(source_weights={"a": 1.0, "b": 0.0})
-        texts = set(sample_corpus(root, budget))
+        texts = set(_sample_texts(root, budget))
         assert texts == {"aa"}
 
     def test_deterministic_under_seed(self, tmp_path: Path):
         """Two runs with the same seed yield identical samples."""
         root = _write_corpus(tmp_path / "dd", {"a": [f"d{i}" for i in range(30)]})
-        first = list(sample_corpus(root, SampleBudget(max_docs=10, seed=7)))
-        second = list(sample_corpus(root, SampleBudget(max_docs=10, seed=7)))
+        first = _sample_texts(root, SampleBudget(max_docs=10, seed=7))
+        second = _sample_texts(root, SampleBudget(max_docs=10, seed=7))
         assert first == second
 
 
@@ -156,7 +141,7 @@ class TestCorpusSplit:
         root = self._corpus(tmp_path)
         split = fit_corpus_split(root, 0.8, max_workers=1)
         eval_texts = {f"big doc {i}" for i in range(50) if split.side_of("big", f"big-{i}") == "eval"}
-        drawn = set(sample_corpus(root, SampleBudget(max_docs=1000), split, "eval"))
+        drawn = set(_sample_texts(root, SampleBudget(max_docs=1000), split, "eval"))
         assert {t for t in drawn if t.startswith("big")} == eval_texts
 
     def test_sample_without_side_rejected(self, tmp_path: Path):
@@ -164,7 +149,7 @@ class TestCorpusSplit:
         root = self._corpus(tmp_path)
         split = fit_corpus_split(root, 0.8, max_workers=1)
         with pytest.raises(ValueError, match="side"):
-            list(sample_corpus(root, SampleBudget(max_docs=5), split))
+            _sample_texts(root, SampleBudget(max_docs=5), split)
 
     def test_materialized_sample_records_its_sources(self, tmp_path: Path):
         """The sidecar lists the documents drawn per source."""

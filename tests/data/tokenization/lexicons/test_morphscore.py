@@ -7,7 +7,6 @@ import pytest
 from slm4ie.data.tokenization import lexicons
 from slm4ie.data.tokenization.lexicons.morphscore import iter_morphscore_items
 
-pytestmark = pytest.mark.dependency_groups("data")
 
 _HEADER = (
     ",language,dataset_source,data_split,wordform,unique,lemma,stem,preceding_part,following_part,pos,"

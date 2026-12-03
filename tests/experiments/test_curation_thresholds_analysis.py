@@ -11,7 +11,6 @@ from typing import Any, Dict, List, Optional
 import pytest
 import yaml
 
-pytestmark = pytest.mark.dependency_groups("corpus", "analysis")
 
 _SCRIPT = (
     Path(__file__).resolve().parents[2]

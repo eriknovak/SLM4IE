@@ -9,8 +9,8 @@ same way: `--all`, or `--tokenizer` optionally narrowed by `--vocab-size`.
     train     train the selected tokenizers, logging runs to MLflow
     evaluate  score trained artifacts and write the comparison report
     export    write a HuggingFace tokenizer directory `<run>/hf-<target>/` per training
-              target in the config's export.targets, check its ids against the
-              trained tokenizer, and list every export in `_reports/export-summary.json`
+              target in the config's export.targets and check its ids against the
+              trained tokenizer; an existing export is kept unless --force
 
 `sample` is optional: `train` prepares the same inputs when they are missing.
 Running it up front decouples the expensive sampling from training, so repeated
@@ -45,7 +45,7 @@ from pathlib import Path
 from slm4ie.utils.parallel import configure_script_logging
 from slm4ie.tokenizers.evaluate import evaluate_sweep
 from slm4ie.tokenizers.config import SweepConfig, load_sweep_config
-from slm4ie.tokenizers.hf_export import EXPORT_SUMMARY_FILENAME, export_sweep_runs, read_parity_texts
+from slm4ie.tokenizers.hf_export import export_sweep_runs, read_parity_texts
 from slm4ie.tokenizers.corpus import check_sample_side, materialize_sample
 from slm4ie.tokenizers.train import corpus_split_for, prepare_inputs, resolve_sweep_runs, train_sweep
 from slm4ie.utils.cli import add_workers
@@ -186,7 +186,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     export_parser.add_argument(
         "--force",
         action="store_true",
-        help="Export again even when an export was built from the same artifact and target.",
+        help="Export again even when the export exists, such as after a change to its target.",
     )
 
     return parser.parse_args(argv)
@@ -357,7 +357,6 @@ def _run_export(cfg: SweepConfig, args: argparse.Namespace) -> int:
         _trained_runs(cfg, args),
         [cfg.export_targets[name] for name in names],
         parity_texts,
-        cfg.report_dir / EXPORT_SUMMARY_FILENAME,
         force=args.force,
     )
     return FAILED_EXIT_CODE if summary.failed else 0

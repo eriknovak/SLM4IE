@@ -325,6 +325,8 @@ concluded: 2026-10-21
 
 Every run logs to the project's MLflow server under `slm4ie/data/kpi-coverage-slovenian`. Data lives under `data/`, a symlink to `/vault/data/SLM4IE/`. Both corpus builds must be in place: the baseline under `data/pretrain/` and the loosened build under the curation-thresholds experiment's `interim/pretrain-loosened/`. The curation-quality experiment's judged sample and verdicts, and the data-landscape survey's catalogue, are read in place. The gold split, the lexicon freeze and the supervised fits under `final/` are frozen; deleting one is a deliberate second read of the test side.
 
+Note added 2026-12-02: the `classify` subcommand and `slm4ie/data/curate/inspect/` were removed from main (#93). Run the corpus passes at the commit each names below. `analysis.py` now holds the lexicon and classifier code it imported from them, and loads the frozen classifiers, pickled from the old module, through its own classes.
+
 ```bash
 export MLFLOW_TRACKING_URI=http://localhost:5555
 export EXP=experiments/programmes/slovene-training-data/kpi-coverage-slovenian

@@ -3,7 +3,7 @@
 # Pipeline: tokenizers/{train,analyze}.py  pretrain/06_sentence_dedup/ + tokenization/*.jsonl.gz -> tokenizers/
 #
 # Top-level keys:
-#   corpus          Training-corpus root, dataset selection, and sampling budget.
+#   corpus          Training-corpus root and sampling budget.
 #   tokenizers      Backends to train (see Notes: backends).
 #   vocab_sizes     Vocab sweep applied to every backend.
 #   special_tokens  Reserved tokens shared by all trained tokenizers.
@@ -15,8 +15,7 @@
 #   stats           Bootstrap CI + significance settings (see Notes: stats).
 #   mlflow          Tracking (see Notes: mlflow).
 #   workers         Optional; train and evaluate, each with memory_per_worker_gb (positive
-#                   number, GB of peak memory of one worker; absent assumes 8 GB) and
-#                   max_items_per_worker (positive integer; absent keeps workers for the run).
+#                   number, GB of peak memory of one worker; absent assumes 8 GB).
 #   export          HuggingFace export settings per export target (see Notes: export).
 #
 # Notes:
@@ -47,13 +46,11 @@
 # --- Training corpus ----------------------------------------------------
 corpus:
   root: /vault/data/SLM4IE/pretrain/06_sentence_dedup  # final deduplicated corpus
-  datasets: []                    # [] = all dataset subdirs
   budget:
     max_bytes: 2_000_000_000      # ~2 GB sampled training text
     max_docs: null
     seed: 13
-    weight_key: dataset           # source = dataset subdir name
-    source_weights: {}            # per-source weights; default 1.0
+    source_weights: {}            # per dataset subdir; default 1.0
 
 # --- Sweep --------------------------------------------------------------
 tokenizers: [bpe, charbpe, wordpiece, unigram, morphbpe, morphpiece]  # see Notes: backends

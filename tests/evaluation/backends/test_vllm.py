@@ -9,7 +9,6 @@ import pytest
 from slm4ie.evaluation.backends import vllm as vllm_module
 from slm4ie.evaluation.backends.vllm import VllmBackend
 
-pytestmark = pytest.mark.dependency_groups()
 
 # ===============================
 # Test Data
@@ -72,11 +71,6 @@ def test_chat_sends_the_fixed_seed(monkeypatch):
     VllmBackend("m", seed=7).chat(MESSAGES, SCHEMA)
 
     assert captured["body"]["seed"] == 7
-
-
-def test_peak_gpu_memory_is_not_reported():
-    """Peak gpu memory is not reported."""
-    assert VllmBackend("m").peak_gpu_memory_bytes() is None
 
 
 def _failing_then_ok(errors):

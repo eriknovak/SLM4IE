@@ -26,7 +26,6 @@ from slm4ie.data.tasks.run import (
     TaskConverter,
     iter_extracted_records,
     label_allow_set,
-    register_converter,
     split_key_of,
     synthesize_id,
 )
@@ -121,7 +120,6 @@ def _record_to_example(
 # ===============================
 
 
-@register_converter("spans")
 class SpansConverter(TaskConverter):
     """Converter for the NER task family (GLiNER-style spans)."""
 

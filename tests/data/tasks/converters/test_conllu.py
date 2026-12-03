@@ -1,9 +1,5 @@
 """Tests for the Universal Dependencies backend (slm4ie/data/tasks/converters/conllu.py)."""
 
-import pytest
-
-pytestmark = pytest.mark.dependency_groups()
-
 UPOS = ["ADJ", "ADP", "ADV", "AUX", "CCONJ", "DET", "INTJ", "NOUN", "NUM", "PART"]
 UPOS += ["PRON", "PROPN", "PUNCT", "SCONJ", "SYM", "VERB", "X"]
 

@@ -11,7 +11,6 @@ import pytest
 
 from slm4ie.data.curate.paths import record_bucket
 
-pytestmark = pytest.mark.dependency_groups("corpus", "analysis")
 
 _SCRIPT = (
     Path(__file__).resolve().parents[2]

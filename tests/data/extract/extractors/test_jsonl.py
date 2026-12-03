@@ -4,13 +4,10 @@ import json
 from pathlib import Path
 from typing import Dict, List, Optional
 
-import pytest
 
 from slm4ie.data.extract.extractors.json import JsonExtractor
 from slm4ie.data.extract.extractors.jsonl import JsonlExtractor
 from slm4ie.data.schema import Document
-
-pytestmark = pytest.mark.dependency_groups()
 
 
 # ---------------------------------------------------------------------------

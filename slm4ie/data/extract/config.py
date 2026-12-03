@@ -23,7 +23,7 @@ class ExtractConfig:
         datasets: Dict mapping dataset key to config dict with 'extractor' and 'domain' keys.
         mlflow: MLflow tracking settings (`enabled`, `experiment`,
             `tracking_uri`) for post-hoc extraction-build logging.
-        workers: Memory per worker and items per worker of the extraction pool.
+        workers: Memory per worker of the extraction pool.
     """
 
     input_dir: str

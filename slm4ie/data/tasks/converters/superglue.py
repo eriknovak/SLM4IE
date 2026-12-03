@@ -1,14 +1,12 @@
 """SuperGLUE-SL (`superglue`) converter backend.
 
-Turns the SuperGLUE-SL subtasks (NLI / QA / coref / WSD / COPA) into their
+Turns the SuperGLUE-SL subtasks (NLI / QA / coref / COPA) into their
 task-family `TypedDict` rows:
 
 * `nli/cb` / `nli/rte`  -> `NliExample`
 * `qa/boolq`              -> `QaBooleanExample`
 * `qa/multirc`            -> `QaBooleanExample` (one row per passage/question/answer)
 * `coref/wsc`             -> `CorefExample`
-* `wsd/wic`               -> `WsdExample` (no registry entry: WiC is in neither
-  SuperGLUE-SL bundle; kept for a future Slovene WiC source)
 * `commonsense/copa`      -> `CommonsenseCopaExample`
 
 The source `test` files of both bundles carry no gold labels, so they are
@@ -28,18 +26,15 @@ the source split and the record's position in its source file, since the
 source `idx` repeats within a file.
 
 The distribution is expected under `<roots.raw>/superglue_sl/`, and the
-`--variant` flag (default `humant`) selects the translated variant. A variant
-is an unpacked directory (`SuperGLUE-HumanT/`) or the downloaded zip
-(`SuperGLUE-HumanT.zip`), read in place, with the subtask folders directly
-under it or under its `json/` folder.
+`--variant` flag (default `humant`) selects the translated variant: the
+downloaded zip (`SuperGLUE-HumanT.zip`), read in place, with each subtask's
+`train.jsonl` and `val.jsonl` under `json/<Subtask>/`.
 """
 
 import json
 import logging
 import zipfile
 from collections.abc import Callable, Iterable, Iterator
-from contextlib import ExitStack
-from pathlib import Path
 from typing import Any
 
 from slm4ie.data.schema import (
@@ -47,7 +42,6 @@ from slm4ie.data.schema import (
     CorefExample,
     NliExample,
     QaBooleanExample,
-    WsdExample,
 )
 from slm4ie.data.tasks.config import TaskEntry, TasksRoots
 from slm4ie.data.tasks.run import (
@@ -56,7 +50,6 @@ from slm4ie.data.tasks.run import (
     TaskConverter,
     assign_hash_split,
     label_allow_set,
-    register_converter,
 )
 from slm4ie.data.tasks.splits import SPLIT_TRAIN, SPLIT_VAL
 
@@ -86,29 +79,17 @@ SUBTASK_DIRS: dict[str, str] = {
     "qa/boolq": "BoolQ",
     "qa/multirc": "MultiRC",
     "coref/wsc": "WSC",
-    "wsd/wic": "WiC",
     "commonsense/copa": "COPA",
 }
 
-#: A source location: a directory on disk, or a folder inside a downloaded zip.
-SourcePath = Path | zipfile.Path
+#: The downloaded zip of each `--variant` value.
+VARIANT_ZIPS: dict[str, str] = {
+    "humant": "SuperGLUE-HumanT.zip",
+    "googlemt": "SuperGLUE-GoogleMT.zip",
+}
 
-#: Folder inside the downloaded zips that holds the subtask folders.
+#: Folder inside each zip that holds the subtask folders.
 _ZIP_SUBTASK_PARENT = "json"
-
-#: Variant subdirectory candidates for each `--variant` value. A downloaded
-#: `<candidate>.zip` stands in for the directory when it is not unpacked.
-VARIANT_DIRS: dict[str, tuple[str, ...]] = {
-    "humant": ("SuperGLUE-HumanT", "HumanT"),
-    "googlemt": ("SuperGLUE-GoogleMT", "GoogleMT"),
-}
-
-#: Source filenames to try (per split) inside each subtask directory. The
-#: unlabelled source `test` files are deliberately absent: they are never read.
-_SPLIT_FILENAMES: dict[str, tuple[str, ...]] = {
-    SPLIT_TRAIN: ("train.jsonl", "train.json"),
-    SPLIT_VAL: ("val.jsonl", "val.json"),
-}
 
 # ===============================
 # Helper functions
@@ -118,8 +99,8 @@ _SPLIT_FILENAMES: dict[str, tuple[str, ...]] = {
 def coerce_bool(value: Any) -> bool | None:
     """Coerce common boolean spellings to `bool`.
 
-    The SuperGLUE-SL bundles spell the boolean labels of BoolQ, MultiRC, WSC and
-    WiC inconsistently, so native booleans, numeric 0/1, the string spellings
+    The SuperGLUE-SL bundles spell the boolean labels of BoolQ, MultiRC and WSC
+    inconsistently, so native booleans, numeric 0/1, the string spellings
     in `_TRUE_TOKENS` / `_FALSE_TOKENS` (case-insensitive, trimmed) and 0/1
     written as a decimal string (`"1.0"`, MultiRC's `"0,0"`) are all accepted.
 
@@ -183,62 +164,6 @@ def _copa_label(value: Any) -> int | None:
     return None
 
 
-def _find_variant_root(raw_dir: Path, variant: str, stack: ExitStack) -> SourcePath:
-    """Return the directory, or the downloaded zip, holding the subtask folders.
-
-    An unpacked variant directory wins over its zip. A zip is read in place,
-    so conversion writes nothing under `raw/`.
-
-    Args:
-        raw_dir: Root of the SuperGLUE-SL raw bundle (`<roots.raw>/superglue_sl`).
-        variant: One of `humant` / `googlemt`.
-        stack: Exit stack that closes an opened zip when conversion ends.
-
-    Returns:
-        The variant directory, or the root of the variant's zip.
-
-    Raises:
-        FileNotFoundError: If no candidate matches on disk.
-    """
-    # look for a variant folder, then its zip, else the bundle root
-    candidates = VARIANT_DIRS.get(variant, ())
-    for name in candidates:
-        path = raw_dir / name
-        if path.is_dir():
-            return path
-    for name in candidates:
-        archive = raw_dir / f"{name}.zip"
-        if archive.is_file():
-            return zipfile.Path(stack.enter_context(zipfile.ZipFile(archive)))
-    if (raw_dir / "BoolQ").is_dir():
-        return raw_dir
-    raise FileNotFoundError(
-        f"Could not find SuperGLUE {variant!r} variant directory or zip in {raw_dir}. Tried: {candidates}."
-    )
-
-
-def _find_subtask_dir(variant_root: SourcePath, subtask: str) -> SourcePath | None:
-    """Return the subtask folder matching *subtask* case-insensitively.
-
-    The folder sits directly under the variant root or under its `json/`
-    folder, as in the downloaded zips.
-
-    Args:
-        variant_root: Variant root.
-        subtask: Canonical subtask name (e.g. `BoolQ`).
-
-    Returns:
-        The matching folder, or None when absent.
-    """
-    for parent in (variant_root, variant_root / _ZIP_SUBTASK_PARENT):
-        if not parent.is_dir():
-            continue
-        for child in parent.iterdir():
-            if child.is_dir() and child.name.lower() == subtask.lower():
-                return child
-    return None
-
-
 def _route_source_splits(targets: list[str]) -> list[tuple[str, list[str]]]:
     """Map each labelled source split to the output splits its records go to.
 
@@ -261,23 +186,8 @@ def _route_source_splits(targets: list[str]) -> list[tuple[str, list[str]]]:
     return routes
 
 
-def _source_path_for_split(subtask_dir: SourcePath, split: str) -> SourcePath | None:
-    """Return the source JSONL path for *split* inside *subtask_dir*.
-
-    Args:
-        subtask_dir: Per-subtask directory.
-        split: Source split name (`train` / `val`).
-
-    Returns:
-        First existing candidate path, or None when absent.
-    """
-    # a zip member is not a `Path`, so the shared disk-path finder does not apply
-    candidates = (subtask_dir / name for name in _SPLIT_FILENAMES.get(split, ()))
-    return next((path for path in candidates if path.exists()), None)
-
-
-def _iter_source_records(path: SourcePath) -> Iterator[dict[str, Any]]:
-    """Yield the JSON records of a source file on disk or inside a zip.
+def _iter_source_records(path: zipfile.Path) -> Iterator[dict[str, Any]]:
+    """Yield the JSON records of a source file inside a zip.
 
     Args:
         path: The source JSONL file.
@@ -415,37 +325,6 @@ def _convert_wsc(
     )
 
 
-def _convert_wic(
-    record: dict[str, Any],
-    example_id: str,
-    allow: set | None,
-) -> WsdExample | None:
-    """Convert one WiC record to a `WsdExample`.
-
-    Args:
-        record: Source record.
-        example_id: The example's id, unique within the entry.
-        allow: Optional label allow-list.
-
-    Returns:
-        The `WsdExample`, or None when required fields are missing or the label
-        is missing or unrecognised.
-    """
-    sentence1 = record.get("sentence1")
-    sentence2 = record.get("sentence2")
-    word = record.get("word")
-    label = _allowed(coerce_bool(record.get("label")), allow)
-    if sentence1 is None or sentence2 is None or word is None or label is None:
-        return None
-    return WsdExample(
-        id=example_id,
-        sentence1=str(sentence1),
-        sentence2=str(sentence2),
-        word=str(word),
-        label=label,
-    )
-
-
 def _convert_copa(
     record: dict[str, Any],
     example_id: str,
@@ -526,7 +405,7 @@ def _convert_multirc(
 
 
 def _convert_source_file(
-    src_path: SourcePath,
+    src_path: zipfile.Path,
     key: str,
     split: str,
     outputs: list[str],
@@ -602,12 +481,10 @@ _RECORD_CONVERTERS: dict[
     "qa/boolq": _convert_boolq,
     "qa/multirc": _convert_multirc,
     "coref/wsc": _convert_wsc,
-    "wsd/wic": _convert_wic,
     "commonsense/copa": _convert_copa,
 }
 
 
-@register_converter("superglue")
 class SuperglueConverter(TaskConverter):
     """Converter for the SuperGLUE-SL subtask families."""
 
@@ -657,19 +534,21 @@ class SuperglueConverter(TaskConverter):
         if entry.source.kind != "raw":
             raise ValueError(f"superglue only supports source.kind='raw'; got {entry.source.kind!r} for {key}.")
 
-        with ExitStack() as stack:
-            # locate the subtask folder, on disk or inside the variant's zip
-            bundle = roots.raw / entry.source.keys[0]
-            variant_root = _find_variant_root(bundle, variant, stack)
-            subtask_dir = _find_subtask_dir(variant_root, subtask)
-            if subtask_dir is None:
-                raise FileNotFoundError(f"Subtask directory {subtask!r} not found under {variant_root}.")
+        # locate the subtask folder inside the variant's zip
+        archive = roots.raw / entry.source.keys[0] / VARIANT_ZIPS[variant]
+        if not archive.is_file():
+            raise FileNotFoundError(f"SuperGLUE {variant!r} zip not found: {archive}")
+        with zipfile.ZipFile(archive) as bundle:
+            subtask_dir = zipfile.Path(bundle) / _ZIP_SUBTASK_PARENT / subtask
+            if not subtask_dir.is_dir():
+                raise FileNotFoundError(f"Subtask folder {_ZIP_SUBTASK_PARENT}/{subtask} not found in {archive}.")
 
             # convert each labelled source file's records
             allow = label_allow_set(entry)
             for split, outputs in _route_source_splits(splits):
-                src_path = _source_path_for_split(subtask_dir, split)
-                if src_path is None:
+                # the unlabelled source `test` file is never read
+                src_path = subtask_dir / f"{split}.jsonl"
+                if not src_path.exists():
                     logger.warning("No source file for split %r of %s in %s; skipping split.", split, key, subtask_dir)
                     continue
 

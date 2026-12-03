@@ -6,7 +6,6 @@ import pytest
 
 from slm4ie.data.extract.extractors.macocu import MacocuExtractor
 
-pytestmark = pytest.mark.dependency_groups("data")
 
 _SAMPLE_XML = """\
 <?xml version="1.0" encoding="UTF-8"?>

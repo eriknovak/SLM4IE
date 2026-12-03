@@ -2,13 +2,10 @@
 
 from pathlib import Path
 
-import pytest
 
 from slm4ie.data.extract.extractors import get_extractor
 from slm4ie.data.extract.extractors.tsv import TsvExtractor  # noqa: F401  (registers "tsv")
 from slm4ie.data.schema import Document
-
-pytestmark = pytest.mark.dependency_groups()
 
 
 def _extract(tmp_path: Path, content: str, metadata: dict | None = None) -> list[Document]:

@@ -1,12 +1,10 @@
 """Tests for slm4ie/tokenizers/hf_export.py (HuggingFace export + offsets)."""
 
-import dataclasses
 import json
 from pathlib import Path
 
 import pytest
 
-import slm4ie.tokenizers.backends  # noqa: F401  (registers backends)
 from slm4ie.tokenizers.base import TrainContext
 from slm4ie.tokenizers.config import ExportTarget
 from slm4ie.tokenizers.hf_export import (
@@ -20,9 +18,8 @@ from slm4ie.tokenizers.hf_export import (
     to_hf,
 )
 from slm4ie.tokenizers.morphology import MorphLexicon, _add_to_lexicon, segment_form
-from slm4ie.tokenizers.registry import get_tokenizer
+from slm4ie.tokenizers.backends import TOKENIZERS
 
-pytestmark = pytest.mark.dependency_groups("tokenizers")
 
 _LEXICON_ENTRIES = [
     ("hiša", "hiša", "Ncfsn"),
@@ -84,7 +81,7 @@ def _train_artifact(name: str, tmp_path: Path) -> Path:
     Returns:
         Path: The artifact directory.
     """
-    tokenizer = get_tokenizer(name)()
+    tokenizer = TOKENIZERS[name]()
     tokenizer.train(_CORPUS, 160, config=TrainContext(special_tokens=_SPECIAL, lexicon=_lexicon()))
     tokenizer.save(tmp_path)
     return tmp_path
@@ -181,7 +178,7 @@ class TestParityTies:
         artifact = _train_artifact(name, tmp_path)
         written = save_pretrained_dir(artifact, target=_MODERNBERT)
         ids = AutoTokenizer.from_pretrained(str(written))(_TEXT, add_special_tokens=False)["input_ids"]
-        monkeypatch.setattr(get_tokenizer(name), "encode_ids", lambda self, text: reorder(ids))
+        monkeypatch.setattr(TOKENIZERS[name], "encode_ids", lambda self, text: reorder(ids))
         return artifact, written
 
     def test_unigram_split_with_equal_score_passes(self, tmp_path: Path, monkeypatch):
@@ -324,7 +321,7 @@ class TestMorphPieceExport:
 
 
 class TestSweepExport:
-    """export_sweep_runs exports each run per target, checked, skippable and summarised."""
+    """export_sweep_runs exports each run per target, checked and skippable."""
 
     @staticmethod
     def _sweep(tmp_path: Path, names: list[str]) -> Path:
@@ -332,7 +329,7 @@ class TestSweepExport:
 
         Args:
             tmp_path: Test directory.
-            names: Registry keys to train.
+            names: Tokenizer names to train.
 
         Returns:
             Path: The output root holding `<name>-160/` per backend.
@@ -349,147 +346,57 @@ class TestSweepExport:
         Args:
             root: Sweep output root.
             keys: Run keys to export.
-            force: Rewrite complete exports.
+            force: Rewrite existing exports.
 
         Returns:
             The export outcome.
         """
         texts = [*dict.fromkeys(_CORPUS), _TEXT]
-        return export_sweep_runs(root, keys, [_MODERNBERT], texts, root / "_reports" / "export-summary.json", force)
+        return export_sweep_runs(root, keys, [_MODERNBERT], texts, force)
 
-    def test_writes_target_dir_and_summary_record(self, tmp_path: Path):
-        """An export lands in `hf-<target>/` and its summary record names the cls and sep ids."""
+    def test_writes_target_dir_with_special_token_ids(self, tmp_path: Path):
+        """An export lands in `hf-<target>/`, and its tokenizer config gives the cls and sep ids."""
         root = self._sweep(tmp_path, ["bpe"])
         summary = self._export(root, ["bpe-160"])
-        record = json.loads((root / "_reports" / "export-summary.json").read_text())["bpe-160/modernbert"]
-        vocab = json.loads((root / "bpe-160" / "hf-modernbert" / "tokenizer.json").read_text())["model"]["vocab"]
+        export_dir = root / "bpe-160" / "hf-modernbert"
+        vocab = json.loads((export_dir / "tokenizer.json").read_text())["model"]["vocab"]
+        added = json.loads((export_dir / "tokenizer_config.json").read_text())["added_tokens_decoder"]
+        ids = {token["content"]: int(token_id) for token_id, token in added.items()}
         assert summary.exported == ["bpe-160/modernbert"]
-        assert record["status"] == "exported"
-        assert record["special_token_ids"]["cls_token"] == vocab["<s>"]
-        assert record["special_token_ids"]["sep_token"] == vocab["</s>"]
+        assert (ids["<s>"], ids["</s>"]) == (vocab["<s>"], vocab["</s>"])
 
-    def test_complete_export_is_skipped_unless_forced(self, tmp_path: Path):
-        """A second export skips a complete directory; `force` rewrites it."""
+    def test_existing_export_is_skipped_unless_forced(self, tmp_path: Path):
+        """A second export skips an existing directory; `force` rewrites it."""
         root = self._sweep(tmp_path, ["bpe"])
         self._export(root, ["bpe-160"])
         assert self._export(root, ["bpe-160"]).skipped == ["bpe-160/modernbert"]
         assert self._export(root, ["bpe-160"], force=True).exported == ["bpe-160/modernbert"]
 
     def test_morphpiece_exports_with_the_other_backends(self, tmp_path: Path):
-        """MorphPiece exports and is recorded like a fast backend, its skip working the same way."""
+        """MorphPiece exports like a fast backend, its skip working the same way."""
         root = self._sweep(tmp_path, ["bpe", "morphpiece"])
         summary = self._export(root, ["morphpiece-160", "bpe-160"])
-        record = json.loads((root / "_reports" / "export-summary.json").read_text())["morphpiece-160/modernbert"]
         assert (summary.exported, summary.failed) == (["morphpiece-160/modernbert", "bpe-160/modernbert"], [])
-        assert record["status"] == "exported"
         assert self._export(root, ["morphpiece-160"]).skipped == ["morphpiece-160/modernbert"]
 
-    def test_failed_id_check_leaves_no_complete_export(self, tmp_path: Path, monkeypatch):
-        """A run whose ids differ is reported failed and leaves neither the export nor its partial folder."""
-        root = self._sweep(tmp_path, ["bpe"])
-        monkeypatch.setattr(get_tokenizer("bpe"), "encode_ids", lambda self, text: [])
-        summary = self._export(root, ["bpe-160"])
-        assert summary.failed == ["bpe-160/modernbert"]
+    def test_failed_id_check_leaves_no_export(self, tmp_path: Path, monkeypatch):
+        """A run whose ids differ fails alone: it leaves no export or partial folder, and the next run exports."""
+        root = self._sweep(tmp_path, ["bpe", "wordpiece"])
+        monkeypatch.setattr(TOKENIZERS["bpe"], "encode_ids", lambda self, text: [])
+        summary = self._export(root, ["bpe-160", "wordpiece-160"])
+        assert (summary.failed, summary.exported) == (["bpe-160/modernbert"], ["wordpiece-160/modernbert"])
         assert not (root / "bpe-160" / "hf-modernbert").exists()
         assert not (root / "bpe-160" / "hf-modernbert.partial").exists()
 
-    def test_export_missing_a_written_file_is_exported_again(self, tmp_path: Path):
-        """A folder that lost a file its lineage lists is exported again instead of skipped."""
+    def test_failed_reexport_keeps_the_earlier_export(self, tmp_path: Path, monkeypatch):
+        """A forced re-export that fails its id check leaves the earlier directory in place."""
         root = self._sweep(tmp_path, ["bpe"])
         self._export(root, ["bpe-160"])
-        (root / "bpe-160" / "hf-modernbert" / "tokenizer.json").unlink()
-        assert self._export(root, ["bpe-160"]).exported == ["bpe-160/modernbert"]
-
-    def test_reevaluated_run_is_skipped(self, tmp_path: Path):
-        """Rewriting a run's evaluation metrics leaves its digest unchanged, so the export is skipped."""
-        root = self._sweep(tmp_path, ["bpe"])
-        self._export(root, ["bpe-160"])
-        (root / "bpe-160" / "metrics.json").write_text('{"fertility": 1.5}')
-        assert self._export(root, ["bpe-160"]).skipped == ["bpe-160/modernbert"]
-
-    @staticmethod
-    def _retrain(artifact_dir: Path) -> None:
-        """Change an artifact file the way a retraining would, so its digest changes.
-
-        Args:
-            artifact_dir: The trained artifact directory.
-        """
-        meta_path = artifact_dir / "metadata.json"
-        meta_path.write_text(json.dumps({**json.loads(meta_path.read_text()), "retrained": True}))
-
-    @staticmethod
-    def _record(root: Path, entry: str) -> dict:
-        """Read one record of the export summary.
-
-        Args:
-            root: Sweep output root.
-            entry: `<run key>/<target name>`.
-
-        Returns:
-            The summary record.
-        """
-        return json.loads((root / "_reports" / "export-summary.json").read_text())[entry]
-
-    def test_record_digests_match_after_export(self, tmp_path: Path):
-        """A fresh export records the same digest for its folder and the trained artifact."""
-        root = self._sweep(tmp_path, ["bpe"])
-        self._export(root, ["bpe-160"])
-        record = self._record(root, "bpe-160/modernbert")
-        assert record["export_digest"] == record["artifact_digest"]
-
-    def test_retrained_artifact_is_exported_again_without_force(self, tmp_path: Path):
-        """A changed artifact makes the next normal run export again instead of skipping."""
-        root = self._sweep(tmp_path, ["bpe"])
-        self._export(root, ["bpe-160"])
-        self._retrain(root / "bpe-160")
-        assert self._export(root, ["bpe-160"]).exported == ["bpe-160/modernbert"]
-
-    def test_changed_target_is_exported_again_without_force(self, tmp_path: Path):
-        """Changed target settings make the next normal run export again."""
-        root = self._sweep(tmp_path, ["bpe"])
-        self._export(root, ["bpe-160"])
-        longer = dataclasses.replace(_MODERNBERT, model_max_length=1024)
-        summary = export_sweep_runs(root, ["bpe-160"], [longer], [_TEXT], root / "_reports" / "export-summary.json")
-        assert summary.exported == ["bpe-160/modernbert"]
-
-    def test_failed_reexport_keeps_old_folder_marked_stale(self, tmp_path: Path, monkeypatch):
-        """A failed re-export keeps the earlier folder, recorded as stale with differing digests."""
-        root = self._sweep(tmp_path, ["bpe"])
-        self._export(root, ["bpe-160"])
-        self._retrain(root / "bpe-160")
-        monkeypatch.setattr(get_tokenizer("bpe"), "encode_ids", lambda self, text: [])
-        summary = self._export(root, ["bpe-160"])
-        record = self._record(root, "bpe-160/modernbert")
+        monkeypatch.setattr(TOKENIZERS["bpe"], "encode_ids", lambda self, text: [])
+        summary = self._export(root, ["bpe-160"], force=True)
         assert summary.failed == ["bpe-160/modernbert"]
         assert (root / "bpe-160" / "hf-modernbert" / "tokenizer.json").exists()
-        assert record["status"] == "stale"
-        assert record["export_digest"] != record["artifact_digest"]
-
-    def test_skipped_export_without_record_is_recorded(self, tmp_path: Path):
-        """A complete export missing from a deleted summary is listed again when skipped."""
-        root = self._sweep(tmp_path, ["bpe"])
-        self._export(root, ["bpe-160"])
-        (root / "_reports" / "export-summary.json").unlink()
-        self._export(root, ["bpe-160"])
-        records = json.loads((root / "_reports" / "export-summary.json").read_text())
-        assert records["bpe-160/modernbert"]["status"] == "exported"
-
-    def test_unreadable_export_fails_alone(self, tmp_path: Path):
-        """A complete export that cannot be loaded fails that run, and the other run still exports."""
-        root = self._sweep(tmp_path, ["bpe", "wordpiece"])
-        self._export(root, ["bpe-160"])
-        (root / "bpe-160" / "hf-modernbert" / "tokenizer.json").write_text("not json")
-        summary = self._export(root, ["bpe-160", "wordpiece-160"])
-        assert (summary.failed, summary.exported) == (["bpe-160/modernbert"], ["wordpiece-160/modernbert"])
-        assert self._record(root, "bpe-160/modernbert")["status"] == "failed"
-
-    def test_summary_keeps_records_of_other_runs(self, tmp_path: Path):
-        """Exporting one run keeps the summary records of runs exported earlier."""
-        root = self._sweep(tmp_path, ["bpe", "wordpiece"])
-        self._export(root, ["bpe-160"])
-        self._export(root, ["wordpiece-160"])
-        records = json.loads((root / "_reports" / "export-summary.json").read_text())
-        assert set(records) == {"bpe-160/modernbert", "wordpiece-160/modernbert"}
+        assert not (root / "bpe-160" / "hf-modernbert.partial").exists()
 
 
 class TestReadParityTexts:

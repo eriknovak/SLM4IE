@@ -10,8 +10,7 @@ positional entry keys, or `--all`.
     check  read a finished output back and verify it against its manifest
 
 The output formats are pluggable (`mds` for ModernBERT's non-streaming loader,
-`mds-streaming` for its streaming loader, `parquet` for HuggingFace `datasets`),
-chosen per entry. The tokenizer is an export of `sweep_tokenizers.py export`.
+`parquet` for HuggingFace `datasets`), chosen per entry. The tokenizer is an export of `sweep_tokenizers.py export`.
 
 Examples:
     Convert the ModernSloBERT entry, then check it:

@@ -28,7 +28,6 @@ from slm4ie.data.tasks.run import (
     TaskConverter,
     assign_source_split,
     label_allow_set,
-    register_converter,
 )
 
 # ===============================
@@ -53,7 +52,6 @@ SOURCE_SPLITS: dict[str, tuple[str, ...]] = {
 # ===============================
 
 
-@register_converter("si_nli")
 class SiNliConverter(TaskConverter):
     """Converter for SI-NLI: train kept, the labelled dev hash-split into val and test."""
 

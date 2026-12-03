@@ -39,7 +39,7 @@ from typing import Any
 
 from lxml import etree
 
-from slm4ie.data.extract.extractors import FileBasedExtractor, register_extractor
+from slm4ie.data.extract.extractors import BaseExtractor, register_extractor
 from slm4ie.data.extract.extractors.assembly import positional_doc_id, relative_unit
 from slm4ie.data.schema import Document
 
@@ -110,7 +110,7 @@ def _doc_metadata(doc_elem: "etree._Element") -> dict[str, Any]:
 # ===============================
 
 
-class MacocuExtractor(FileBasedExtractor):
+class MacocuExtractor(BaseExtractor):
     """Extracts Documents from MaCoCu monolingual XML files.
 
     Recursively discovers .xml files under the given input directory.

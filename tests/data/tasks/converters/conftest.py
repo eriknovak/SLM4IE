@@ -62,7 +62,6 @@ def convert_raw(tmp_path: Path) -> Callable[..., dict[str, list[dict[str, Any]]]
             "source": {"kind": "raw", "keys": [source]},
             "splits": dict(ALL_SPLITS),
             "labels": None,
-            "suite": None,
             "language": "sl",
             "license": "cc-by-4.0",
             "converter": converter,

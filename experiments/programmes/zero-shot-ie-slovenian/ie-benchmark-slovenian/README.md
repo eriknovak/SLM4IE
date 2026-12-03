@@ -441,6 +441,8 @@ concluded: 2026-11-17
   - **Service** the MLflow server at localhost:5555
   - **Data** the CLARIN.SI downloads of ssj500k 2.3, SUK 1.1 and Janes-Tag 3.0, and SlavicNER at commit 2c72947, under data/raw/
 
+Note added 2026-12-02: the transformers backend, its peak-memory metric and each model's `transformers` block were removed from main (#93). No scored run used them; the commands below run the vllm and Claude backends, which remain. The `get_backend` function that step 4 of [M2] cites became the `BACKENDS` backend registry in `slm4ie/evaluation/backends/__init__.py`.
+
 ```bash
 export MLFLOW_TRACKING_URI=http://localhost:5555   # the shared server
 cd "$(git rev-parse --show-toplevel)"   # the repository root

@@ -200,16 +200,9 @@ they do not fail it. The MLflow funnel and the lock file leave them out. A
 deletes them before the build. A pruned dataset that is selected again is
 rebuilt like any missing unit.
 
-**Adopting sentinels from before lineage tracking.** `run` refuses to start
-while legacy sentinels remain. `status --adopt` reads each legacy unit once,
-checks it, computes its document digest and rewrites its sentinel, so a corpus
-built earlier becomes current without a rebuild. Units failing the check are
-recorded as such and are the only ones the next run rebuilds. Adoption reads
-the whole corpus and every extracted file once, with one sequential reader
-feeding `--max-workers` parsing processes, so a spinning disk streams instead
-of seeking between files. Units that already carry lineage but a stage version
-from before code hashes only get the current code version recorded — no read —
-on the claim that the code as it stands built them.
+**Sentinels from before lineage tracking.** A sentinel written before lineage
+tracking lacks the stage version and input digest, so its unit reads as stale
+and the next run rebuilds it.
 
 ## Per-dataset overrides
 
@@ -332,9 +325,6 @@ uv run python scripts/curate_pretraining_corpus.py run --config "$CURATION" --al
 # Exits 1 when anything is stale.
 uv run python scripts/curate_pretraining_corpus.py status --config "$CURATION"
 
-# One-off: adopt sentinels written before lineage tracking, without a rebuild.
-uv run python scripts/curate_pretraining_corpus.py status --config "$CURATION" --adopt --max-workers 16
-
 # Run only one stage. Downstream units see its new document digest and
 # rebuild on the next --all, unless its documents came out the same.
 uv run python scripts/curate_pretraining_corpus.py run --config "$CURATION" --all --stage quality
@@ -346,7 +336,7 @@ uv run python scripts/curate_pretraining_corpus.py run --config "$CURATION" --al
 # Single dataset, or a subset: runs the scoped stages for those keys only.
 uv run python scripts/curate_pretraining_corpus.py run --config "$CURATION" kzb solar
 
-# Parallelism. Default is 1 (serial). 0 = cpu_count // 2. --tasks is an alias.
+# Parallelism. Default is 1 (serial). 0 = cpu_count // 2.
 uv run python scripts/curate_pretraining_corpus.py run --config "$CURATION" --all --max-workers 8
 uv run python scripts/curate_pretraining_corpus.py run --config "$CURATION" --all --max-workers 0
 
@@ -395,81 +385,3 @@ dropped document under the first floor it failed
 left, in its per-task stats under `_logs/sentence_dedup/3_filter/`, which the
 MLflow run uploads. The two dedup blocks accept only their known keys, so a
 misspelt floor fails at load.
-
-## Diagnosing foreign-language leakage
-
-The word tables surface English function words at well under 1% of mass. The
-`diagnose` subcommand says where that residue lives: whole foreign documents
-that slipped past the language stage, which a config change can tighten, or
-English passages embedded in Slovenian documents, which the project accepts.
-
-```bash
-uv run python scripts/curate_pretraining_corpus.py diagnose --config "$CURATION" \
-    --candidates sl,en,de,hr,sr,it,fr
-```
-
-It samples the finished corpus and writes nothing. Narrowing `--candidates` to
-the likely confounders is much faster than the config's full European set and
-still separates Slovenian from English. `--base-dir` points it at a stage other
-than the final corpus; `--per-dataset` and `--max-shards-per-dataset` size the
-sample.
-
-## Sampling what each stage kept and dropped
-
-Every stage writes only the documents it keeps, so its drops exist on disk only
-as the difference between its output and its input. The `sample` subcommand
-reconstructs that difference and draws a balanced sample from it, so each
-stage's decisions can be judged rather than assumed.
-
-```bash
-uv run python scripts/curate_pretraining_corpus.py sample --config "$CURATION" \
-    --out data/experiments/data/<category>/<slug>/interim/sample.jsonl \
-    --all --max-workers 12
-```
-
-The strata are `dataset x stage x decision`, where the decision is `kept` (the
-document is in the stage's output) or `dropped` (it is in the stage's input but
-not its output). `--per-cell` sets how many documents each cell holds (40),
-`--max-chars` how much of each document is written (2,000), and `--seed` makes
-the draw reproducible. One row is written per document, listing every cell it
-was drawn into, so a document kept by several stages is judged once.
-
-A stage does not keep its documents in the shard they arrived in, so no output
-shard can be set against an input shard opposite it, and position pairs them
-wrongly: `culturax` alone redistributes every document between `01_language`
-and `02_spam`. Deciding what a stage dropped therefore needs the stage's whole
-output. Each cell reads all of it once — that gives both the kept sample and an
-index of surviving ids, held as one 64-bit hash per document — and then reads
-input shards, where any document the index does not know was dropped.
-`--shards-per-cell` (3 by default, 0 for all) bounds only that second read, so
-the cost is one pass over each stage plus a few input shards.
-
-Two caveats. A source whose document ids are not unique reports fewer drops than
-it made, because a dropped document sharing an id with a surviving one reads as
-a survivor — `coleslaw` is such a source. And only datasets present in the final
-corpus are sampled: sources excluded from the build, or dropped entirely by a
-stage, are not part of the roster.
-
-## Measuring overlap between extracted corpora
-
-`overlap` measures how far the extracted corpora share documents, the evidence
-behind the measured verdicts in the
-[containment map](datasets.md#containment-map). It reads `extracted/` only and
-writes `overlap.csv` plus per-corpus hash arrays to `--out-dir`; nothing goes to
-MLflow.
-
-```bash
-uv run python scripts/curate_pretraining_corpus.py overlap --config "$CURATION" \
-    --out-dir <scratch>/overlap --max-workers 20 fineweb2 c4 cc100 hplt
-```
-
-Each row is an ordered pair `(a, b)`. `url_share` is the share of `a`'s distinct
-normalised URLs (scheme, `www.`, fragment, tracking parameters and trailing
-slash dropped) found in `b`, for corpora that record a URL. `text_share` is the
-share of `a`'s sentence units found anywhere in `b`: a unit is a sentence
-reduced to its lowercased word tokens, at least 40 characters, so tokenised and
-plain extractions compare equal. `a` contributes a seeded sample of
-`--sample-docs` documents (1M); both sides keep the same seeded 1-in-
-`--keep-one-in` (16) slice of units by hash, which keeps the estimate unbiased.
-Boilerplate sentences repeated across sites count as shared, so web pairs read
-somewhat high.

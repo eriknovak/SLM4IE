@@ -15,7 +15,6 @@ from slm4ie.data.tasks.run import ConvertContext, convert_entry, convert_tasks
 from slm4ie.data.tasks.converters import superglue
 from slm4ie.data.tasks.converters.superglue import DEFAULT_VARIANT, SuperglueConverter, coerce_bool
 
-pytestmark = pytest.mark.dependency_groups()
 
 #: The repository's task registry, whose label lists the converter must honour.
 TASKS_YAML = Path(__file__).parents[4] / "configs" / "data" / "tasks.yaml"
@@ -52,20 +51,6 @@ SUBTASK_FIXTURES: dict[str, dict[str, Any]] = {
         "bad_labels": [None, 2, "x", True],
     },
 }
-
-
-def _write_jsonl(path: Path, records: List[Dict[str, Any]]) -> None:
-    """Write *records* as JSONL to *path*, creating parents.
-
-    Args:
-        path: Destination path.
-        records: Records to serialize.
-    """
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8") as fh:
-        for r in records:
-            fh.write(json.dumps(r, ensure_ascii=False))
-            fh.write("\n")
 
 
 def _read_jsonl_gz(path: Path) -> List[Dict[str, Any]]:
@@ -121,7 +106,6 @@ def _write_tasks_yaml(
             "nli": "superglue",
             "qa": "superglue",
             "coref": "superglue",
-            "wsd": "superglue",
             "commonsense": "superglue",
         },
         "entries": {
@@ -130,7 +114,6 @@ def _write_tasks_yaml(
                 "source": {"kind": "raw", "keys": [bundle_key]},
                 "splits": splits,
                 "labels": labels,
-                "suite": "superglue_sl",
                 "language": "sl",
                 "license": "cc-by-4.0",
             },
@@ -139,26 +122,6 @@ def _write_tasks_yaml(
     config_path = tmp_path / "tasks.yaml"
     config_path.write_text(yaml.safe_dump(tasks_yaml))
     return config_path
-
-
-def _make_subtask_layout(
-    raw_dir: Path,
-    bundle_key: str,
-    subtask_dir: str,
-    splits: Dict[str, List[Dict[str, Any]]],
-) -> None:
-    """Build a fake SuperGLUE-SL subtask tree under the HumanT variant.
-
-    Args:
-        raw_dir: Root of the raw bundle directory.
-        bundle_key: Subdirectory under ``raw/`` holding the bundle.
-        subtask_dir: Canonical SuperGLUE subtask name (e.g. ``CB``).
-        splits: Mapping ``{split: [records]}`` written as
-            ``<bundle>/SuperGLUE-HumanT/<Subtask>/<split>.jsonl``.
-    """
-    variant_root = raw_dir / bundle_key / "SuperGLUE-HumanT"
-    for split, records in splits.items():
-        _write_jsonl(variant_root / subtask_dir / f"{split}.jsonl", records)
 
 
 def _convert(config_path: Path, key: str, variant: str = DEFAULT_VARIANT) -> dict[str, int] | None:
@@ -319,8 +282,11 @@ class TestDropsUnlabelledRecords:
     @pytest.mark.parametrize("key", sorted(SUBTASK_FIXTURES))
     def test_bad_labels_dropped(self, tmp_path: Path, key: str) -> None:
         """Only the record with a valid label is written, for every subtask."""
-        _make_subtask_layout(
-            tmp_path / "raw", "superglue_sl", SUBTASK_FIXTURES[key]["dir"], {"val": _records_with_labels(key)}
+        _write_zip_bundle(
+            tmp_path / "raw" / "superglue_sl",
+            "SuperGLUE-HumanT",
+            SUBTASK_FIXTURES[key]["dir"],
+            {"val": _records_with_labels(key)},
         )
         task, dataset = key.split("/")
         config_path = _write_tasks_yaml(tmp_path, "superglue_sl", task, dataset, _registry_labels(key))
@@ -331,7 +297,9 @@ class TestDropsUnlabelledRecords:
 
     def test_multirc_drops_only_the_unlabelled_answer(self, tmp_path: Path) -> None:
         """An unlabelled MultiRC answer is dropped; its passage's other answers stay."""
-        _make_subtask_layout(tmp_path / "raw", "superglue_sl", "MultiRC", {"val": [_multirc_passage([1, None, 0])]})
+        _write_zip_bundle(
+            tmp_path / "raw" / "superglue_sl", "SuperGLUE-HumanT", "MultiRC", {"val": [_multirc_passage([1, None, 0])]}
+        )
         config_path = _write_tasks_yaml(tmp_path, "superglue_sl", "qa", "multirc", [True, False])
         _convert(config_path, "qa/multirc")
 
@@ -341,12 +309,12 @@ class TestDropsUnlabelledRecords:
     def test_drop_count_logged(self, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
         """The drops are logged at warning with the entry key, the count and the source file."""
         records = _records_with_labels("qa/boolq")
-        _make_subtask_layout(tmp_path / "raw", "superglue_sl", "BoolQ", {"val": records})
+        _write_zip_bundle(tmp_path / "raw" / "superglue_sl", "SuperGLUE-HumanT", "BoolQ", {"val": records})
         config_path = _write_tasks_yaml(tmp_path, "superglue_sl", "qa", "boolq", [True, False])
         with caplog.at_level(logging.WARNING, logger=superglue.__name__):
             _convert(config_path, "qa/boolq")
 
-        source = tmp_path / "raw" / "superglue_sl" / "SuperGLUE-HumanT" / "BoolQ" / "val.jsonl"
+        source = tmp_path / "raw" / "superglue_sl" / "SuperGLUE-HumanT.zip" / "json" / "BoolQ" / "val.jsonl"
         warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
         assert any("qa/boolq" in m and f"dropped {len(records) - 1} " in m and str(source) in m for m in warnings)
 
@@ -357,7 +325,7 @@ class TestCountsLogged:
     def test_multirc_logs_labelled_passages(self, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
         """MultiRC logs its kept answers and the passages with at least one gold label."""
         passages = [_multirc_passage([1, 0]), _multirc_passage([None, None]), _multirc_passage([1, None])]
-        _make_subtask_layout(tmp_path / "raw", "superglue_sl", "MultiRC", {"val": passages})
+        _write_zip_bundle(tmp_path / "raw" / "superglue_sl", "SuperGLUE-HumanT", "MultiRC", {"val": passages})
         config_path = _write_tasks_yaml(tmp_path, "superglue_sl", "qa", "multirc", [True, False])
         with caplog.at_level(logging.INFO, logger=superglue.__name__):
             _convert(config_path, "qa/multirc")
@@ -378,7 +346,7 @@ class TestLabelsFromRegistry:
             subtask_dir, records = "MultiRC", [_multirc_passage([1, 0, None, "maybe", "true", 2, -1])]
         else:
             subtask_dir, records = SUBTASK_FIXTURES[key]["dir"], _records_with_labels(key)
-        _make_subtask_layout(tmp_path / "raw", "superglue_sl", subtask_dir, {"val": records})
+        _write_zip_bundle(tmp_path / "raw" / "superglue_sl", "SuperGLUE-HumanT", subtask_dir, {"val": records})
         task, dataset = key.split("/")
         labels = _registry_labels(key)
         config_path = _write_tasks_yaml(tmp_path, "superglue_sl", task, dataset, labels)
@@ -389,25 +357,11 @@ class TestLabelsFromRegistry:
         assert all(_is_allowed(row["label"], labels) for row in rows)
 
 
-class TestRegistryHasNoWic:
-    """WiC is in neither SuperGLUE-SL bundle, so the registry declares no entry for it."""
-
-    def test_wic_conversion_writes_nothing(self, tmp_path: Path) -> None:
-        """Asking for `wsd/wic` is refused before any split is written."""
-        registry = yaml.safe_load(TASKS_YAML.read_text())
-        registry["roots"] = {key: str(tmp_path / key) for key in ("extracted", "raw", "tasks")}
-        config_path = tmp_path / "tasks.yaml"
-        config_path.write_text(yaml.safe_dump(registry))
-        with pytest.raises(KeyError, match="wsd/wic"):
-            convert_tasks(config_path, entry_keys=["wsd/wic"], max_workers=1, mlflow_enabled=False)
-        assert not (tmp_path / "tasks").exists()
-
-
 class TestZipBundles:
-    """The downloaded zips are read in place when no unpacked directory exists."""
+    """The downloaded zips are read in place."""
 
     def test_missing_bundle_raises(self, tmp_path: Path) -> None:
-        """With neither a variant directory nor its zip, conversion raises FileNotFoundError."""
+        """Without the variant's zip, conversion raises FileNotFoundError."""
         config_path = _write_tasks_yaml(tmp_path, "superglue_sl", "nli", "cb", ["entailment", "neutral"])
         with pytest.raises(FileNotFoundError, match="SuperGLUE"):
             _convert(config_path, "nli/cb")
@@ -459,9 +413,9 @@ class TestConvertNli:
 
     def test_cb_records_match_schema(self, tmp_path: Path) -> None:
         """Converted CB records satisfy NliExample."""
-        _make_subtask_layout(
-            tmp_path / "raw",
-            "superglue_sl",
+        _write_zip_bundle(
+            tmp_path / "raw" / "superglue_sl",
+            "SuperGLUE-HumanT",
             "CB",
             {
                 "val": [
@@ -491,9 +445,9 @@ class TestConvertBoolq:
 
     def test_boolq_records_match_schema(self, tmp_path: Path) -> None:
         """Converted BoolQ records satisfy QaBooleanExample."""
-        _make_subtask_layout(
-            tmp_path / "raw",
-            "superglue_sl",
+        _write_zip_bundle(
+            tmp_path / "raw" / "superglue_sl",
+            "SuperGLUE-HumanT",
             "BoolQ",
             {
                 "val": [
@@ -519,9 +473,9 @@ class TestConvertMultirc:
 
     def test_multirc_flatten(self, tmp_path: Path) -> None:
         """Each answer becomes its own QaBooleanExample row."""
-        _make_subtask_layout(
-            tmp_path / "raw",
-            "superglue_sl",
+        _write_zip_bundle(
+            tmp_path / "raw" / "superglue_sl",
+            "SuperGLUE-HumanT",
             "MultiRC",
             {
                 "val": [
@@ -563,9 +517,9 @@ class TestSplitsFromLabelledSources:
         Args:
             tmp_path: pytest tmp_path root.
         """
-        _make_subtask_layout(
-            tmp_path / "raw",
-            "superglue_sl",
+        _write_zip_bundle(
+            tmp_path / "raw" / "superglue_sl",
+            "SuperGLUE-HumanT",
             "CB",
             {
                 "train": _cb_records("train", 40),
@@ -598,7 +552,7 @@ class TestSplitsFromLabelledSources:
     def test_repeated_source_idx_keeps_ids_unique(self, tmp_path: Path) -> None:
         """Records that repeat an `idx` within one source file still get distinct ids."""
         records = [{**record, "idx": 2} for record in _cb_records("val", 3)]
-        _make_subtask_layout(tmp_path / "raw", "superglue_sl", "CB", {"val": records})
+        _write_zip_bundle(tmp_path / "raw" / "superglue_sl", "SuperGLUE-HumanT", "CB", {"val": records})
         config_path = _write_tasks_yaml(tmp_path, "superglue_sl", "nli", "cb", ["entailment", "neutral"])
         _convert(config_path, "nli/cb")
 
@@ -634,7 +588,7 @@ class TestSplitsFromLabelledSources:
             passage["idx"] = idx
             passage["passage"]["text"] = f"passage {idx}"
             passages.append(passage)
-        _make_subtask_layout(tmp_path / "raw", "superglue_sl", "MultiRC", {"val": passages})
+        _write_zip_bundle(tmp_path / "raw" / "superglue_sl", "SuperGLUE-HumanT", "MultiRC", {"val": passages})
         config_path = _write_tasks_yaml(tmp_path, "superglue_sl", "qa", "multirc", [True, False])
         _convert(config_path, "qa/multirc")
 

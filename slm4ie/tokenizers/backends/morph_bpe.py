@@ -18,14 +18,12 @@ from collections.abc import Iterable
 from slm4ie.tokenizers.backends._hf_base import HfBackend, build_char_bpe_from_merges
 from slm4ie.tokenizers.base import TrainContext, keep_alphabet, split_words
 from slm4ie.tokenizers.bpe_core import learn_bpe
-from slm4ie.tokenizers.registry import register_tokenizer
 
 # ===============================
 # Tokenizer class
 # ===============================
 
 
-@register_tokenizer("morphbpe")
 class MorphBpeTokenizer(HfBackend):
     """MorphBPE: morpheme-constrained training, standard BPE inference.
 

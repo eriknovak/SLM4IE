@@ -6,7 +6,7 @@ import urllib.error
 import urllib.request
 from typing import Any
 
-from slm4ie.evaluation.backends.base import DEFAULT_SEED, MAX_NEW_TOKENS, ChatBackend, ChatResult, register_backend
+from slm4ie.evaluation.backends.base import DEFAULT_SEED, MAX_NEW_TOKENS, ChatBackend, ChatResult
 
 # ===============================
 # Defaults
@@ -26,12 +26,11 @@ SERVER_ERROR = 500
 # ===============================
 
 
-@register_backend("vllm")
 class VllmBackend(ChatBackend):
     """Chat through the vllm-service's `/v1/chat/completions`, with schema-constrained decoding.
 
-    Peak GPU memory is not reported: the service preallocates most of the GPU for every model,
-    so the memory in use says nothing about the model.
+    GPU memory is read from the service's startup log (`slm4ie.evaluation.memory`), not here: the
+    service preallocates most of the GPU for every model, so the memory in use says nothing.
 
     Args:
         model: The served model name from the service's `config.yaml` (e.g. `gemma4-12b`).

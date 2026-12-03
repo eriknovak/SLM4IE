@@ -7,8 +7,8 @@ LM pretraining. Library code lives in `slm4ie/tokenizers/`.
 The sweep is shared machinery, so its settings are a shared registry and this
 page only covers how to run it; an experiment that varies the sweep keeps its
 own dials under its slug's `configs/` and its findings in its record. Adding a
-tokenizer means a new `@register_tokenizer` backend under
-`slm4ie/tokenizers/backends/`, not a new script.
+tokenizer means a new class under `slm4ie/tokenizers/backends/`, listed in
+`TOKENIZERS` there, not a new script.
 
 ## What it trains
 
@@ -106,8 +106,6 @@ tokenizers/<name>-<vocab>/hf-<target>/
   tokenizer.json            vocabulary, normalizer, pre-tokenizer, template post-processor
   tokenizer_config.json     special-token roles and model_max_length
   special_tokens_map.json
-  export_lineage.json       digests of the trained artifact and the target settings, files written
-tokenizers/_reports/export-summary.json   one record per <run>/<target>
 ```
 
 A MorphPiece export has no `tokenizer.json`. In its place it holds the
@@ -131,21 +129,18 @@ score in float32, so it cannot tell such splits apart, and the `tokenizers`
 library may pick the other one; on very long documents such splits can differ
 by a token.
 
-An export is skipped while its lineage digests match the trained artifact and
-the target; retraining a run or editing a target exports it again, and
-`--force` exports regardless. When a re-export fails, the earlier directory is
-kept and its summary record says `stale`. Its `export_digest` (the artifact it
-was built from) and `artifact_digest` (the artifact now) differ when the run was
-retrained since that export. Every `exported` or `stale` record also gives the
-path, the vocabulary size and the id of each special token, which a training
-project's own config may need; a `failed` record gives the reason instead. An export run rewrites the records of the runs it selects and
-keeps the others, so `export --all` brings the whole summary up to date.
+The export is written to a partial directory and moved into place only after
+that check passes, so a failed export leaves no partial directory and keeps the
+one that was there. An existing export is skipped. Retraining a run deletes its
+exports, so the next `export` writes them again; after editing a target, pass
+`--force`. The command logs each export as exported, skipped or failed, with
+the reason for a failure.
 
 The special-token ids differ by backend, because SentencePiece reserves its own
 ids first: the Unigram runs give `<unk>` 0, `<s>` 1, `</s>` 2, `<pad>` 3 and
 `<mask>` 4, while the other backends give `<pad>` 0, `<unk>` 1, `<s>` 2, `</s>` 3
-and `<mask>` 4. Read the ids of each export from its summary record, for example
-for the special-token flags of ModernBERT's conversion scripts.
+and `<mask>` 4. Read the ids of each export from its `tokenizer_config.json`,
+for example for the special-token flags of ModernBERT's conversion scripts.
 
 The fast tokenizers expose `decode` and `return_offsets_mapping` natively. A slow
 tokenizer has no `return_offsets_mapping`, so MorphPiece exposes
@@ -154,10 +149,12 @@ the mechanism for aligning encoder predictions back to the original text.
 
 ## SLURM
 
-Batch scripts for cluster execution live under [`slurm/`](../slurm/):
+One batch script runs the `train`, `evaluate` or `export` step on a cluster
+node; its first argument names the step. Its resources fit `train`; pass
+shorter ones for the others:
 
 ```bash
-sbatch slurm/tokenizer_train.sbatch
-sbatch slurm/tokenizer_evaluate.sbatch
-sbatch slurm/tokenizer_export.sbatch
+sbatch slurm/tokenizer_sweep.sbatch train
+sbatch --time=04:00:00 --cpus-per-task=8 slurm/tokenizer_sweep.sbatch evaluate
+sbatch --time=01:00:00 --cpus-per-task=4 slurm/tokenizer_sweep.sbatch export
 ```

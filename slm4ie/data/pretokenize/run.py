@@ -14,7 +14,6 @@ import gzip
 import json
 import logging
 import shutil
-import time
 from collections import defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -43,10 +42,7 @@ logger = logging.getLogger(__name__)
 PARTIAL_DIR = "_partial"
 PARTS_DIR = "_parts"
 MANIFEST_FILE = "manifest.json"
-# the manifest section that changes with every run of the same output
-LAST_RUN_KEY = "last_run"
 SETTINGS_FILE = "_settings.json"
-INPUTS_FILE = "_inputs.json"
 # a corpus stage holds <dataset>/*.jsonl.gz
 INPUT_GLOBS = ("*.jsonl.gz",)
 # documents tokenized in one batch call
@@ -262,7 +258,7 @@ def part_marker(output_dir: Path, part: str) -> Path:
 # ===============================
 
 
-def convert_shard(shard_path: Path, part: str, entry: PretokenizeEntry, share: float) -> dict[str, Any]:
+def convert_shard(part: str, shard_path: Path, entry: PretokenizeEntry, share: float) -> dict[str, Any]:
     """Tokenize one input shard into one part per format and split.
 
     A complete part (its marker exists) is skipped and its counts returned. A
@@ -270,8 +266,8 @@ def convert_shard(shard_path: Path, part: str, entry: PretokenizeEntry, share: f
     split folder when every writer has closed, and only then marked complete.
 
     Args:
-        shard_path: A `*.jsonl.gz` file of the corpus stage.
         part: The part name; parts sort in input-shard order.
+        shard_path: A `*.jsonl.gz` file of the corpus stage.
         entry: The conversion settings.
         share: The validation share, as `resolve_validation_share` returns it.
 
@@ -376,9 +372,6 @@ def _settings(entry: PretokenizeEntry) -> dict[str, Any]:
 def _list_inputs(entry: PretokenizeEntry) -> list[tuple[str, int, int]]:
     """List the input shards with their sizes and document counts.
 
-    Counting documents decompresses every shard, so the counts are cached in
-    the output folder and reused while the shard paths and sizes match.
-
     Args:
         entry: The conversion settings.
 
@@ -388,31 +381,10 @@ def _list_inputs(entry: PretokenizeEntry) -> list[tuple[str, int, int]]:
     Raises:
         FileNotFoundError: If the corpus stage holds no shard.
     """
-    listing = shard_listing(entry.corpus_dir, globs=INPUT_GLOBS)
+    listing = shard_listing(entry.corpus_dir, globs=INPUT_GLOBS, with_rows=True)
     if not listing:
         raise FileNotFoundError(f"No input shards matching {INPUT_GLOBS} under {entry.corpus_dir}")
-    cache_path = entry.output_dir / INPUTS_FILE
-    cached = _read_json(cache_path)
-    if cached and [(path, size) for path, size, _ in cached] == [(path, size) for path, size, _ in listing]:
-        return [tuple(row) for row in cached]
-    counted = shard_listing(entry.corpus_dir, globs=INPUT_GLOBS, with_rows=True)
-    _write_json(cache_path, counted)
-    return counted
-
-
-def _convert_part(part: str, *, shard_path: Path, entry: PretokenizeEntry, share: float) -> dict[str, Any]:
-    """Run `convert_shard` with the part name first, as `run_parallel` calls it.
-
-    Args:
-        part: The part name.
-        shard_path: The input shard.
-        entry: The conversion settings.
-        share: The validation share.
-
-    Returns:
-        The part's result, as `convert_shard` returns it.
-    """
-    return convert_shard(shard_path, part, entry, share)
+    return listing
 
 
 def _sum_counts(results: list[dict[str, Any]]) -> dict[str, dict[str, dict[str, int]]]:
@@ -440,8 +412,6 @@ def _build_manifest(
     inputs_digest: str,
     inputs: list[tuple[str, int, int]],
     results: dict[str, dict[str, Any]],
-    converted: list[dict[str, Any]],
-    start: float,
 ) -> dict[str, Any]:
     """Assemble the manifest of a finished output.
 
@@ -452,15 +422,11 @@ def _build_manifest(
         inputs_digest: Digest of the input shard set.
         inputs: `(relative path, size, documents)` per input shard.
         results: Part results by part name, in input-shard order.
-        converted: Results of the parts this run converted, for the throughput.
-        start: `time.perf_counter()` when this run began.
 
     Returns:
-        The manifest, with counts per source and split, totals and the last run.
+        The manifest, with counts per source and split and their totals.
     """
     counts = _sum_counts(list(results.values()))
-    elapsed = time.perf_counter() - start
-    tokens = sum(split["tokens"] for splits in _sum_counts(converted).values() for split in splits.values())
     shards = [{"part": part, "path": path, "documents": rows} for part, (path, _, rows) in zip(results, inputs)]
     totals = {split: {key: sum(c[split][key] for c in counts.values()) for key in COUNT_KEYS} for split in SPLITS}
     return {
@@ -470,29 +436,22 @@ def _build_manifest(
         "inputs": {"digest": inputs_digest, "shards": shards},
         "counts": counts,
         "totals": totals,
-        LAST_RUN_KEY: {
-            "seconds": round(elapsed, 1),
-            "parts_converted": len(converted),
-            "parts_resumed": len(results) - len(converted),
-            "tokens_converted": tokens,
-            "tokens_per_second": round(tokens / elapsed) if elapsed else None,
-        },
     }
 
 
-def _log_summary(entry: PretokenizeEntry, manifest: dict[str, Any], log_dir: Path) -> None:
+def _log_summary(entry: PretokenizeEntry, manifest: dict[str, Any], resumed: int, log_dir: Path) -> None:
     """Log the run's closing line and write it to the run's log folder.
 
     Args:
         entry: The conversion settings.
         manifest: The manifest just written.
+        resumed: Parts an earlier run had finished, reused by this one.
         log_dir: The run's log folder, beside the per-shard logs.
     """
-    last_run, totals = manifest[LAST_RUN_KEY], manifest["totals"]
-    dropped = sum(totals[split]["dropped_chunks"] for split in SPLITS)
+    parts = len(manifest["inputs"]["shards"])
+    dropped = sum(manifest["totals"][split]["dropped_chunks"] for split in SPLITS)
     line = (
-        f"{entry.key}: {last_run['parts_converted']} parts converted, {last_run['parts_resumed']} resumed; "
-        f"{last_run['tokens_converted']} tokens in {last_run['seconds']} s ({last_run['tokens_per_second']} tokens/s); "
+        f"{entry.key}: {parts - resumed} parts converted, {resumed} resumed; "
         f"{dropped} chunks dropped below {entry.min_chunk_tokens} tokens"
     )
     logger.info("%s", line)
@@ -520,7 +479,6 @@ def convert_entry(entry: PretokenizeEntry, *, force: bool = False, max_workers: 
         ValueError: If unfinished parts were built with other settings and
             `force` is not set.
     """
-    start = time.perf_counter()
     if force:
         shutil.rmtree(entry.output_dir, ignore_errors=True)
 
@@ -551,13 +509,12 @@ def convert_entry(entry: PretokenizeEntry, *, force: bool = False, max_workers: 
         max_workers, len(parts), entry.workers.memory_per_worker_gb, label=f"pretokenize {entry.key}"
     )
     results, failures = run_parallel(
-        _convert_part,
+        convert_shard,
         list(parts),
         max_workers=workers,
         desc=f"pretokenize {entry.key}",
         kwargs_for=lambda part: {"shard_path": parts[part], "entry": entry, "share": share},
         log_dir=log_dir,
-        max_items_per_worker=entry.workers.max_items_per_worker,
     )
     if failures:
         return "failed", sorted(part for part, _ in failures)
@@ -568,20 +525,12 @@ def convert_entry(entry: PretokenizeEntry, *, force: bool = False, max_workers: 
     for name in entry.formats:
         for split in SPLITS:
             get_format(name).merge_parts(entry.output_dir / name / split, list(parts))
-    converted = [results[part] for part in parts if part not in resumed]
     manifest = _build_manifest(
-        entry,
-        settings=settings,
-        share=share,
-        inputs_digest=inputs_digest,
-        inputs=inputs,
-        results=results,
-        converted=converted,
-        start=start,
+        entry, settings=settings, share=share, inputs_digest=inputs_digest, inputs=inputs, results=results
     )
     _write_json(entry.output_dir / MANIFEST_FILE, manifest)
     shutil.rmtree(entry.output_dir / PARTIAL_DIR, ignore_errors=True)
-    _log_summary(entry, manifest, log_dir)
+    _log_summary(entry, manifest, len(resumed), log_dir)
     return "written", []
 
 

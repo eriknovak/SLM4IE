@@ -11,11 +11,18 @@ pytest.importorskip("transformers")
 
 from transformers import AutoTokenizer  # noqa: E402
 
-from slm4ie.evaluation.scoring import scorer_for  # noqa: E402
+from slm4ie.evaluation.scoring import (  # noqa: E402
+    score_choices,
+    score_extractive_qa,
+    score_keyphrases,
+    score_labels,
+    score_relations,
+    score_spans,
+    score_tags,
+)
 from slm4ie.finetune.heads import available_heads, get_head  # noqa: E402
 from tests.finetune.conftest import FIXTURES  # noqa: E402
 
-pytestmark = pytest.mark.dependency_groups("evaluation")
 
 # ===============================
 # Test Data
@@ -32,8 +39,16 @@ SHAPES = {
     "extractive_qa": None,
     "keyphrase": None,
 }
-# the setting a family's scorer takes beside the examples and predictions
-SCORER_OPTIONS = {"relation": {"gold_entities": True}}
+# the scorer each family's head must use, by the shape its predictions take
+FAMILY_SCORERS = {
+    "ner": score_spans,
+    "pos": score_tags,
+    **dict.fromkeys(("sentiment", "nli", "qa", "coref", "wsd", "entity_sentiment", "topic"), score_labels),
+    **dict.fromkeys(("commonsense", "reading_mc"), score_choices),
+    "relation": functools.partial(score_relations, gold_entities=True),
+    "extractive_qa": score_extractive_qa,
+    "keyphrase": score_keyphrases,
+}
 MAX_LENGTH = 16
 
 # ===============================
@@ -76,12 +91,10 @@ def test_score_equals_family_scorer_on_decoded_predictions(family, tiny_encoder)
 
     decoded = head.decode(examples, features, logits, labels)
 
-    assert head.score(examples, features, logits, labels) == scorer_for(family, **SCORER_OPTIONS.get(family, {}))(
-        examples, decoded
-    )
+    assert head.score(examples, features, logits, labels) == FAMILY_SCORERS[family](examples, decoded)
 
 
 @pytest.mark.parametrize("family", available_heads())
 def test_head_scorer_is_the_family_scorer(family):
-    """Every registered head scores with the scorer `scorer_for` returns for its family."""
-    assert _same_scorer(get_head(family).scorer, scorer_for(family, **SCORER_OPTIONS.get(family, {})))
+    """Every registered head scores with its family's scorer, with the same bound settings."""
+    assert _same_scorer(get_head(family).scorer, FAMILY_SCORERS[family])

@@ -234,7 +234,6 @@ def convert_tokenization_datasets(
         pool="process",
         kwargs_for=kwargs_for,
         log_dir=stamped_log_dir("tokenization"),
-        max_items_per_worker=config.workers.max_items_per_worker,
     )
 
     # summarise the outcome

@@ -164,20 +164,33 @@ class JsonlExtractor(BaseExtractor):
     `metadata:` config block (see the module docstring).
     """
 
-    def extract(
-        self,
-        input_dir: Path,
-        source: str,
-        domain: str,
-        metadata: dict[str, Any] | None = None,
-    ) -> Iterator[Document]:
-        """Yield Documents from all JSONL files under input_dir.
+    def iter_input_files(self, input_dir: Path) -> list[Path]:
+        """Return every .jsonl file under input_dir, searched recursively.
 
         Args:
-            input_dir: Directory containing .jsonl files (searched
-                recursively).
+            input_dir: Directory containing .jsonl files.
+
+        Returns:
+            The files in sorted order.
+        """
+        return sorted(input_dir.rglob("*.jsonl"))
+
+    def extract_files(
+        self,
+        files: list[Path],
+        source: str,
+        domain: str,
+        input_dir: Path,
+        metadata: dict[str, Any] | None = None,
+    ) -> Iterator[Document]:
+        """Yield Documents from the given JSONL files.
+
+        Args:
+            files: JSONL files to parse, in order.
             source: Dataset key assigned to every Document.
             domain: Domain label assigned to every Document.
+            input_dir: Dataset root, against which each file's unit name
+                for positional ids is taken.
             metadata: Optional `metadata:` config block. Recognized keys: `text_field` (record
                 field copied into `text`, default `text`), `id_field`
                 (record field kept as `doc_id`, default `doc_id`), and
@@ -197,8 +210,7 @@ class JsonlExtractor(BaseExtractor):
             [str(f) for f in metadata_fields_raw] if metadata_fields_raw is not None else None
         )
 
-        # parse every file in sorted order
-        files: list[Path] = sorted(input_dir.rglob("*.jsonl"))
+        # parse every file in order
         for filepath in files:
             unit = relative_unit(filepath, input_dir)
             yield from self._parse_file(filepath, unit, source, domain, text_field, id_field, metadata_fields)

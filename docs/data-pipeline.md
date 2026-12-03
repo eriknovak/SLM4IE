@@ -93,7 +93,6 @@ registry. A step without one assumes 8 GB, and the log says so:
 ```yaml
 workers:
   memory_per_worker_gb: 4        # peak memory of one worker, in GB
-  max_items_per_worker: 50       # optional: replace a worker after 50 items
 ```
 
 The mapping sits at the top level of `extract.yaml`, `tokenization.yaml`,
@@ -101,12 +100,6 @@ The mapping sits at the top level of `extract.yaml`, `tokenization.yaml`,
 rebuilds nothing). `pretokenize.yaml` keeps it in `defaults`, and an entry's
 own `workers:` replaces it. `configs/tokenizers/sweep.yaml` has one mapping per
 pool, `workers: {train: {...}, evaluate: {...}}`.
-
-`max_items_per_worker` replaces each pool worker after that many items, so
-memory that grows across items is returned to the system. It is off by
-default. Replaced workers start fresh instead of forking, so they re-import
-their modules. Curation and tokenizer evaluation reject it at load, since
-their pools cannot replace workers.
 
 Inside each worker of the shared process pool, the HuggingFace tokenizers'
 thread count (`RAYON_NUM_THREADS`) is set to the cores divided by the workers, so 20
@@ -194,9 +187,8 @@ uv run python scripts/prepare_datasets.py download --all --only-benchmarks
 # Download only pretraining corpora (`role: pretrain`, the default role)
 uv run python scripts/prepare_datasets.py download --all --exclude-benchmarks
 
-# Use a different YAML in configs/data/ — `--config-name benchmarks` reads
-# configs/data/benchmarks.yaml instead of the default `download.yaml`.
-uv run python scripts/prepare_datasets.py download --all --config-name benchmarks
+# Use a different catalog instead of the default `configs/data/download.yaml`
+uv run python scripts/prepare_datasets.py download --all --config path/to/catalog.yaml
 
 # Download four datasets in parallel (thread pool; default cap is 4)
 uv run python scripts/prepare_datasets.py download fineweb2 cc100 mc4 hplt --max-workers 4
@@ -221,8 +213,8 @@ uv run python scripts/prepare_datasets.py extract macocu_sl --force
 # Extract several datasets in parallel (process pool)
 uv run python scripts/prepare_datasets.py extract macocu_sl classla_web_sl kzb --max-workers 3
 
-# Use a different YAML in configs/data/ (without the .yaml suffix)
-uv run python scripts/prepare_datasets.py extract --all --config-name extract_dev
+# Use a different config instead of the default `configs/data/extract.yaml`
+uv run python scripts/prepare_datasets.py extract --all --config path/to/extract.yaml
 
 # Override the configured input/output directories from the CLI
 uv run python scripts/prepare_datasets.py extract --all \
@@ -282,7 +274,7 @@ declares:
 
 - `role` — `finetune_and_eval`, `held_out` or `finetune_only`; the registry, not directory placement, enforces train/test isolation across families. A `held_out` entry never writes a `train` split (records are re-bucketed, not dropped). A `finetune_only` entry keeps train, val and test for per-entry fine-tuning, yet counts as `held_out` in the isolation check, so no zero-shot training mix reads it.
 - `source` — `{kind: extracted, keys: […]}` for document-shaped sources joined via `extracted/`, or `{kind: raw, keys: […]}` for task-native bundles (SuperGLUE-SL) read straight from `raw/`. An extracted source may add `exclude: […]`: catalog keys whose documents are dropped by `doc_id` (`ner/suk` excludes `ssj500k`).
-- `splits`, `labels`, `suite`, `language`, `license`.
+- `splits`, `labels`, `language`, `license`.
 - `split_on` (optional) — assigns splits from a document metadata field for sources with a published split (`spans` and `pos` converters). Its `otherwise` may be one split or a list; documents that reach a list are hash-split across it by document id. `ner/slavicner` keeps US Election 2020 as test and hash-splits the other topics into train and val.
 
 Source isolation is checked when the registry loads, before anything is written:
@@ -355,10 +347,10 @@ converters write, the prediction shape every approach answers in, and one
 scoring function in [`slm4ie/evaluation/scoring.py`](../slm4ie/evaluation/scoring.py).
 A fine-tuned head, a GLiNER model, a System One model or a generative LLM is
 scored the same way once it turns its output into the family's prediction
-shape. `scorer_for(family)` returns a family's scorer; every scorer takes one
-split's examples and predictions, aligned by position, returns named scores in
-[0, 1], and raises naming the example id when a prediction is missing or has
-the wrong shape. A fine-tuning head decodes its logits into the same shape and
+shape. Each family has one public scorer, which its fine-tuning head names.
+Every scorer takes one split's examples and predictions, aligned by position,
+returns named scores in [0, 1], and raises naming the example id when a
+prediction is missing or has the wrong shape. A fine-tuning head decodes its logits into the same shape and
 scores through the same function, so its test score equals the shared one.
 
 | Family | Example schema (`schema.py`) | Prediction per example | Scores |
@@ -366,7 +358,7 @@ scores through the same function, so its test score equals the shared one.
 | `ner` | `NerExample` `{id, text, spans}` | list of spans `{start, end, label}` | `span_f1`, `span_relaxed_f1`, `span_partial_f1`, `span_macro_f1` |
 | `pos` | `PosExample` `{id, words, tags}` | one tag per word | `token_accuracy` |
 | `sentiment` | `SentimentExample` `{id, text, label}` | one label | `accuracy`, `macro_f1` |
-| `nli`, `qa`, `coref`, `wsd` | the SuperGLUE-SL TypedDicts | one label | `accuracy`, `macro_f1` |
+| `nli`, `qa`, `coref` | the SuperGLUE-SL TypedDicts | one label | `accuracy`, `macro_f1` |
 | `commonsense` | `CommonsenseCopaExample` `{id, premise, choice1, choice2, question, label}` | one choice index | `accuracy`, `macro_f1` |
 | `relation` | `RelationExample` `{id, text, entities, relations}` | list of relations `{head, tail, label}`, each end a span `{start, end, label}` | `relation_f1`, `relation_macro_f1`; end to end also `relation_boundary_f1` |
 | `entity_sentiment` | `EntitySentimentExample` `{id, text, mentions, entity_label, label}` | one label: `negative`, `neutral` or `positive` | `accuracy`, `macro_f1` |
@@ -379,13 +371,12 @@ The six families added for the benchmark collection, in more detail:
 
 - `relation` keeps the gold entity mentions (`{start, end, label, id}`) in every
   example and links them by mention id (`{head, tail, label}`). One entry
-  serves two settings. With gold entities (`scorer_for("relation",
-  gold_entities=True)`) a prediction labels pairs of gold mentions, and a
-  predicted span that is not a gold mention is an error. End to end
-  (`gold_entities=False`) a prediction must also find the mentions. Asking
-  for the relation scorer without the setting raises a `ValueError`. Strict F1
-  needs both spans, both entity labels and the relation label to match;
-  boundary F1 ignores the entity labels.
+  serves two settings, which `score_relations` takes as a required keyword.
+  With gold entities (`gold_entities=True`) a prediction labels pairs of gold
+  mentions, and a predicted span that is not a gold mention is an error. End
+  to end (`gold_entities=False`) a prediction must also find the mentions.
+  Strict F1 needs both spans, both entity labels and the relation label to
+  match; boundary F1 ignores the entity labels.
 - `entity_sentiment` carries one target entity, its mentions as character spans
   and its entity label.
 - `extractive_qa` gives each gold answer as `{text, start}`, the start a
