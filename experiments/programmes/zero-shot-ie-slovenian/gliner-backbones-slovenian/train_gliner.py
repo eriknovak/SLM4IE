@@ -23,7 +23,8 @@ Args:
     smoke --backbones KEY ...           backbones to smoke-test; the config's smoke list when omitted
     search --backbones KEY ...          backbones to tune; every backbone when omitted
     train --backbones KEY ...           backbones to train; every backbone when omitted
-    train --seed-set NAME               default (3 seeds) or compared (5 seeds, the pick's pair)
+    train --seed-set NAME               default (3 seeds) or compared (5 seeds, the pick's pair);
+                                        seeds with a finished run of the tier are skipped
     train --training-data NAME          pile-ner, or pile-ner+suk for the second comparison (M4)
     --config PATH                       the experiment config
     --data-dir PATH                     the experiment's data folder
@@ -79,6 +80,7 @@ from slm4ie.utils.mlflow import (
     log_metrics,
     log_params,
     mlflow_run,
+    resolve_tracking_uri,
     set_tags,
 )
 
@@ -754,6 +756,29 @@ def run_tags(variant: str, kind: str, tier: str) -> dict[str, str]:
     }
 
 
+def finished_run_names(tier: str) -> set[str]:
+    """List the names of this experiment's finished runs of one tier.
+
+    Args:
+        tier: The run tier tag.
+
+    Returns:
+        The run names; empty when the experiment does not exist yet.
+    """
+    import mlflow
+
+    client = mlflow.MlflowClient(resolve_tracking_uri(None))
+    experiment = client.get_experiment_by_name(MLFLOW_EXPERIMENT)
+    if experiment is None:
+        return set()
+    runs = client.search_runs(
+        [experiment.experiment_id],
+        filter_string=f"tags.tier = '{tier}' and attributes.status = 'FINISHED'",
+        max_results=10_000,
+    )
+    return {run.info.run_name for run in runs}
+
+
 def log_run_inputs(config: Mapping[str, Any], config_path: Path, params: Mapping[str, Any]) -> None:
     """Log a run's settings as params and the whole resolved config as an artifact.
 
@@ -1020,6 +1045,8 @@ def train(
 ) -> None:
     """Train each backbone at its study's best settings once per seed, save the model and its predictions.
 
+    A seed whose run of the same tier already finished is skipped, so a larger seed set adds only its new seeds.
+
     Args:
         config: The experiment config.
         config_path: Where the config was read from.
@@ -1048,9 +1075,19 @@ def train(
     variant_of = {PILE_NER: None, PILE_NER_SUK: SUK_ADDED_VARIANT}
     ensure_experiment(MLFLOW_EXPERIMENT)
 
-    for backbone, seed in worker_share([(backbone, seed) for backbone in backbones for seed in seeds], worker):
+    # name each run, and skip a seed this tier already trained so a larger seed set adds only its new seeds
+    planned = []
+    for backbone in backbones:
         variant = variant_of[training_data] or backbone
-        name = f"train-{backbone}-seed{seed}" if variant == backbone else f"train-{variant}-{backbone}-seed{seed}"
+        for seed in seeds:
+            name = f"train-{backbone}-seed{seed}" if variant == backbone else f"train-{variant}-{backbone}-seed{seed}"
+            planned.append((backbone, seed, variant, name))
+    finished = finished_run_names(tier)
+    for name in sorted(finished & {name for *_, name in planned}):
+        logger.info("skip %s: a finished %s run of it exists", name, tier)
+    planned = [run for run in planned if run[3] not in finished]
+
+    for backbone, seed, variant, name in worker_share(planned, worker):
         tags = {**run_tags(variant, "baseline", tier), "backbone": backbone, "seed": str(seed)}
 
         with mlflow_run(name, tags=tags):
