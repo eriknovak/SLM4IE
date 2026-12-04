@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import json
 import logging
-from pathlib import Path
 from typing import Any
 
 from slm4ie.data.pretokenize.config import PretokenizeEntry
@@ -140,8 +139,8 @@ def log_pretokenized(
         ml.log_metrics(_metrics(manifest))
         ml.log_artifact(manifest_path)
         # the corpus digest as the curation pipeline logs it, so the two runs link
-        corpus = Path(settings["corpus"])
-        ml.log_dataset_input(f"pretrain/{corpus.name}", corpus_digest(corpus), str(corpus), context="pretokenize")
+        corpus = entry.corpus_dir
+        ml.log_dataset_input(f"curated/{corpus.name}", corpus_digest(corpus), str(corpus), context="pretokenize")
         ml.log_dataset_input(f"pretokenized/{entry.key}", digest, str(entry.output_dir), context="produced")
     logger.info("Tracked %s as %s", entry.key, digest)
     return digest

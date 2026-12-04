@@ -26,7 +26,7 @@
 
 # --- Training corpus ----------------------------------------------------
 corpus:
-  root: /vault/data/SLM4IE/pretrain/06_sentence_dedup  # shared build of 2026-10-08
+  root: /vault/data/SLM4IE/curated/06_sentence_dedup  # shared build of 2026-10-08
   split:
     train_share: 0.8
   budget:
@@ -43,9 +43,9 @@ character_coverage: 0.9999        # 236 of 6,074 characters; 1.0 keeps every cha
 
 # --- Morphology ---------------------------------------------------------
 morphology:
-  sloleks_path: /vault/data/SLM4IE/tokenization/sloleks.jsonl.gz
-  sloleks_relations_path: /vault/data/SLM4IE/tokenization/sloleks_relations.jsonl.gz
-  inflection_path: /vault/data/SLM4IE/tokenization/sloleks_inflection.jsonl.gz
+  sloleks_path: /vault/data/SLM4IE/lexicons/sloleks.jsonl.gz
+  sloleks_relations_path: /vault/data/SLM4IE/lexicons/sloleks_relations.jsonl.gz
+  inflection_path: /vault/data/SLM4IE/lexicons/sloleks_inflection.jsonl.gz
   heldout_lexeme_share: 0.2
   min_stem_len: 2
 

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from datasets import load_dataset
 
-from slm4ie.data.download.config import DatasetConfig
+from slm4ie.data.datasets import DatasetConfig
 from slm4ie.data.download.run import DownloaderResult, _augment_with_note
 
 # ===============================

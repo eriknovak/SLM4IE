@@ -1,21 +1,30 @@
-"""The dataset catalog `configs/data/download.yaml` loaded into `DatasetConfig` entries."""
+"""The dataset catalog `configs/data/datasets.yaml` loaded into `DatasetConfig` entries.
+
+The download, extraction, curation, task and lexicons steps all read it:
+one entry per dataset, with its extraction settings in an `extract:` block.
+"""
 
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from slm4ie.utils.config import load_yaml
+from slm4ie.utils.parallel import WorkerSettings, parse_worker_settings
 
 # ===============================
 # Defaults
 # ===============================
 
-#: Allowed `role` values in the download catalog. Unrelated to the `role`
+#: Allowed `role` values in the dataset catalog. Unrelated to the `role`
 #: field in configs/data/tasks.yaml (`finetune_and_eval` | `held_out` |
 #: `finetune_only`).
 DATASET_ROLES = frozenset({"pretrain", "benchmark", "lexicon"})
 
 #: Entry fields that name other registry keys: full and partial inclusion.
 RELATIONS = ("contains", "overlaps")
+
+#: Settings every `extract:` block names.
+EXTRACT_FIELDS = ("extractor", "domain")
 
 #: Status of a catalog entry the pretraining selection keeps.
 SELECTED = "selected"
@@ -26,7 +35,7 @@ SELECTED = "selected"
 
 
 class ConfigError(Exception):
-    """Raised when dataset registry configuration is invalid.
+    """Raised when the dataset catalog is invalid.
 
     Carries an ordered list of human-readable problem descriptions
     so callers can present all issues at once instead of forcing
@@ -69,17 +78,15 @@ class DatasetConfig:
             filter which datasets to materialize. Distinct from the
             `role` field in configs/data/tasks.yaml, which governs
             task-split isolation.
-        tasks: Supported NLP tasks (e.g., POS, NER, SA, NLI). Empty
-            list for pretraining corpora.
-        publisher: Optional host the dataset is published on, for attribution
-            (e.g., 'clarin.si'). Purely descriptive; carries no
-            dispatch behaviour.
         contains: Registry keys whose documents this entry fully includes.
             Transitive: the pretraining selection keeps only the outermost
             enabled entry of a containment group.
         overlaps: Registry keys this entry shares part of its documents
             with (the same upstream crawl or source). Symmetric and never
             transitive; it only warns, dedup removes the shared text.
+        extract: Extraction settings (`extractor`, `domain` and the optional
+            `include` and `metadata`), or None for a dataset the extraction
+            step does not read.
     """
 
     key: str
@@ -93,10 +100,9 @@ class DatasetConfig:
     configs: list[str] | None = None
     note: str | None = None
     role: str = "pretrain"
-    tasks: list[str] = field(default_factory=list)
-    publisher: str | None = None
     contains: list[str] = field(default_factory=list)
     overlaps: list[str] = field(default_factory=list)
+    extract: dict[str, Any] | None = None
 
     @classmethod
     def from_dict(cls, key: str, data: dict) -> "DatasetConfig":
@@ -112,8 +118,9 @@ class DatasetConfig:
         Raises:
             ConfigError: If the entry is enabled and not manual but is
                 missing or has an empty `output_dir`, if `role` is not one
-                of the allowed values, or if `contains` / `overlaps` is not
-                a list of keys.
+                of the allowed values, if `contains` / `overlaps` is not a
+                list of keys, or if `extract` is not a mapping naming an
+                `extractor` and a `domain`.
         """
         # guard the output directory
         enabled = data.get("enabled", True)
@@ -133,6 +140,11 @@ class DatasetConfig:
             if not isinstance(keys, list) or not all(isinstance(k, str) and k for k in keys):
                 raise ConfigError([f"{key}: '{name}' must be a list of dataset keys"])
 
+        # validate the extraction settings
+        extract = data.get("extract")
+        if extract is not None and (not isinstance(extract, dict) or not all(extract.get(f) for f in EXTRACT_FIELDS)):
+            raise ConfigError([f"{key}: 'extract' must be a mapping with {' and '.join(map(repr, EXTRACT_FIELDS))}"])
+
         # build the entry
         return cls(
             key=key,
@@ -146,24 +158,35 @@ class DatasetConfig:
             configs=data.get("configs"),
             note=data.get("note"),
             role=role,
-            tasks=data.get("tasks", []),
-            publisher=data.get("publisher"),
             contains=relations["contains"],
             overlaps=relations["overlaps"],
+            extract=extract,
         )
 
 
 @dataclass
-class DownloadConfig:
-    """Resolved contents of `configs/data/download.yaml`.
+class DatasetCatalog:
+    """Resolved contents of `configs/data/datasets.yaml`.
 
     Attributes:
-        output_dir: Root the per-dataset raw subdirectories are created under.
+        raw_dir: Root the per-dataset raw subdirectories are created under.
+        extracted_dir: Directory the extracted datasets are written to.
         datasets: Every declared dataset keyed by its dataset key.
+        mlflow: MLflow tracking settings (`enabled`, `experiment`,
+            `tracking_uri`) for post-hoc extraction-build logging.
+        workers: Memory per worker of the extraction pool.
     """
 
-    output_dir: str
+    raw_dir: str
+    extracted_dir: str
     datasets: dict[str, DatasetConfig] = field(default_factory=dict)
+    mlflow: dict[str, Any] = field(default_factory=dict)
+    workers: WorkerSettings = field(default_factory=WorkerSettings)
+
+    @property
+    def extractions(self) -> dict[str, dict[str, Any]]:
+        """Extraction settings of every dataset that has them, in declaration order."""
+        return {key: spec.extract for key, spec in self.datasets.items() if spec.extract is not None}
 
 
 # ===============================
@@ -171,11 +194,11 @@ class DownloadConfig:
 # ===============================
 
 
-def load_download_config(config_path: Path) -> DownloadConfig:
+def load_dataset_catalog(config_path: Path) -> DatasetCatalog:
     """Load the dataset catalog from YAML.
 
-    If a sibling `*.local.yaml` overlay exists (e.g. `download.local.yaml`
-    next to `download.yaml`), it is deep-merged over the base config. The
+    If a sibling `*.local.yaml` overlay exists (e.g. `datasets.local.yaml`
+    next to `datasets.yaml`), it is deep-merged over the base config. The
     overlay is gitignored and holds secrets or ephemeral values (such as
     presigned download URLs) that must not be committed.
 
@@ -190,11 +213,12 @@ def load_download_config(config_path: Path) -> DownloadConfig:
         ConfigError: If an entry is malformed, or a `contains` / `overlaps`
             relation names an unknown key, the entry itself, or closes a
             `contains` cycle.
+        ValueError: If the `workers` section is malformed.
     """
     # load the catalog
     raw = load_yaml(config_path)
+    roots = raw.get("roots") or {}
 
-    output_dir = raw.get("output_dir", "data/raw")
     datasets: dict[str, DatasetConfig] = {}
 
     # parse and validate the entries
@@ -202,7 +226,13 @@ def load_download_config(config_path: Path) -> DownloadConfig:
         datasets[key] = DatasetConfig.from_dict(key, data)
     validate_relations(datasets)
 
-    return DownloadConfig(output_dir=output_dir, datasets=datasets)
+    return DatasetCatalog(
+        raw_dir=roots.get("raw", "data/raw"),
+        extracted_dir=roots.get("extracted", "data/extracted"),
+        datasets=datasets,
+        mlflow=raw.get("mlflow") or {},
+        workers=parse_worker_settings(raw.get("workers"), f"Dataset catalog {config_path}"),
+    )
 
 
 # ===============================

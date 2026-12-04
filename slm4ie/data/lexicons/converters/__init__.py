@@ -1,7 +1,7 @@
 """Reader backends for the tokenizer-quality datasets.
 
 Each module turns one raw lexicon download into tagged JSONL records; the
-`LEXICONS` map is the backend registry the run loop resolves dataset keys
+`CONVERTERS` map is the backend registry the run loop resolves dataset keys
 against. A new lexicon is a new module here plus one entry in that map.
 """
 
@@ -10,13 +10,13 @@ from pathlib import Path
 from typing import Any
 
 from slm4ie.data.archives import unpack_archives
-from slm4ie.data.tokenization.lexicons.morphscore import find_morphscore_csv, iter_morphscore_items
-from slm4ie.data.tokenization.lexicons.sloleks import iter_sloleks_dir
-from slm4ie.data.tokenization.lexicons.sloleks_inflection import (
+from slm4ie.data.lexicons.converters.morphscore import find_morphscore_csv, iter_morphscore_items
+from slm4ie.data.lexicons.converters.sloleks import iter_sloleks_dir
+from slm4ie.data.lexicons.converters.sloleks_inflection import (
     find_inflection_tsv,
     iter_inflection_segmentations,
 )
-from slm4ie.data.tokenization.lexicons.sloleks_relations import (
+from slm4ie.data.lexicons.converters.sloleks_relations import (
     find_word_relations_tsv,
     iter_word_relation_segmentations,
 )
@@ -171,7 +171,7 @@ def _read_morphscore_slovenian(raw_dir: Path) -> Iterator[dict[str, Any]]:
 # ===============================
 
 #: Registry mapping dataset key to the callable that reads its lexicon.
-LEXICONS: dict[str, Callable[[Path], Iterator[dict[str, Any]]]] = {
+CONVERTERS: dict[str, Callable[[Path], Iterator[dict[str, Any]]]] = {
     "sloleks": _read_sloleks,
     "sloleks_relations": _read_sloleks_relations,
     "sloleks_inflection": _read_sloleks_inflection,

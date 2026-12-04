@@ -108,7 +108,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = EXPERIMENTS.parent
 TABLES_DIR = HERE / "tables"
 FIGURES_DIR = HERE / "figures"
-EXTRACT_CONFIG = ROOT / "configs" / "data" / "extract.yaml"
+DATASETS_CONFIG = ROOT / "configs" / "data" / "datasets.yaml"
 
 # The validated build (D1) and the shared build tabled beside it, with the commit each was built at.
 BUILDS: dict[str, Path] = {
@@ -119,7 +119,7 @@ BUILDS: dict[str, Path] = {
     / "curation-thresholds-slovenian"
     / "interim"
     / "pretrain-loosened",
-    "baseline": ROOT / "data" / "pretrain",
+    "baseline": ROOT / "data" / "curated",
 }
 BUILD_COMMITS = {"loosened": "8e21f67", "baseline": "2ece205"}
 
@@ -928,21 +928,20 @@ def read_jsonl(path: Path) -> list[dict[str, Any]]:
         return [json.loads(line) for line in handle if line.strip()]
 
 
-def read_sources(extract_config: Path) -> dict[str, dict[str, str]]:
+def read_sources(datasets_config: Path) -> dict[str, dict[str, str]]:
     """Read each source's domain label and whether it may be redistributed.
 
     Args:
-        extract_config: `configs/data/extract.yaml`.
+        datasets_config: `configs/data/datasets.yaml`.
 
     Returns:
         `domain` and `access` (`open` or `gated`) per source.
     """
-    catalog = yaml.safe_load(extract_config.read_text(encoding="utf-8")) or {}
-    entries = catalog.get("datasets", catalog)
+    catalog = yaml.safe_load(datasets_config.read_text(encoding="utf-8"))
     return {
-        key: {"domain": entry["domain"], "access": entry.get("access", "open")}
-        for key, entry in entries.items()
-        if isinstance(entry, dict)
+        key: {"domain": entry["extract"]["domain"], "access": entry.get("access", "open")}
+        for key, entry in catalog["datasets"].items()
+        if "extract" in entry
     }
 
 
@@ -2515,7 +2514,7 @@ def main() -> None:
         return
 
     # tabulate the final size of every source in each build
-    sources = read_sources(EXTRACT_CONFIG)
+    sources = read_sources(DATASETS_CONFIG)
     builds = build_rows(BUILDS, sources)
     write_csv(TABLES_DIR / "dataset-builds-statistics.csv", builds)
     for build in BUILDS:

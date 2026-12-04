@@ -24,7 +24,7 @@ def _converted(tmp_path: Path, tokenizer_dir: Path, **overrides):
     """
     write_corpus(tmp_path / "corpus")
     entry = make_entry(tmp_path, tokenizer_dir, **overrides)
-    convert_entry(entry)
+    convert_entry(entry, max_workers=1)
     return entry
 
 

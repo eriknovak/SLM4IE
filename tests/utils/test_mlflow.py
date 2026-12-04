@@ -112,7 +112,7 @@ class TestUpsertAndLineage:
         mlflow_utils.ensure_experiment("slm4ie/data/test")
         with mlflow_utils.mlflow_run("build") as run:
             mlflow_utils.log_dataset_input(
-                "pretrain/06_sentence_dedup",
+                "curated/06_sentence_dedup",
                 "sha256:abc",
                 str(tmp_path),
                 context="produced",
@@ -120,7 +120,7 @@ class TestUpsertAndLineage:
             run_id = run.info.run_id
 
         logged = mlflow.get_run(run_id).inputs.dataset_inputs
-        assert [(d.dataset.name, d.dataset.digest) for d in logged] == [("pretrain/06_sentence_dedup", "sha256:abc")]
+        assert [(d.dataset.name, d.dataset.digest) for d in logged] == [("curated/06_sentence_dedup", "sha256:abc")]
 
     def test_log_dataset_input_truncates_long_digest(self, store, tmp_path: Path):
         """A full sha256 digest is truncated to MLflow's 36-char cap."""

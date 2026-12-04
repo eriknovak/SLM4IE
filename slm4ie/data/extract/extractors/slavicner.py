@@ -34,7 +34,7 @@ Some articles are stored under two or three topics, with ids that differ and
 annotations that differ slightly. Only the first copy in sorted path order is
 kept, so a hash split cannot place one article on both sides.
 
-Pick the language with `include:` in extract.yaml, e.g. `*/raw/*/sl/*.txt`.
+Pick the language with `include:` in datasets.yaml, e.g. `*/raw/*/sl/*.txt`.
 """
 
 import csv

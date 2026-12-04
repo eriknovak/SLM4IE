@@ -11,10 +11,10 @@ hand (`manual`) or generated (`automatic`).
 
 This module reads that TSV and yields one record per lexeme. Rows repeat a
 form once per tag, so each (form, split) pair is kept once with its tags
-collected. Unlike `slm4ie.data.tokenization.lexicons.sloleks`, no alignment
+collected. Unlike `slm4ie.data.lexicons.converters.sloleks`, no alignment
 happens here: the boundary is read straight from the split column.
 
-Used by `slm4ie/data/tokenization/run.py` to materialize the inflectional
+Used by `slm4ie/data/lexicons/run.py` to materialize the inflectional
 gold for tokenizer evaluation. Like Sloleks, it never enters the pretraining
 corpus.
 """

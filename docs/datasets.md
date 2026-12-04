@@ -2,7 +2,7 @@
 
 Every dataset the project draws on, pretraining corpora first and evaluation
 benchmarks after. All of them are declared in
-[`configs/data/download.yaml`](../configs/data/download.yaml) and fetched by
+[`configs/data/datasets.yaml`](../configs/data/datasets.yaml) and fetched by
 `prepare_datasets.py download` — see [data-pipeline.md](data-pipeline.md).
 
 ## Pretraining corpora
@@ -42,7 +42,7 @@ Slovenian text corpora used for language model pretraining.
 ### Disabled by default
 
 Off for `--all` (download and curation alike): `Gigafida 2.2` (presigned URLs
-on request; enable it in the gitignored `download.local.yaml`), `Metafida 1.0`
+on request; enable it in the gitignored `datasets.local.yaml`), `Metafida 1.0`
 and `Trendi` (not bulk-downloadable). `KAS 2.0` (CLARIN academic login) and the
 living `slovenian_news` crawl are `manual: true` but enabled: download only
 checks their folders, and curation selects them.
@@ -56,7 +56,7 @@ later as an experiment of its own.
 ## Containment map
 
 Which registry entries hold the same documents. The audit covered all 31
-entries of `configs/data/download.yaml` (the issue that asked for it counted
+entries of `configs/data/datasets.yaml` (the issue that asked for it counted
 33; the registry holds 31) against each other. Each verdict rests on the
 publisher's own documentation where it settles the question, and on a
 measurement over the extracted tier where it does not ([method](#measured-overlap)).
@@ -329,7 +329,7 @@ datasets.
 | [Slovene SuperGLUE](https://www.clarin.si/repository/xmlui/handle/11356/1380) | CLARIN.SI | QA, NLI, COREF, MRC                       | Slovene translation of SuperGLUE. The HumanT zip holds BoolQ, CB, COPA, MultiRC, ReCoRD, RTE and WSC; the GoogleMT zip has no ReCoRD or WSC; neither has WiC. The source test files are unlabelled. License: CC BY 4.0. Convert to per-task evaluation files with `prepare_datasets.py tasks`.                                                                                          |
 | [SentiNews 1.0](https://www.clarin.si/repository/xmlui/handle/11356/1110)     | CLARIN.SI | SA                                        | Slovene news sentiment with three-level annotations (sentence, paragraph, document) and 3-class labels; 10,427 articles. Tab-separated files, read by the `tsv` extractor from the document-level file. License: CC BY-SA 4.0.                                                                                   |
 | [ParlaSent 1.0](https://www.clarin.si/repository/xmlui/handle/11356/1868)     | CLARIN.SI | SA                                        | Slovenian file of the multilingual parliament sentiment set: 2,600 sentences with 3-class labels (1,409 neutral, 1,010 negative, 181 positive). JSONL. License: CC BY-SA 4.0.                                                                                                                                    |
-| [Sloleks 3.1](https://www.clarin.si/repository/xmlui/handle/11356/2080)       | CLARIN.SI | TOKENIZER                                 | Slovenian inflectional lexicon (lemmas + word forms with MULTEXT-East V6 / JOS MSDs). **Tokenizer / morphology evaluation only** — intentionally absent from `extract.yaml`, never enters the pretraining corpus. Distributed as TEI XML. License: CC BY-SA 4.0. Convert with `prepare_datasets.py tokenization`. |
+| [Sloleks 3.1](https://www.clarin.si/repository/xmlui/handle/11356/2080)       | CLARIN.SI | TOKENIZER                                 | Slovenian inflectional lexicon (lemmas + word forms with MULTEXT-East V6 / JOS MSDs). **Tokenizer / morphology evaluation only** — its entry has no `extract:` block, never enters the pretraining corpus. Distributed as TEI XML. License: CC BY-SA 4.0. Convert with `prepare_datasets.py lexicons`. |
 
 Task roles: `ner/suk`, `ner/janes_tag`, `ner/slavicner` and `sentiment/parlasent`
 are `finetune_only` (train, val and test, never in a zero-shot training mix);

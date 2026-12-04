@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 
-from slm4ie.data.download.config import DatasetConfig
+from slm4ie.data.datasets import DatasetConfig
 from slm4ie.data.download.run import DownloaderResult
 from slm4ie.data.download.sources import huggingface as hf_source
 

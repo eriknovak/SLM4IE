@@ -1,19 +1,24 @@
-# download.yaml — Raw corpus & benchmark download catalog.
+# datasets.yaml — Dataset catalog: every dataset's download and extraction settings.
 #
-# Pipeline: prepare_datasets.py download  <urls|repo_id> -> data/<output_dir>/ (raw, untouched)
-#           Also read by the tokenization step to resolve per-dataset raw subdirs.
+# Pipeline: prepare_datasets.py download  <urls|repo_id> -> raw/<output_dir>/ (untouched)
+#           prepare_datasets.py extract   raw/<key>/ -> extracted/<key>.jsonl (+ .annotations.jsonl.gz)
+#           Corpus curation selects its datasets from this list, the task step reads
+#           `contains` from it, and the lexicons step its raw subdirectories.
 #
 # Top-level keys:
-#   output_dir   Root for all raw downloads.
+#   roots        raw (download target), extracted (extraction target).
+#   mlflow       Tracking for extraction builds (see Notes: mlflow).
+#   workers      Optional; the process pool of the extraction. memory_per_worker_gb:
+#                peak memory of one worker in GB (positive number; absent assumes
+#                8 GB and the run logs it).
 #   datasets     Map of <dataset key> -> dataset spec.
 #
 # Entry fields:
-#   enabled      If false, --all skips it (still fetchable by key), and the
+#   enabled      If false, download --all skips it (still fetchable by key), and the
 #                curation selection reports it as `skipped: disabled`.
 #   source       http | huggingface — selects the download backend.
 #   name         Human-readable title.
-#   output_dir   Subdirectory under the top-level output_dir.
-#   publisher    Host the dataset is published on, e.g. clarin.si. Informational.
+#   output_dir   Subdirectory under roots.raw.
 #   urls         [http] Files to fetch.
 #   repo_id      [huggingface] Hub repo id.
 #   configs      [huggingface] Subset/config names to pull.
@@ -24,29 +29,81 @@
 #                on the default. `benchmark` marks evaluation datasets;
 #                `lexicon` marks tokenizer/morphology lexicons. Neither enters
 #                the pretraining corpus. Unrelated to tasks.yaml's `role`.
-#   tasks        [non-pretrain] Downstream tasks supported.
+#   access       Optional; `open` (default) or `gated` (login / licence-bound
+#                source). Informational: corpus totals are reported with and
+#                without gated sources, since a public release cannot ship them.
 #   contains     Keys whose documents this entry fully includes. Transitive;
 #                curation's --all keeps only the outermost enabled entry of a
 #                containment group (the representative). See docs/datasets.md.
 #   overlaps     Keys sharing part of this entry's documents (same upstream
 #                crawl). Symmetric, not transitive; curation only warns, dedup
 #                removes the shared text. Declared on one side of the pair.
+#   extract      Extraction settings; a dataset without them is never extracted.
 #
-# Selection: pass dataset keys positionally, or --all for enabled entries.
+# Extraction settings (`extract:`):
+#   extractor    Registered reader (see Notes: extractors).
+#   domain       Free-text provenance tag flowing into Document.metadata (web,
+#                wiki, parliamentary, academic, legal, medical, scientific, forum,
+#                blog, news, social, student, mixed); drives source-weighted sampling.
+#   metadata     Optional; three uses (see Notes: metadata).
+#   include      Optional; shell globs matched against each input file's path
+#                under raw/<key>/ (`*` also crosses `/`). Keeps only matching
+#                files.
+#                Use it when a source ships the same documents twice (layers,
+#                corrected/original versions), since doc_id must be unique
+#                within a dataset (CONTEXT.md, "Document id").
+#
+# Notes:
+#   extractors   jsonl (line-delimited JSON), json (single doc/array), text
+#     (plain text), conllu (CoNLL-U columns), tei (TEI XML, parliamentary/academic),
+#     macocu (MaCoCu monolingual XML), coleslaw (COLESLAW legal), huggingface
+#     (locally cached HF dataset), slavicner (SlavicNER text + offset TSV pairs),
+#     tsv (tab-separated rows with a header, one document per row).
+#     Registry lives in slm4ie/data/extract/extractors/.
+#   metadata     (a) conllu/tei extractors: per-document metadata loaded from an
+#     external TSV, keyed by each file's stem — keys path, key_column,
+#     key_pattern (regex on the stem, group 1 = key), fields ({tsv_column: metadata_field}),
+#     splits ({tsv_column: separator} to explode list columns into JSON arrays).
+#     (b) jsonl, json and tsv extractors: field-mapping knobs — text_field
+#     (default "text"), id_field (default "doc_id"; in jsonl and tsv a record
+#     without it gets the positional id <unit>:<ordinal>), metadata_fields
+#     (whitelist; default every non-structural field).
+#     (c) conllu extractor: sentence_documents (list of `# newdoc id` values
+#     whose sentences are unrelated) yields one document per sentence, keyed by
+#     its `# sent_id`.
+#   mlflow       When enabled, one run per build is upserted to `experiment`
+#     (keyed by a content digest of the extracted tree): per-source row counts +
+#     empty-text rates as metrics, a per-source quality profile as profile.json,
+#     and the extracted tree as a `produced` dataset input.
+#
+# Selection: pass dataset keys positionally, or --all (download: enabled entries;
+#   extract: entries with an `extract:` block).
+#   --force replaces existing outputs; --max-workers sets parallelism.
 
-output_dir: ./data/raw
+roots:
+  raw: ./data/raw
+  extracted: ./data/extracted
 
+# --- MLflow -------------------------------------------------------------
+mlflow:
+  enabled: false                  # opt in per run; toggle --mlflow / --no-mlflow
+  experiment: slm4ie/data/extract
+  tracking_uri: null              # null -> $MLFLOW_TRACKING_URI -> sqlite fallback
+
+# --- Datasets -----------------------------------------------------------
 datasets:
   # --- CLARIN.SI corpora ------------------------------------------------
   classla_web_sl:
     enabled: true
     source: http
-    publisher: clarin.si
     name: "CLASSLA-web.sl 2.0 (annotated)"
     urls:
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/2079/CLASSLA-web.sl.2.0.anno.jsonl.gz?sequence=19&isAllowed=y"
     output_dir: classla_web_sl
     overlaps: [c4, cc100, coleslaw, culturax, fineweb2, hplt, legal_mc4, macocu_sl, slovenian_news]
+    extract:
+      extractor: jsonl
+      domain: web
     note: >
       Crawled in 2024. CLASSLA-web.sl 1.0 was the MaCoCu-sl 2.0 crawl further
       cleaned; 2.0 is a fresh crawl, so it overlaps macocu_sl without
@@ -55,32 +112,38 @@ datasets:
   classlawiki_sl:
     enabled: true
     source: http
-    publisher: clarin.si
     name: "CLASSLAWiki-sl"
     urls:
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1427/classlawiki-sl.conllu.gz?sequence=6&isAllowed=y"
     output_dir: classlawiki_sl
     overlaps: [c4, cc100, culturax, fineweb2, hplt, macocu_sl]
+    extract:
+      extractor: conllu
+      domain: wiki
 
   macocu_sl:
     enabled: true
     source: http
-    publisher: clarin.si
     name: "MaCoCu-sl 2.0"
     urls:
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1795/MaCoCu-sl-2.0.xml.zip?sequence=1&isAllowed=y"
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1795/MaCoCu-monolingual.dtd?sequence=2&isAllowed=y"
     output_dir: macocu_sl
     overlaps: [c4, cc100, coleslaw, culturax, fineweb2, hplt, legal_mc4]
+    extract:
+      extractor: macocu
+      domain: web
 
   parlamint_si:
     enabled: true
     source: http
-    publisher: clarin.si
     name: "ParlaMint-SI 5.0 (linguistically annotated)"
     urls:
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/2005/ParlaMint-SI.ana.tgz?sequence=27&isAllowed=y"
     output_dir: parlamint_si
+    extract:
+      extractor: tei
+      domain: parliamentary
     note: >
       The .ana variant (handle 11356/2005) ships TEI XML with <w>/<pc>
       token annotations inside <u>/<seg> utterances — required by the
@@ -95,13 +158,29 @@ datasets:
   kas:
     enabled: true
     source: http
-    publisher: clarin.si
     name: "KAS 2.0 (Academic Writing Corpus)"
     manual: true
     urls:
       - "https://www.clarin.si/repository/xmlui/handle/11356/1448"
     output_dir: kas
     overlaps: [finepdf, oss]
+    access: gated
+    extract:
+      extractor: tei
+      domain: academic
+      metadata:
+        path: kas-meta.tsv
+        key_column: id # values like "kas-10000" match the TEI filename stem
+        fields:
+          cerif: cerif
+          cerif_conf: cerif_conf
+          udc: udc
+          udc_desc: udc_desc
+          type: doctype
+          publisher_abbr: faculty
+          keywords: keywords
+        splits:
+          keywords: "|"
     note: >
       Requires CLARIN.SI academic login (Shibboleth). Download kas.tei.tar.gz
       manually from the repository page and place it in data/raw/kas/.
@@ -109,32 +188,68 @@ datasets:
   coleslaw:
     enabled: true
     source: http
-    publisher: clarin.si
     name: "COLESLAW 1.0 (Slovenian Legal Texts)"
     urls:
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/2095/COLESLAW.zip?sequence=3&isAllowed=y"
     output_dir: coleslaw
     overlaps: [c4, finepdf, legal_mc4]
+    extract:
+      extractor: coleslaw
+      domain: legal
+      # Every file but PISRS/evidenca-normodajalcev.jsonl, which repeats the six PISRS subcollections uncategorised.
+      include:
+        - "*/PISRS/drugi-splosni-in-posamicni-akti.jsonl"
+        - "*/PISRS/neveljavni-predpisi.jsonl"
+        - "*/PISRS/obsoletni-in-konzumirani-predpisi.jsonl"
+        - "*/PISRS/predpisi-v-pripravi.jsonl"
+        - "*/PISRS/register-predpisov.jsonl"
+        - "*/PISRS/splosni-akti-za-izvrsevanje-javnih-pooblastil.jsonl"
+        - "*/SodnaPraksa/sp_claims.jsonl"
+        - "*/SodnaPraksa/sp_courts.jsonl"
+        - "*/USRS/usrs.jsonl"
+        - "*/UradniList/ul-razglasni.jsonl"
+        - "*/UradniList/ul-uredbeni.jsonl"
 
   povejmo_vemo_med:
     enabled: true
     source: http
-    publisher: clarin.si
     name: "PoVeJMo-VeMo-Med 1.0 (Slovenian Medical Texts)"
     urls:
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1983/PoVeJMo-VeMo-Med_1.0.zip?sequence=1&isAllowed=y"
     output_dir: povejmo_vemo_med
+    extract:
+      extractor: json
+      domain: medical
+      # Original texts only: the -deduplicated.json is a subset of the same texts.
+      include: ["*/PoVeJMo-VeMo-Med_1.0.json"]
 
   oss:
     enabled: true
     source: http
-    publisher: clarin.si
     name: "OSS 1.0 (Corpus of Scientific Texts)"
     urls:
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1774/OSS.CoNLL-U.1.zip?sequence=1&isAllowed=y"
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1774/OSS.CoNLL-U.2.zip?sequence=2&isAllowed=y"
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1774/OSS.CoNLL-U.3.zip?sequence=3&isAllowed=y"
     output_dir: oss
+    extract:
+      extractor: conllu
+      domain: scientific
+      metadata:
+        path: OSS.CoNLL-U/OSS-metadata.tsv
+        key_column: id
+        key_pattern: '^oss-(\d+)$' # filenames like oss-10000.conllu
+        fields:
+          cerif: cerif
+          udc: udc
+          udc_desc: udc_desc
+          type: doctype
+          publisher_abbr: faculty
+          keywords: keywords
+        splits:
+          cerif: "|"
+          keywords: "|"
+          udc_desc: "|"
     note: >
       2.59 billion words / 3.26 billion tokens from 151K scientific texts
       (monographs, articles, theses) from Slovenian universities (2000-2022).
@@ -142,12 +257,14 @@ datasets:
   siparl:
     enabled: true
     source: http
-    publisher: clarin.si
     name: "siParl 4.0 (Slovenian Parliamentary Corpus)"
     urls:
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1936/siParl.4.0.TEI.ana.zip?sequence=8&isAllowed=y"
     output_dir: siparl
     contains: [parlamint_si]
+    extract:
+      extractor: tei
+      domain: parliamentary
     note: >
       239 million words from parliamentary minutes (1990-2022). Annotated TEI XML
       format, text extraction required. Contains ParlaMint-SI 5.0 (parlamint_si),
@@ -157,11 +274,13 @@ datasets:
   janes_forum:
     enabled: false
     source: http
-    publisher: clarin.si
     name: "Janes-Forum 1.0 (Slovenian Forum Posts)"
     urls:
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1139/Janes-Forum.TEI.zip?sequence=1&isAllowed=y"
     output_dir: janes_forum
+    extract:
+      extractor: tei
+      domain: forum
     note: >
       47 million tokens from Slovenian forum posts (2001-2015).
       Excluded from pretraining for its informal, non-standard register
@@ -171,11 +290,13 @@ datasets:
   janes_blog:
     enabled: false
     source: http
-    publisher: clarin.si
     name: "Janes-Blog 1.0 (Slovenian Blog Posts)"
     urls:
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1138/Janes-Blog.TEI.zip?sequence=1&isAllowed=y"
     output_dir: janes_blog
+    extract:
+      extractor: tei
+      domain: blog
     note: >
       34.5 million tokens from blog posts and comments (2006-2016).
       Excluded from pretraining for its informal, non-standard register
@@ -185,11 +306,13 @@ datasets:
   janes_news:
     enabled: false
     source: http
-    publisher: clarin.si
     name: "Janes-News 1.0 (Slovenian News Comments)"
     urls:
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1140/Janes-News.TEI.zip?sequence=1&isAllowed=y"
     output_dir: janes_news
+    extract:
+      extractor: tei
+      domain: news
     note: >
       14.8 million tokens from news article comments (2007-2015).
       Excluded from pretraining for its informal, non-standard register
@@ -199,12 +322,25 @@ datasets:
   kzb:
     enabled: true
     source: http
-    publisher: clarin.si
     name: "KZB 1.0 (Scientific Texts of Contemporary Slovenian)"
     urls:
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1872/KZB.conll.zip?sequence=1&isAllowed=y"
     output_dir: kzb
     overlaps: [finepdf]
+    extract:
+      extractor: conllu
+      domain: scientific
+      metadata:
+        path: KZB.conll/KZB.tsv
+        key_column: ID
+        fields:
+          Fields: field
+          Type: doctype
+          Keywords: keywords
+          Publisher: publisher
+        splits:
+          Fields: ","
+          Keywords: ","
     note: >
       25 million words / 33.6 million tokens of curated scientific
       monographs and papers (2000-2023).
@@ -212,11 +348,16 @@ datasets:
   solar:
     enabled: true
     source: http
-    publisher: clarin.si
     name: "Solar 3.0 (Student Essays)"
     urls:
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1589/Solar.CoNLL-U.zip?sequence=5&isAllowed=y"
     output_dir: solar
+    access: gated
+    extract:
+      extractor: conllu
+      domain: student
+      # Corrected essays only: solar-orig.conllu repeats every id with raw text.
+      include: ["*/solar-corr.conllu"]
     note: >
       1.6 million words from 5,485 student essays.
 
@@ -230,6 +371,9 @@ datasets:
       - "slv_Latn"
     output_dir: finepdf
     overlaps: [legal_mc4]
+    extract:
+      extractor: huggingface
+      domain: web
 
   fineweb2:
     enabled: true
@@ -240,6 +384,9 @@ datasets:
       - "slv_Latn"
     output_dir: fineweb2
     overlaps: [c4, cc100, culturax, hplt, legal_mc4, slovenian_news]
+    extract:
+      extractor: huggingface
+      domain: web
 
   culturax:
     enabled: true
@@ -250,6 +397,10 @@ datasets:
       - "sl"
     output_dir: culturax
     overlaps: [c4, cc100, hplt, legal_mc4, slovenian_news]
+    access: gated
+    extract:
+      extractor: huggingface
+      domain: web
     note: >
       Gated dataset. Requires HF_TOKEN env var with a token that has
       accepted the dataset terms at https://huggingface.co/datasets/uonlp/CulturaX.
@@ -263,6 +414,9 @@ datasets:
       - "https://huggingface.co/datasets/joelniklaus/legal-mc4/resolve/main/data/sl.validation.0.jsonl.xz"
     output_dir: legal_mc4
     overlaps: [cc100, hplt]
+    extract:
+      extractor: jsonl
+      domain: legal
     note: >
       Legal domain text filtered from mC4. ~32.5K documents, ~107M words.
       Contained in c4 (every URL and measured sentence recurs there), so
@@ -280,6 +434,9 @@ datasets:
     output_dir: c4
     contains: [legal_mc4]
     overlaps: [cc100, hplt, slovenian_news]
+    extract:
+      extractor: huggingface
+      domain: web
     note: >
       Cleaned multilingual Common Crawl corpus. ~5 GB+ for Slovenian.
       Contains legal_mc4; overlaps the other Common Crawl-derived corpora.
@@ -293,6 +450,9 @@ datasets:
       - "slv_Latn"
     output_dir: hplt
     overlaps: [cc100, slovenian_news]
+    extract:
+      extractor: huggingface
+      domain: web
     note: >
       HPLT project web-crawled corpus from CommonCrawl + Internet Archive,
       cleaned tier. Parquet-based, loadable by datasets >= 4.0. Replaces the
@@ -305,6 +465,9 @@ datasets:
     urls:
       - "https://data.statmt.org/cc-100/sl.txt.xz"
     output_dir: cc100
+    extract:
+      extractor: text
+      domain: web
     note: >
       Monolingual data from CommonCrawl filtered using fastText language ID,
       created by Facebook AI for the XLM-R paper. ~1.4 GB compressed for Slovenian.
@@ -318,12 +481,16 @@ datasets:
     source: http
     output_dir: gigafida
     overlaps: [slovenian_news]
+    access: gated
+    extract:
+      extractor: tei
+      domain: mixed
     note: >
       Not publicly downloadable. CJVT distributes it on request as
       presigned MinIO URLs that embed short-lived S3 credentials (expire
       after ~3 days). Those URLs are secrets and must never be committed,
       so this stub stays `enabled: false`. Put the live `enabled: true`
-      entry and its `urls` list in configs/data/download.local.yaml
+      entry and its `urls` list in configs/data/datasets.local.yaml
       (gitignored); load_yaml deep-merges that overlay over this entry.
       Contact: simon.krek@ijs.si
 
@@ -332,16 +499,21 @@ datasets:
     manual: true
     name: "Slovenian News (living corpus)"
     output_dir: slovenian_news
+    extract:
+      extractor: jsonl
+      domain: news
+      metadata:
+        text_field: body
+        id_field: uri
+        metadata_fields: [url, title, dateTime, source]
     note: >
       Not downloadable via URL. A living corpus of Slovenian news
       articles, refreshed weekly by a separate collection pipeline
       that is not part of this repo.
       Lands as <YYYY-MM-DD>_<YYYY-MM-DD>.jsonl windows directly under
       data/raw/slovenian_news/. `manual: true` makes `download --all`
-      only check that the folder holds files; extraction reads it via its
-      configs/data/extract.yaml entry (jsonl extractor, body/uri field
-      mapping). Re-run extraction with --force after new weekly windows
-      arrive to fold them into the corpus.
+      only check that the folder holds files. Re-run extraction with --force
+      after new weekly windows arrive to fold them into the corpus.
 
   metafida:
     enabled: false
@@ -365,12 +537,11 @@ datasets:
   # --- Non-pretraining datasets (role: benchmark | lexicon) --------------
   # Downstream evaluation benchmarks and tokenizer lexicons, not pretraining.
   # The download script's --only-benchmarks / --exclude-benchmarks filter on
-  # the `role` field; per-task converters dispatch on `tasks`.
+  # the `role` field.
   suk:
     enabled: true
     role: benchmark
     source: http
-    publisher: clarin.si
     name: "SUK 1.1 (Slovene Training Corpus)"
     urls:
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1959/SUK.TEI.zip?sequence=1&isAllowed=y"
@@ -378,15 +549,13 @@ datasets:
     output_dir: suk
     contains: [ssj500k]
     overlaps: [sentinews]
-    tasks:
-      - POS
-      - LEMMA
-      - DEP
-      - NER
-      - SRL
-      - COREF
-      - WSD
-      - SA
+    extract:
+      extractor: conllu
+      domain: mixed
+      # UD layer only (as ssj500k): .jos.conllu repeats every document.
+      include: ["*.ud.conllu"]
+      # ElexisWSD is unrelated sentences under one newdoc id
+      metadata: { sentence_documents: [elexiswsd] }
     note: >
       ~1M tokens / 881K words / 48,594 sentences / 2,913 texts. Manually annotated
       with MULTEXT-East V6, JOS, and Universal Dependencies. Integrates ssj500k 2.3,
@@ -398,18 +567,16 @@ datasets:
     enabled: true
     role: benchmark
     source: http
-    publisher: clarin.si
     name: "ssj500k 2.3 (Slovene Training Corpus)"
     urls:
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1434/ssj500k.conllu.zip?sequence=10&isAllowed=y"
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1434/ssj500k-en.TEI.zip?sequence=11&isAllowed=y"
     output_dir: ssj500k
-    tasks:
-      - POS
-      - LEMMA
-      - DEP
-      - NER
-      - SRL
+    extract:
+      extractor: conllu
+      domain: mixed
+      # The only file carrying `NER=` tags; sl_ssj-ud-* repeat its document ids.
+      include: ["*/ssj500k-morpho.conllu"]
     note: >
       ~500K tokens manually annotated with MSD tags, lemmas, UD syntax (UD 2.8),
       named entities, and semantic role labels. Contained in SUK 1.1 (suk), which
@@ -422,15 +589,15 @@ datasets:
     enabled: true
     role: benchmark
     source: http
-    publisher: clarin.si
     name: "Janes-Tag 3.0 (CMC Training Corpus)"
     urls:
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1732/Janes-Tag.3.0.CoNLL-U.zip?sequence=2&isAllowed=y"
     output_dir: janes_tag
-    tasks:
-      - POS
-      - LEMMA
-      - NER
+    extract:
+      extractor: conllu
+      domain: social
+      # NER-tagged part, UD layer only: the .jos file repeats every document.
+      include: ["*/janes-tag.ud.conllu"]
     note: >
       Manually annotated Slovene computer-mediated communication (tweets, forum
       posts, blog and news comments). 3.0 replaces 2.1 (11356/1238) with
@@ -442,13 +609,15 @@ datasets:
     enabled: true
     role: benchmark
     source: http
-    publisher: github.com
     name: "SlavicNER (Cross-lingual Named Entity Corpus for Slavic Languages)"
     urls:
       - "https://github.com/SlavicNLP/SlavicNER/archive/2c72947c4d85df156537f1dc92bd80f4180f6c71.zip"
     output_dir: slavicner
-    tasks:
-      - NER
+    extract:
+      extractor: slavicner
+      domain: news
+      # Slovene part only; the extractor pairs each text with its ner/ offsets.
+      include: ["*/raw/*/sl/*.txt"]
     note: >
       BSNLP 2017-2023 shared-task corpus: 5,017 news documents on seven topics in
       six Slavic languages, with PER, ORG, LOC, EVT and PRO mentions as character
@@ -462,17 +631,11 @@ datasets:
     enabled: true
     role: benchmark
     source: http
-    publisher: clarin.si
     name: "Slovene SuperGLUE"
     urls:
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1380/SuperGLUE-HumanT.zip?sequence=1&isAllowed=y"
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1380/SuperGLUE-GoogleMT.zip?sequence=2&isAllowed=y"
     output_dir: superglue_sl
-    tasks:
-      - QA
-      - NLI
-      - COREF
-      - MRC
     note: >
       Slovene translation of SuperGLUE: the HumanT zip holds BoolQ, CB, COPA,
       MultiRC, ReCoRD, RTE and WSC; the GoogleMT zip lacks ReCoRD and WSC;
@@ -486,15 +649,21 @@ datasets:
     enabled: true
     role: benchmark
     source: http
-    publisher: clarin.si
     name: "SentiNews 1.0 (Slovene News Sentiment)"
     urls:
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1110/SentiNews_sentence-level.txt?sequence=2&isAllowed=y"
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1110/SentiNews_paragraph-level.txt?sequence=3&isAllowed=y"
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1110/SentiNews_document-level.txt?sequence=4&isAllowed=y"
     output_dir: sentinews
-    tasks:
-      - SA
+    extract:
+      extractor: tsv
+      domain: news
+      # Document level only: the paragraph and sentence files repeat each article.
+      include: ["SentiNews_document-level.txt"]
+      metadata:
+        text_field: content
+        id_field: nid
+        metadata_fields: [title, main_url, date, sentiment, avg_sentiment, sd_sentiment]
     note: >
       Slovene news sentiment corpus with three-level annotations (sentence,
       paragraph, document) and 3-class labels (negative/neutral/positive).
@@ -506,14 +675,19 @@ datasets:
     enabled: true
     role: benchmark
     source: http
-    publisher: clarin.si
     name: "ParlaSent 1.0 (Slovenian file)"
     urls:
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1868/ParlaSent_SL.jsonl?sequence=7&isAllowed=y"
     output_dir: parlasent
     overlaps: [siparl, parlamint_si]
-    tasks:
-      - SA
+    extract:
+      # `(document_id, sentence_id)` repeats across the release's splits, so the
+      # sentences take positional ids.
+      extractor: jsonl
+      domain: parliamentary
+      metadata:
+        text_field: sentence
+        metadata_fields: [label, reconciliation, split, document_id, sentence_id, term, date]
     note: >
       Slovenian part of the multilingual ParlaSent 1.0 (11356/1868, 2023-09-18):
       2,600 parliament sentences with a 3-class sentiment label (Neutral 1,409,
@@ -525,13 +699,10 @@ datasets:
     enabled: true
     role: benchmark
     source: http
-    publisher: clarin.si
     name: "SI-NLI (Slovene Natural Language Inference Dataset)"
     urls:
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1707/SI-NLI.zip?sequence=1&isAllowed=y"
     output_dir: si_nli
-    tasks:
-      - NLI
     note: >
       5,937 human-written premise-hypothesis pairs from ccKres sentences, three
       hypotheses per premise (entailment, neutral, contradiction). TSV files
@@ -544,13 +715,10 @@ datasets:
     enabled: true
     role: benchmark
     source: http
-    publisher: clarin.si
     name: "SloREL 1.1 (Slovene corpus for general relation extraction)"
     urls:
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1730/SloREL.zip?sequence=1&isAllowed=y"
     output_dir: slorel
-    tasks:
-      - RE
     note: >
       Wikipedia sentences with entity mentions linked to WikiData and relations
       labelled with 29 WikiData properties (plus P0, no relation), one XML file
@@ -565,16 +733,11 @@ datasets:
     enabled: true
     role: benchmark
     source: http
-    publisher: clarin.si
     name: "SentiCoref 1.0 (Slovene corpus for aspect-based sentiment analysis)"
     urls:
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1285/SentiCoref_1.0.zip?sequence=1&isAllowed=y"
     output_dir: senticoref
     overlaps: [sentinews, suk]
-    tasks:
-      - NER
-      - COREF
-      - SA
     note: >
       837 SentiNews articles in WebAnno TSV 3.2 with named entities, coreference
       chains and a five-point sentiment toward each entity. The same articles
@@ -585,14 +748,11 @@ datasets:
     enabled: true
     role: benchmark
     source: http
-    publisher: clarin.si
     name: "Slovene translation of the SQuAD 2.0 dataset"
     urls:
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1756/squad2-slo-mt-train.json?sequence=2&isAllowed=y"
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1756/squad2-slo-mt-dev.json?sequence=1&isAllowed=y"
     output_dir: squad2_sl
-    tasks:
-      - QA
     note: >
       SQuAD 2.0 machine-translated into Slovene, as flat JSON lists of questions
       with their context and answers; the dev set holds 11,680 questions on 35
@@ -605,15 +765,12 @@ datasets:
     enabled: true
     role: benchmark
     source: http
-    publisher: clarin.si
     name: "Slovenian keyword extraction dataset from SentiNews 1.0"
     urls:
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1495/slovenian_train.json.gz?sequence=5&isAllowed=y"
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1495/slovenian_test.json.gz?sequence=4&isAllowed=y"
     output_dir: sentinews_keyphrase
     overlaps: [sentinews]
-    tasks:
-      - KEYPHRASE
     note: >
       SentiNews articles with their editors' keywords, as gzipped JSON lines of
       title, body and `;`-separated keywords: train 5,995 and test 1,519 articles.
@@ -624,15 +781,12 @@ datasets:
     enabled: true
     role: benchmark
     source: http
-    publisher: huggingface.co
     name: "Belebele (Slovene part, slv_Latn)"
     urls:
       # Pinned to the dataset revision of 2026-11-30 so the questions cannot drift.
       - "https://huggingface.co/datasets/facebook/belebele/resolve/c8e56b6fb6e58e7000e648ffb8828375ac7c059b/data/slv_Latn.jsonl"
     output_dir: belebele
     overlaps: [sib200]
-    tasks:
-      - MRC
     note: >
       900 four-way multiple-choice questions on FLORES-200 passages, one test
       split only. SIB-200 labels FLORES-200 sentences too, hence `overlaps`.
@@ -642,7 +796,6 @@ datasets:
     enabled: true
     role: benchmark
     source: http
-    publisher: huggingface.co
     name: "SIB-200 (Slovene part, slv_Latn)"
     urls:
       # Pinned to the dataset revision of 2024-02-19 so the split cannot drift.
@@ -650,8 +803,6 @@ datasets:
       - "https://huggingface.co/datasets/Davlan/sib200/resolve/38977a667f6fc264d5c26ec57a01e16db040b358/data/slv_Latn/dev.tsv"
       - "https://huggingface.co/datasets/Davlan/sib200/resolve/38977a667f6fc264d5c26ec57a01e16db040b358/data/slv_Latn/test.tsv"
     output_dir: sib200
-    tasks:
-      - TOPIC
     note: >
       FLORES-200 sentences labelled with 7 topics: train 701, dev 99 and test
       204, as tab-separated index_id, category and text.
@@ -661,7 +812,6 @@ datasets:
     enabled: true
     role: benchmark
     source: http
-    publisher: github.com
     name: "Universal Dependencies Slovenian-SSJ 2.19"
     urls:
       # Pinned to the r2.19 release commit so the split cannot drift.
@@ -670,10 +820,6 @@ datasets:
       - "https://raw.githubusercontent.com/UniversalDependencies/UD_Slovenian-SSJ/369da1444a9682610d1fb25cd792d949a32db657/sl_ssj-ud-test.conllu"
     output_dir: ssj_ud
     overlaps: [ssj500k, suk]
-    tasks:
-      - POS
-      - LEMMA
-      - DEP
     note: >
       The current UD release of the SSJ treebank (2.19, 2026-11), with its fixed
       train (10,903), dev (1,250) and test (1,282) sentences. Its sentences come
@@ -684,7 +830,6 @@ datasets:
     enabled: true
     role: benchmark
     source: http
-    publisher: github.com
     name: "Universal Dependencies Slovenian-SSJ 2.3"
     urls:
       # Pinned to the r2.3 release commit, the release the SloBERTa papers used.
@@ -693,10 +838,6 @@ datasets:
       - "https://raw.githubusercontent.com/UniversalDependencies/UD_Slovenian-SSJ/a778311b58aad2cc77386c89463ac9b7705607d9/sl_ssj-ud-test.conllu"
     output_dir: ssj_ud_2_3
     overlaps: [ssj500k, suk]
-    tasks:
-      - POS
-      - LEMMA
-      - DEP
     note: >
       UD release 2.3 (2018-11) of the SSJ treebank, with the split the SloBERTa
       papers report on: train 6,478, dev 734 and test 788 sentences. Its
@@ -707,35 +848,28 @@ datasets:
     enabled: true
     role: lexicon
     source: http
-    publisher: clarin.si
     name: "Sloleks 3.1 (Slovenian Inflectional Lexicon)"
     urls:
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/2080/Sloleks.3.1.zip?sequence=1&isAllowed=y"
     output_dir: sloleks
     overlaps: [sloleks_relations]
-    tasks:
-      - TOKENIZER
     note: >
       Slovenian inflectional lexicon with lemmas and morphological forms
       (MULTEXT-East V6 / JOS MSDs). Used for *tokenizer / morphology*
       evaluation only -- NOT running text and must not enter the
       pretraining corpus. Distributed as a single 263 MB zip with ~100
-      split TEI XML files. Intentionally absent from
-      configs/data/extract.yaml so the extract -> datatrove -> curate
-      pipeline never sees it. Convert via `prepare_datasets.py tokenization`.
+      split TEI XML files. Has no `extract:` block, so the extract ->
+      datatrove -> curate pipeline never sees it. Convert via `prepare_datasets.py lexicons`.
       License: CC BY-SA 4.0.
 
   sloleks_inflection:
     enabled: true
     role: lexicon
     source: http
-    publisher: cjvt.si
     name: "Sloleks inflectional stem-ending split (DSBS inflect_morph_seg, 2026-07)"
     urls: []                      # shared privately by the authors; placed by hand
     output_dir: "sloleks/Sloleks 3.2"
     overlaps: [sloleks]
-    tasks:
-      - TOKENIZER
     note: >
       Every inflected form of the Digital Dictionary Database of Slovene (the
       morphological part of Sloleks) cut into the stem shared by its paradigm
@@ -746,46 +880,40 @@ datasets:
       as the authors ask. Inflection only, no derivation or compounding. Used
       for tokenizer / morphology evaluation only -- NOT running text and must
       not enter the pretraining corpus. Convert via `prepare_datasets.py
-      tokenization`. License: CC BY-SA 4.0, as Sloleks 3.1.
+      lexicons`. License: CC BY-SA 4.0, as Sloleks 3.1.
 
   morphscore_slovenian:
     enabled: true
     role: lexicon
     source: http
-    publisher: huggingface.co
     name: "MorphScore v2 (Slovene items)"
     urls:
       # Pinned to the dataset revision of 2025-07-10 so the items cannot drift.
       - "https://huggingface.co/datasets/catherinearnett/morphscore/resolve/bd39be59e4d17f3d324c405aeb9adc51216a52e3/slovenian_data.csv"
     output_dir: morphscore
-    tasks:
-      - TOKENIZER
     note: >
       Word forms of UD_Slovenian-SSJ cut into the part before the stem, the
       stem and the part after it, the stem being the substring the form shares
       with its lemma (Arnett, Hudspeth & O'Connor 2025, arXiv:2507.06378). One
       row per token occurrence, with a `unique` flag and the treebank count.
       Used as an outside gold for tokenizer / morphology evaluation only --
-      NOT pretraining text. Convert via `prepare_datasets.py tokenization`.
+      NOT pretraining text. Convert via `prepare_datasets.py lexicons`.
       License: CC BY-SA 4.0.
 
   sloleks_relations:
     enabled: true
     role: lexicon
     source: http
-    publisher: clarin.si
     name: "Sloleks 2.0 word relations 1.1 (derivational decomposition)"
     urls:
       - "https://www.clarin.si/repository/xmlui/bitstream/handle/11356/1986/nssss_sloleks_word_relations_1.1.zip?sequence=1&isAllowed=y"
     output_dir: sloleks_relations
-    tasks:
-      - TOKENIZER
     note: >
       Derivational word-relation pairs from Sloleks 2.0 (CLARIN.SI 11356/1986,
       DOI 10.34894/EBQJRF). Each derived lemma is decomposed into morphemes with
       underscores (pis_at_elj); ~5k of the 66,347 pairs carry a manual linguist
       score (0/1/2). Used as the *derivational* silver-gold for tokenizer /
       morphology evaluation only -- NOT running text and must not enter the
-      pretraining corpus. Intentionally absent from configs/data/extract.yaml.
-      Convert via `prepare_datasets.py tokenization`. MSDs are MULTEXT-East V6.
+      pretraining corpus. Has no `extract:` block.
+      Convert via `prepare_datasets.py lexicons`. MSDs are MULTEXT-East V6.
       License: CC BY-SA 4.0.

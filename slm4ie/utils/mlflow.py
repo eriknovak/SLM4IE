@@ -341,7 +341,7 @@ def log_dataset_input(
     consumer back to the build that produced the corpus.
 
     Args:
-        name: Logical dataset name (e.g. `pretrain/06_sentence_dedup`).
+        name: Logical dataset name (e.g. `curated/06_sentence_dedup`).
         digest: Content digest identifying this build (see
             `slm4ie.utils.versioning.corpus_digest`).
         source: Filesystem path or URI the dataset lives at.

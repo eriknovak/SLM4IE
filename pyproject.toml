@@ -118,7 +118,8 @@ data = [
     "lxml>=6.1.1",                    # TEI and MaCoCu extractors
 ]
 
-# Building the pretraining corpus: scripts/curate_pretraining_corpus.py + slm4ie/data/curate/.
+# Building the pretraining corpus: `prepare_datasets.py curate` + slm4ie/data/curate/.
+# Includes `data`, since the script imports every step at the top.
 #
 # datatrove is installed bare. Its `processing` and `multilingual` extras both
 # pull in fasttext-numpy2-wheel (no Python 3.13 wheel, needs a C++17 compiler)
@@ -126,6 +127,7 @@ data = [
 # declared here instead.
 corpus = [
     {include-group = "tracking"},
+    {include-group = "data"},
     "datatrove>=0.6.0",
     "orjson>=3.9",                    # required by JsonlReader / JsonlWriter
     "tokenizers>=0.20",               # imported by datatrove.pipeline.dedup.__init__
@@ -144,7 +146,7 @@ corpus = [
 tokenizers = [
     {include-group = "tracking"},
     "tokenizers>=0.20",               # HF BPE / WordPiece trainers + fast runtime
-    "sentencepiece>=0.2.1",           # Unigram (SentencePiece) trainer
+    "sentencepiece>=0.2.2,<0.2.3",    # Unigram (SentencePiece) trainer; 0.2.3 needs protobuf 7
     "transformers>=4.45",             # PreTrainedTokenizerFast export + offsets
     "numpy>=2.4.3",                   # tokenizers/stats.py + evaluate.py
     "protobuf>=6.0",                  # hf_export.py reads the SentencePiece normalizer table
@@ -177,12 +179,14 @@ embeddings = [
 ]
 
 # Tokenizing the curated corpus into shards for training projects:
-# scripts/pretokenize_corpus.py + slm4ie/data/pretokenize/. mosaicml-streaming
+# `prepare_datasets.py pretokenize` + slm4ie/data/pretokenize/. Includes `data`,
+# since the script imports every step at the top. mosaicml-streaming
 # stays below 0.11 because 0.13 needs numpy<2.2, which the tokenizers group
 # cannot share; 0.10 writes the same MDS format, so one environment can export
 # tokenizers and convert the corpus.
 pretokenize = [
     {include-group = "tracking"},
+    {include-group = "data"},
     "mosaicml-streaming>=0.10,<0.11", # MDS shard writer and reader
     "pyarrow>=17",                    # Parquet writer
     "datasets>=3.0.0",                # Parquet layout read back as the trainers do

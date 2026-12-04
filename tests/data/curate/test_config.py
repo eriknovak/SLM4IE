@@ -11,7 +11,6 @@ pytest.importorskip("datatrove")
 from slm4ie.data.curate.config import (
     STAGE_KNOBS,
     OverrideConfigError,
-    _list_datasets,
     effective_stage_config,
     load_curate_config,
     resolve_profiles,
@@ -24,6 +23,21 @@ from slm4ie.data.curate.stages.language import _build_language_params  # noqa: E
 from slm4ie.data.curate.stages.quality import QualityConfig, _build_quality_config  # noqa: E402
 from slm4ie.data.curate.stages.repetition import RepetitionConfig, _build_repetition_config  # noqa: E402
 from slm4ie.data.curate.stages.spam import SpamConfig, _build_spam_config  # noqa: E402
+
+
+def _write_config(tmp_path: Path, body: str) -> Path:
+    """Write a curation config with its folders set.
+
+    Args:
+        tmp_path: Folder the config lands in.
+        body: YAML added after the folders.
+
+    Returns:
+        Path to the written config.
+    """
+    config = tmp_path / "curate.yaml"
+    config.write_text(f"input_dir: {tmp_path}\noutput_dir: {tmp_path}\n{body}")
+    return config
 
 
 def test_quality_knobs_match_dataclass() -> None:
@@ -176,10 +190,9 @@ def test_validate_accepts_large_spam_threshold() -> None:
 
 def test_load_curate_config_rejects_bad_global_spam(tmp_path) -> None:
     """The loader bounds-checks the global spam slice."""
-    config = tmp_path / "curate.yaml"
-    config.write_text("spam:\n  min_adult_hits: 0\n")
+    config = _write_config(tmp_path, "spam:\n  min_adult_hits: 0\n")
     with pytest.raises(OverrideConfigError, match="spam.min_adult_hits"):
-        load_curate_config(tmp_path, tmp_path, config, None)
+        load_curate_config(config)
 
 
 # ---------------------------------------------------------------------------
@@ -358,17 +371,24 @@ def test_stage_extra_folds_roster_only_for_corpus_stages() -> None:
     assert sw in _stage_extra("statistics", sw, sp, roster)  # statistics also folds stopwords
 
 
-def test_list_datasets_skips_benchmark_role(tmp_path: Path) -> None:
-    """`--all` resolves to pretraining sources only; benchmarks stay out of the corpus."""
-    cfg = tmp_path / "extract.yaml"
-    cfg.write_text(
-        "datasets:\n"
-        "  web:\n    extractor: jsonl\n    domain: web\n"
-        "  gated_web:\n    extractor: jsonl\n    domain: web\n    access: gated\n"
-        "  gold:\n    extractor: conllu\n    domain: mixed\n    role: benchmark\n",
+def test_roster_holds_extracted_pretraining_datasets(tmp_path: Path) -> None:
+    """Benchmarks and datasets without extraction settings stay out of the corpus."""
+    extract = {"extractor": "jsonl", "domain": "web"}
+    catalog = tmp_path / "datasets.yaml"
+    catalog.write_text(
+        yaml.safe_dump(
+            {
+                "datasets": {
+                    "web": {"output_dir": "web", "extract": extract},
+                    "gold": {"output_dir": "gold", "role": "benchmark", "extract": extract},
+                    "stub": {"output_dir": "stub"},
+                }
+            }
+        ),
         encoding="utf-8",
     )
-    assert _list_datasets(cfg) == ["web", "gated_web"]
+    setup = load_curate_config(_write_config(tmp_path, ""), catalog)
+    assert setup.roster == ["web"]
 
 
 # ---------------------------------------------------------------------------
@@ -449,23 +469,22 @@ def test_profile_rejects_unknown_knob() -> None:
 
 def test_loader_resolves_profiles_into_overrides(tmp_path: Path) -> None:
     """`load_curate_config` hands every consumer plain overrides, profiles already applied."""
-    config = tmp_path / "curate.yaml"
-    config.write_text(
+    config = _write_config(
+        tmp_path,
         "profiles:\n  curated:\n    spam:\n      enabled: false\n"
-        "overrides:\n  a:\n    profile: curated\n    quality:\n      min_doc_words: 5\n"
+        "overrides:\n  a:\n    profile: curated\n    quality:\n      min_doc_words: 5\n",
     )
-    setup = load_curate_config(tmp_path, tmp_path, config, None)
+    setup = load_curate_config(config)
     assert setup.overrides == {"a": {"spam": {"enabled": False}, "quality": {"min_doc_words": 5}}}
 
 
 def test_loader_reads_workers_without_changing_any_stage_hash(tmp_path: Path) -> None:
     """The `workers` section is read, absent leaves it unset, and no stage's config hash moves."""
-    config = tmp_path / "curate.yaml"
-    config.write_text("convert:\n  text_field: text\n")
-    plain = load_curate_config(tmp_path, tmp_path, config, None)
+    config = _write_config(tmp_path, "convert:\n  text_field: text\n")
+    plain = load_curate_config(config)
     assert plain.workers.memory_per_worker_gb is None
-    config.write_text("convert:\n  text_field: text\nworkers:\n  memory_per_worker_gb: 3\n")
-    declared = load_curate_config(tmp_path, tmp_path, config, None)
+    _write_config(tmp_path, "convert:\n  text_field: text\nworkers:\n  memory_per_worker_gb: 3\n")
+    declared = load_curate_config(config)
     assert declared.workers.memory_per_worker_gb == 3.0
     assert declared.expected_hash("convert", "a") == plain.expected_hash("convert", "a")
     assert declared.expected_hash("language") == plain.expected_hash("language")
@@ -476,18 +495,12 @@ def test_loader_reads_workers_without_changing_any_stage_hash(tmp_path: Path) ->
 # ---------------------------------------------------------------------------
 
 
-def _write_config(tmp_path: Path, body: str) -> Path:
-    config = tmp_path / "curate.yaml"
-    config.write_text(body)
-    return config
-
-
 @pytest.mark.parametrize("stage", ["exact_dedup", "sentence_dedup"])
 def test_load_curate_config_rejects_unknown_dedup_knob(tmp_path: Path, stage: str) -> None:
     """A misspelt key in either dedup block fails at load, naming the block and the key."""
     config = _write_config(tmp_path, f"{stage}:\n  min_kept_fractoin: 0.5\n")
     with pytest.raises(OverrideConfigError, match=f"{stage}: unknown knob.*min_kept_fractoin"):
-        load_curate_config(tmp_path, tmp_path, config, None)
+        load_curate_config(config)
 
 
 @pytest.mark.parametrize("value", ["1.5", "-0.1", "half", "true"])
@@ -495,15 +508,21 @@ def test_load_curate_config_rejects_kept_fraction_out_of_range(tmp_path: Path, v
     """`min_kept_fraction` outside [0, 1], or not a number, fails at load with the key and the value."""
     config = _write_config(tmp_path, f"sentence_dedup:\n  min_kept_fraction: {value}\n")
     with pytest.raises(OverrideConfigError, match=r"sentence_dedup\.min_kept_fraction: expected a number in \[0, 1\]"):
-        load_curate_config(tmp_path, tmp_path, config, None)
+        load_curate_config(config)
 
 
 @pytest.mark.parametrize("value", ["0", "0.5", "1"])
 def test_load_curate_config_accepts_kept_fraction_in_range(tmp_path: Path, value: str) -> None:
     """The ends of the range and the default load."""
     config = _write_config(tmp_path, f"sentence_dedup:\n  min_kept_fraction: {value}\n")
-    setup = load_curate_config(tmp_path, tmp_path, config, None)
+    setup = load_curate_config(config)
     assert setup.cfg["sentence_dedup"]["min_kept_fraction"] == float(value)
+
+
+def test_load_curate_config_rejects_a_missing_file(tmp_path: Path) -> None:
+    """A missing config stops the run instead of giving empty settings."""
+    with pytest.raises(FileNotFoundError, match="absent.yaml"):
+        load_curate_config(tmp_path / "absent.yaml")
 
 
 def test_validate_dedup_knobs_accepts_the_shipped_registry() -> None:

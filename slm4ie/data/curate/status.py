@@ -9,7 +9,7 @@ of datasets the selection does not keep (see `orphaned_units`).
 from dataclasses import dataclass, replace
 from typing import Any
 
-from slm4ie.data.curate.config import CurateConfig
+from slm4ie.data.curate.config import NOT_IN_CORPUS, CurateConfig
 from slm4ie.data.curate.lineage import (
     NOT_BUILT,
     SELECTION,
@@ -25,7 +25,7 @@ from slm4ie.data.curate.lineage import (
     selection_entry,
 )
 from slm4ie.data.curate.stages import SCOPED_STAGES, STAGE_NAMES, is_scoped
-from slm4ie.data.download.config import SELECTED
+from slm4ie.data.datasets import SELECTED
 from slm4ie.utils.versioning import read_lock
 
 # ===============================
@@ -40,9 +40,6 @@ NO_INPUT = "no input; output kept"
 
 #: State of a built unit whose dataset the selection does not keep.
 ORPHANED = "orphaned"
-
-#: Reason for an orphaned unit whose dataset `extract.yaml` does not declare.
-NOT_DECLARED = "not declared in extract.yaml"
 
 # ===============================
 # Unit status
@@ -128,13 +125,13 @@ def orphaned_units(setup: CurateConfig) -> list[UnitStatus]:
             if not unit.is_dir() or key in selected or key.startswith((".", "_")) or read_sentinel(unit) is None:
                 continue
             state = setup.selection.status.get(key)
-            reason = state if state is not None and state != SELECTED else NOT_DECLARED
+            reason = state if state is not None and state != SELECTED else NOT_IN_CORPUS
             orphans.append(UnitStatus(stage, key, ORPHANED, reason))
     return orphans
 
 
 def selection_report(setup: CurateConfig) -> list[str]:
-    """Render the resolved pretraining selection as `status` and `run` print it.
+    """Render the resolved pretraining selection as `curate` prints it.
 
     Args:
         setup: The loaded setup.

@@ -31,8 +31,8 @@ group, not an extra, so you install only what you are about to run:
 | ------------ | ---------------------------- | --------------------------------------------------------------------------------- |
 | `dev`        | (default)                    | `pytest`, `ruff`                                                                   |
 | `tracking`   | (included by the four below) | MLflow — experiment runs and data-pipeline lineage                                 |
-| `data`       | `uv sync --group data`       | download → extract → task conversion (`prepare_datasets.py`)                       |
-| `corpus`     | `uv sync --group corpus`     | building the pretraining corpus (`curate_pretraining_corpus.py`, datatrove stack)  |
+| `data`       | `uv sync --group data`       | download, extract, task and lexicon conversion (`prepare_datasets.py`)             |
+| `corpus`     | `uv sync --group corpus`     | building the pretraining corpus (`prepare_datasets.py curate`, datatrove stack)    |
 | `tokenizers` | `uv sync --group tokenizers` | training and scoring tokenizers (`sweep_tokenizers.py`)                            |
 | `analysis`   | `uv sync --group analysis`   | an experiment's `analysis.py` — MLflow tables + datachart figures; pulls the private `datachart-themes` repo over HTTPS |
 

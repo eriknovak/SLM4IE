@@ -1,6 +1,6 @@
 """Sample training and evaluation text from the deduplicated corpus.
 
-The pretraining corpus (`pretrain/06_sentence_dedup/<dataset>/*.jsonl.gz`, datatrove
+The pretraining corpus (`curated/06_sentence_dedup/<dataset>/*.jsonl.gz`, datatrove
 `{text, id, metadata}` shape) is far too large to feed whole into a tokenizer
 trainer. This module streams it, draws a budgeted, optionally source-weighted
 sample, and materializes that sample once to a cache file so every tokenizer in
@@ -79,7 +79,7 @@ def iter_sample_documents(
     sample keeps the side's source mix.
 
     Args:
-        root: Corpus root, e.g. `pretrain/06_sentence_dedup`.
+        root: Corpus root, e.g. `curated/06_sentence_dedup`.
         budget: Sampling constraints.
         split: The corpus split to draw from, or None
             to draw from every document.
@@ -312,7 +312,7 @@ def fit_corpus_split(root: Path, train_share: float, max_workers: int) -> Corpus
     One streaming pass per source, run in parallel across sources.
 
     Args:
-        root: Corpus root, e.g. `pretrain/06_sentence_dedup`.
+        root: Corpus root, e.g. `curated/06_sentence_dedup`.
         train_share: Share of each source's documents on the training side.
         max_workers: Sources ranked at once.
 

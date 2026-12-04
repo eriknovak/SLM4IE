@@ -26,6 +26,7 @@ from concurrent.futures import (
     as_completed,
 )
 from dataclasses import dataclass
+from multiprocessing import get_context
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +46,9 @@ logger = logging.getLogger(__name__)
 #: code can call `workers_quiet()` to detect it and silence per-task
 #: progress bars that would otherwise interleave on the console.
 _PARALLEL_ENV_VAR = "SLM4IE_DATA_PARALLEL"
+
+#: Environment that keeps HuggingFace progress bars off in fresh processes.
+_NO_PROGRESS_BARS_ENV = {"HF_DATASETS_DISABLE_PROGRESS_BARS": "1", "HF_HUB_DISABLE_PROGRESS_BARS": "1"}
 
 #: Shared formatter for per-dataset log files. Matches the console
 #: format used by `configure_script_logging` so log files look familiar.
@@ -327,7 +331,8 @@ def configure_script_logging(
     for name in _NOISY_THIRD_PARTY_LOGGERS:
         logging.getLogger(name).setLevel(logging.WARNING)
 
-    # disable the HuggingFace progress bars
+    # disable the HuggingFace progress bars, here and in worker processes
+    os.environ.update(_NO_PROGRESS_BARS_ENV)
     try:
         from datasets.utils.logging import disable_progress_bar
 
@@ -375,16 +380,66 @@ class _ThreadFilter(logging.Filter):
         return record.thread == self._ident
 
 
-def _limit_tokenizer_threads(threads: int) -> None:
-    """Cap the HuggingFace fast tokenizers' threads in a pool worker.
+@dataclass(frozen=True)
+class LogSettings:
+    """The root logger's settings, as a fresh worker process repeats them.
+
+    Attributes:
+        level: Level of the root logger.
+        console_level: Level of the console handler; None without one.
+        files: Path and level of every log file.
+    """
+
+    level: int
+    console_level: int | None
+    files: tuple[tuple[str, int], ...]
+
+
+def read_log_settings() -> LogSettings:
+    """Read this process's log settings, to pass to `start_worker`.
+
+    Returns:
+        The settings of the root logger.
+    """
+    root = logging.getLogger()
+    console = [h.level for h in root.handlers if type(h) is logging.StreamHandler]
+    files = tuple((h.baseFilename, h.level) for h in root.handlers if isinstance(h, logging.FileHandler))
+    return LogSettings(level=root.level, console_level=console[0] if console else None, files=files)
+
+
+def start_worker(settings: LogSettings, tokenizer_threads: int | None = None) -> None:
+    """Prepare a pool worker: its logging and its tokenizer threads.
 
     Top-level so it pickles cleanly as a `ProcessPoolExecutor` initializer,
     which runs before the worker builds its first tokenizer.
 
     Args:
-        threads: Thread count the worker's tokenizers may use.
+        settings: The parent's log settings.
+        tokenizer_threads: Thread count the worker's HuggingFace fast
+            tokenizers may use; None leaves it open.
     """
-    os.environ[_TOKENIZER_THREADS_ENV_VAR] = str(threads)
+    # cap the tokenizer threads
+    if tokenizer_threads is not None:
+        os.environ[_TOKENIZER_THREADS_ENV_VAR] = str(tokenizer_threads)
+
+    # a forked worker already has the parent's handlers
+    root = logging.getLogger()
+    if root.handlers:
+        return
+
+    # repeat the parent's handlers and levels
+    root.setLevel(settings.level)
+    for name in _NOISY_THIRD_PARTY_LOGGERS:
+        logging.getLogger(name).setLevel(logging.WARNING)
+    handlers: list[tuple[logging.Handler, int]] = [
+        (logging.FileHandler(path, encoding="utf-8"), level) for path, level in settings.files
+    ]
+    if settings.console_level is not None:
+        handlers.append((logging.StreamHandler(), settings.console_level))
+    for handler, level in handlers:
+        handler.setLevel(level)
+        handler.setFormatter(logging.Formatter(_FILE_LOG_FORMAT))
+        root.addHandler(handler)
 
 
 def _worker_with_log(
@@ -446,6 +501,7 @@ def run_parallel(
     kwargs_for: Callable[[str], dict[str, Any]] = lambda _k: {},
     log_dir: Path | None = None,
     max_items_per_worker: int | None = None,
+    start_method: str = "spawn",
 ) -> tuple[dict[str, Any], list[tuple[str, BaseException]]]:
     """Run `func(key, **kwargs_for(key))` over `keys` with bounded concurrency.
 
@@ -475,9 +531,12 @@ def run_parallel(
             Applies to both serial and parallel paths.
         max_items_per_worker: When set, each process-pool worker is
             replaced by a fresh one after this many items, so memory does
-            not grow across items. Fresh workers are spawned rather than
-            forked, so `func` and its arguments must be importable. None
+            not grow across items. Needs the `"spawn"` start method. None
             keeps each worker for the whole run.
+        start_method: How a process pool starts its workers. `"spawn"` starts
+            a fresh interpreter, so `func` and its arguments must be
+            importable. `"fork"` copies this process, for workers that read
+            its module globals.
 
     Returns:
         `(results_by_key, failures)`. `results_by_key` maps each key
@@ -530,8 +589,9 @@ def run_parallel(
         def _make_executor() -> ProcessPoolExecutor:
             return ProcessPoolExecutor(
                 max_workers=max_workers,
-                initializer=_limit_tokenizer_threads,
-                initargs=(tokenizer_threads,),
+                mp_context=get_context(start_method),
+                initializer=start_worker,
+                initargs=(read_log_settings(), tokenizer_threads),
                 max_tasks_per_child=max_items_per_worker,
             )
 

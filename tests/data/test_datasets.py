@@ -1,14 +1,14 @@
-"""Tests for slm4ie.data.download.config module."""
+"""Tests for slm4ie.data.datasets module."""
 
 from pathlib import Path
 
 import pytest
 import yaml
 
-from slm4ie.data.download.config import (
+from slm4ie.data.datasets import (
     ConfigError,
     DatasetConfig,
-    load_download_config,
+    load_dataset_catalog,
     resolve_selection,
     validate_relations,
 )
@@ -82,7 +82,7 @@ class TestDatasetConfig:
         assert config.output_dir == ""
 
     def test_pretraining_dataset_defaults_role_pretrain(self):
-        """Datasets default `role` to `pretrain` with empty tasks."""
+        """Datasets default `role` to `pretrain`."""
         data = {
             "enabled": True,
             "source": "clarin",
@@ -92,10 +92,9 @@ class TestDatasetConfig:
         }
         config = DatasetConfig.from_dict("ds", data)
         assert config.role == "pretrain"
-        assert config.tasks == []
 
     def test_benchmark_dataset_from_dict(self):
-        """`role: benchmark` and tasks list survive into the config."""
+        """`role: benchmark` survives into the config."""
         data = {
             "enabled": True,
             "role": "benchmark",
@@ -103,11 +102,9 @@ class TestDatasetConfig:
             "name": "SUK",
             "urls": ["https://example.com/suk.zip"],
             "output_dir": "suk",
-            "tasks": ["POS", "NER", "DEP"],
         }
         config = DatasetConfig.from_dict("suk", data)
         assert config.role == "benchmark"
-        assert config.tasks == ["POS", "NER", "DEP"]
 
     def test_lexicon_dataset_from_dict(self):
         """`role: lexicon` round-trips into the config."""
@@ -118,7 +115,6 @@ class TestDatasetConfig:
             "name": "Sloleks",
             "urls": ["https://example.com/sloleks.zip"],
             "output_dir": "sloleks",
-            "tasks": ["TOKENIZER"],
         }
         config = DatasetConfig.from_dict("sloleks", data)
         assert config.role == "lexicon"
@@ -138,31 +134,6 @@ class TestDatasetConfig:
         msg = str(excinfo.value)
         assert "bogus" in msg
         assert "role" in msg
-
-    def test_provider_field_round_trips(self):
-        """The optional `publisher` field round-trips through from_dict."""
-        data = {
-            "enabled": True,
-            "source": "http",
-            "name": "Test",
-            "urls": ["https://example.com/x.gz"],
-            "output_dir": "test",
-            "publisher": "clarin.si",
-        }
-        config = DatasetConfig.from_dict("test", data)
-        assert config.publisher == "clarin.si"
-
-    def test_provider_field_default_none(self):
-        """The `publisher` field defaults to None when omitted."""
-        data = {
-            "enabled": True,
-            "source": "http",
-            "name": "Test",
-            "urls": ["https://example.com/x.gz"],
-            "output_dir": "test",
-        }
-        config = DatasetConfig.from_dict("test", data)
-        assert config.publisher is None
 
     def test_enabled_non_manual_requires_output_dir(self):
         """An enabled non-manual entry without output_dir is rejected."""
@@ -228,12 +199,12 @@ class TestConfigError:
 
 
 class TestLoadConfig:
-    """Tests for load_download_config."""
+    """Tests for load_dataset_catalog."""
 
     def test_load_valid_config(self, tmp_path: Path):
-        """`load_download_config` parses output_dir and the datasets mapping."""
+        """`load_dataset_catalog` parses the raw root and the datasets mapping."""
         config_data = {
-            "output_dir": "data/raw",
+            "roots": {"raw": "data/raw"},
             "datasets": {
                 "test_ds": {
                     "enabled": True,
@@ -244,11 +215,11 @@ class TestLoadConfig:
                 },
             },
         }
-        config_file = tmp_path / "download.yaml"
+        config_file = tmp_path / "datasets.yaml"
         config_file.write_text(yaml.dump(config_data))
-        catalog = load_download_config(config_file)
+        catalog = load_dataset_catalog(config_file)
         datasets = catalog.datasets
-        assert catalog.output_dir == "data/raw"
+        assert catalog.raw_dir == "data/raw"
         assert len(datasets) == 1
         assert "test_ds" in datasets
         assert datasets["test_ds"].name == "Test"
@@ -256,12 +227,12 @@ class TestLoadConfig:
     def test_load_config_file_not_found(self):
         """A missing config path raises FileNotFoundError."""
         with pytest.raises(FileNotFoundError):
-            load_download_config(Path("/nonexistent/config.yaml"))
+            load_dataset_catalog(Path("/nonexistent/config.yaml"))
 
     def test_load_config_multiple_datasets(self, tmp_path: Path):
         """Multiple datasets keep their individual enabled flags."""
         config_data = {
-            "output_dir": "data/raw",
+            "roots": {"raw": "data/raw"},
             "datasets": {
                 "ds1": {
                     "enabled": True,
@@ -277,9 +248,9 @@ class TestLoadConfig:
                 },
             },
         }
-        config_file = tmp_path / "download.yaml"
+        config_file = tmp_path / "datasets.yaml"
         config_file.write_text(yaml.dump(config_data))
-        datasets = load_download_config(config_file).datasets
+        datasets = load_dataset_catalog(config_file).datasets
         assert len(datasets) == 2
         assert datasets["ds1"].enabled is True
         assert datasets["ds2"].enabled is False
@@ -291,7 +262,7 @@ class TestLoadConfigOverlay:
     def test_overlay_patches_individual_fields(self, tmp_path: Path):
         """A local overlay patches fields without restating the entry."""
         base = {
-            "output_dir": "data/raw",
+            "roots": {"raw": "data/raw"},
             "datasets": {
                 "gigafida": {
                     "enabled": False,
@@ -310,11 +281,11 @@ class TestLoadConfigOverlay:
                 },
             },
         }
-        config_file = tmp_path / "download.yaml"
+        config_file = tmp_path / "datasets.yaml"
         config_file.write_text(yaml.dump(base))
-        (tmp_path / "download.local.yaml").write_text(yaml.dump(overlay))
+        (tmp_path / "datasets.local.yaml").write_text(yaml.dump(overlay))
 
-        datasets = load_download_config(config_file).datasets
+        datasets = load_dataset_catalog(config_file).datasets
         gigafida = datasets["gigafida"]
         # Overlay wins on patched fields.
         assert gigafida.enabled is True
@@ -327,7 +298,7 @@ class TestLoadConfigOverlay:
 
     def test_overlay_can_add_new_dataset(self, tmp_path: Path):
         """An overlay may introduce a dataset absent from the base."""
-        base = {"output_dir": "data/raw", "datasets": {}}
+        base = {"roots": {"raw": "data/raw"}, "datasets": {}}
         overlay = {
             "datasets": {
                 "secret_ds": {
@@ -339,18 +310,18 @@ class TestLoadConfigOverlay:
                 },
             },
         }
-        config_file = tmp_path / "download.yaml"
+        config_file = tmp_path / "datasets.yaml"
         config_file.write_text(yaml.dump(base))
-        (tmp_path / "download.local.yaml").write_text(yaml.dump(overlay))
+        (tmp_path / "datasets.local.yaml").write_text(yaml.dump(overlay))
 
-        datasets = load_download_config(config_file).datasets
+        datasets = load_dataset_catalog(config_file).datasets
         assert "secret_ds" in datasets
         assert datasets["secret_ds"].urls == ["https://example.com/s.gz"]
 
     def test_no_overlay_leaves_base_unchanged(self, tmp_path: Path):
         """Without a sibling overlay the base config loads verbatim."""
         base = {
-            "output_dir": "data/raw",
+            "roots": {"raw": "data/raw"},
             "datasets": {
                 "gigafida": {
                     "enabled": False,
@@ -359,24 +330,48 @@ class TestLoadConfigOverlay:
                 },
             },
         }
-        config_file = tmp_path / "download.yaml"
+        config_file = tmp_path / "datasets.yaml"
         config_file.write_text(yaml.dump(base))
 
-        datasets = load_download_config(config_file).datasets
+        datasets = load_dataset_catalog(config_file).datasets
         assert datasets["gigafida"].enabled is False
         assert datasets["gigafida"].urls == []
 
 
 def _write_catalog(tmp_path: Path, datasets: dict) -> Path:
-    """Write a minimal download catalog holding *datasets* and return its path."""
-    path = tmp_path / "download.yaml"
-    path.write_text(yaml.dump({"output_dir": "data/raw", "datasets": datasets}))
+    """Write a minimal dataset catalog holding *datasets* and return its path."""
+    path = tmp_path / "datasets.yaml"
+    path.write_text(yaml.dump({"roots": {"raw": "data/raw"}, "datasets": datasets}))
     return path
 
 
 def _entry(**fields) -> dict:
     """Return an enabled pretraining entry with *fields* layered on top."""
     return {"source": "http", "output_dir": "x", **fields}
+
+
+class TestExtractSettings:
+    """The `extract:` block of a catalog entry."""
+
+    def test_extractions_hold_the_entries_with_a_block(self, tmp_path: Path):
+        """Each dataset with an `extract:` block appears with its settings, the others do not."""
+        settings = {"extractor": "jsonl", "domain": "web", "include": ["*.jsonl"]}
+        path = _write_catalog(tmp_path, {"a": _entry(extract=settings), "lexicon": _entry(role="lexicon")})
+        assert load_dataset_catalog(path).extractions == {"a": settings}
+
+    @pytest.mark.parametrize("settings", ["jsonl", {"domain": "web"}, {"extractor": "jsonl"}])
+    def test_malformed_block_raises(self, settings: object):
+        """A block that is no mapping, or names no extractor or domain, is a config error."""
+        with pytest.raises(ConfigError, match="a: 'extract'"):
+            DatasetConfig.from_dict("a", _entry(extract=settings))
+
+    def test_workers_section_is_validated(self, tmp_path: Path):
+        """A non-positive memory per worker is rejected, an absent section leaves it unset."""
+        path = _write_catalog(tmp_path, {})
+        assert load_dataset_catalog(path).workers.memory_per_worker_gb is None
+        path.write_text(yaml.dump({"workers": {"memory_per_worker_gb": 0}}))
+        with pytest.raises(ValueError, match="memory_per_worker_gb"):
+            load_dataset_catalog(path)
 
 
 class TestContainmentFields:
@@ -391,7 +386,7 @@ class TestContainmentFields:
     def test_fields_round_trip(self, tmp_path: Path):
         """Declared relations are parsed into the entry."""
         path = _write_catalog(tmp_path, {"a": _entry(contains=["b"], overlaps=["c"]), "b": _entry(), "c": _entry()})
-        catalog = load_download_config(path)
+        catalog = load_dataset_catalog(path)
         assert catalog.datasets["a"].contains == ["b"]
         assert catalog.datasets["a"].overlaps == ["c"]
 
@@ -399,7 +394,7 @@ class TestContainmentFields:
         """A relation naming a key outside the registry is a config error."""
         path = _write_catalog(tmp_path, {"a": _entry(contains=["ghost"], overlaps=["phantom"])})
         with pytest.raises(ConfigError) as excinfo:
-            load_download_config(path)
+            load_dataset_catalog(path)
         assert any("ghost" in p for p in excinfo.value.problems)
         assert any("phantom" in p for p in excinfo.value.problems)
 
@@ -407,7 +402,7 @@ class TestContainmentFields:
         """An entry may not contain or overlap itself."""
         path = _write_catalog(tmp_path, {"a": _entry(contains=["a"]), "b": _entry(overlaps=["b"])})
         with pytest.raises(ConfigError) as excinfo:
-            load_download_config(path)
+            load_dataset_catalog(path)
         assert len(excinfo.value.problems) == 2
 
     def test_cycle_raises(self, tmp_path: Path):
@@ -416,7 +411,7 @@ class TestContainmentFields:
             tmp_path, {"a": _entry(contains=["b"]), "b": _entry(contains=["c"]), "c": _entry(contains=["a"])}
         )
         with pytest.raises(ConfigError, match="cycle"):
-            load_download_config(path)
+            load_dataset_catalog(path)
 
     def test_non_list_raises(self):
         """A relation must be a list of keys."""
@@ -425,8 +420,8 @@ class TestContainmentFields:
 
     def test_shipped_registry_loads(self):
         """The committed catalog passes relation validation."""
-        root = Path(__file__).resolve().parents[3]
-        catalog = load_download_config(root / "configs" / "data" / "download.yaml")
+        root = Path(__file__).resolve().parents[2]
+        catalog = load_dataset_catalog(root / "configs" / "data" / "datasets.yaml")
         assert catalog.datasets
 
 

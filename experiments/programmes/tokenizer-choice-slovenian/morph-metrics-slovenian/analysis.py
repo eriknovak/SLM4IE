@@ -605,7 +605,13 @@ def score_all(cfg: AnalysisConfig, force: bool) -> None:
         return
     settings = {"tokenizers_root": cfg.tokenizers_root, "cache_dir": cfg.scores_cache, "digest": digest}
     _, failures = run_parallel(
-        score_tokenizer, todo, max_workers=cfg.max_workers, desc="score tokenizers", kwargs_for=lambda _key: settings
+        score_tokenizer,
+        todo,
+        max_workers=cfg.max_workers,
+        desc="score tokenizers",
+        kwargs_for=lambda _key: settings,
+        # workers read the gold from this process's globals
+        start_method="fork",
     )
     if failures:
         raise RuntimeError(f"tokenizers failed to score: {[key for key, _error in failures]}") from failures[0][1]

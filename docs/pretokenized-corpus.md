@@ -3,7 +3,7 @@
 Model training runs in other projects, starting with
 [ModernSloBERT](https://github.com/eriknovak/ModernSloBERT). Each training
 project reads the pretraining corpus in its own layout, tokenized in advance.
-`scripts/pretokenize_corpus.py` tokenizes a stage of the curated corpus once
+`scripts/prepare_datasets.py pretokenize` tokenizes a stage of the curated corpus once
 with an exported tokenizer and writes every layout an entry asks for from the
 same samples, split and chunking. Install its dependencies with
 `uv sync --group pretokenize`, which also installs alongside the `tokenizers`
@@ -18,7 +18,7 @@ is one output. Its key is the output path under the `pretokenized/` tier,
 ```yaml
 entries:
   sentence-dedup/bpe-32000-modernbert-1024:
-    corpus: 06_sentence_dedup          # pretrain/<stage>/<dataset>/*.jsonl.gz
+    corpus: 06_sentence_dedup          # curated/<stage>/<dataset>/*.jsonl.gz
     tokenizer: bpe-32000/hf-modernbert # tokenizers/<run>/hf-<target>/
     max_seq_len: 1024                  # special tokens included
 ```
@@ -85,17 +85,18 @@ per-shard logs.
 ## Commands
 
 ```bash
-uv run --group pretokenize python scripts/pretokenize_corpus.py run   sentence-dedup/bpe-32000-modernbert-1024
-uv run --group pretokenize python scripts/pretokenize_corpus.py check sentence-dedup/bpe-32000-modernbert-1024
+uv run --group pretokenize python scripts/prepare_datasets.py pretokenize sentence-dedup/bpe-32000-modernbert-1024
+uv run --group pretokenize python scripts/prepare_datasets.py pretokenize sentence-dedup/bpe-32000-modernbert-1024 --check
 ```
 
-`run` converts input shards in parallel (`--max-workers`, default sized by
+The command converts input shards in parallel (`--max-workers`, default sized by
 cores and memory, see
 [Worker count by memory](data-pipeline.md#worker-count-by-memory)) and writes
 each through `_partial/`, so an interrupted run resumes
 without rewriting finished shards. It refuses to resume parts built from other
 settings or another corpus. An output whose manifest matches its settings and
-inputs is skipped; `--force` converts from scratch. Each written or skipped
+inputs is skipped; the corpus and the tokenizer are compared by content, so
+moving either folder triggers no rebuild. `--force` converts from scratch. Each written or skipped
 output is logged to MLflow under `slm4ie/data/pretokenize` with the manifest as
 artifact, keyed by its content digest, and linked to the curation run of the
 corpus stage it read.
@@ -111,10 +112,10 @@ cap), so an overrun stops only the run, not every process on the machine:
 ```bash
 systemd-run --user --scope --unit=pretokenize -p MemoryMax=90G -p MemorySwapMax=0 \
   -p CollectMode=inactive-or-failed \
-  uv run --group pretokenize python scripts/pretokenize_corpus.py run <entry> --max-workers 10
+  uv run --group pretokenize python scripts/prepare_datasets.py pretokenize <entry> --max-workers 10
 ```
 
-`check` reads every sample of every format back and fails when a format's token
+`--check` reads every sample of every format back and fails when a format's token
 or sample totals differ from the manifest, a stored `len` differs from its ids,
 the formats differ, or a document has samples in both splits. A validation
 split below `min_validation_docs` is a warning.

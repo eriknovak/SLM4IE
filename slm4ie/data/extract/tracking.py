@@ -181,7 +181,7 @@ def build_extract_profile(output_base: Path, datasets: dict[str, dict[str, Any]]
 
     Args:
         output_base: The `extracted/` tier directory.
-        datasets: The extraction config's dataset map (`<key>` ->
+        datasets: The dataset catalog's extraction map (`<key>` ->
             spec dict carrying a `domain`).
 
     Returns:
@@ -242,7 +242,7 @@ def log_extract_run(
 
     Args:
         output_base: The `extracted/` tier directory to digest and profile.
-        datasets: The extraction config's dataset map.
+        datasets: The dataset catalog's extraction map.
         enabled: When False, does nothing and returns None.
         experiment: MLflow experiment name.
         tracking_uri: Tracking URI override; resolved when None.

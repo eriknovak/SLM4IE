@@ -1,4 +1,4 @@
-"""Tests for slm4ie/data/tokenization/run.py."""
+"""Tests for slm4ie/data/lexicons/run.py."""
 
 import gzip
 import json
@@ -6,12 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from slm4ie.data.tokenization import run as tokenization
-from tests.data.tokenization.lexicons.test_sloleks import _write_sample
+from slm4ie.data.lexicons import run as lexicons
+from tests.data.lexicons.converters.test_sloleks import _write_sample
 
 
 class TestToTokenizerEvalConverter:
-    """Integration tests for slm4ie/data/tokenization/run.py."""
+    """Integration tests for slm4ie/data/lexicons/run.py."""
 
     def test_convert_sloleks_writes_tagged_records(self, tmp_path: Path):
         """The converter produces JSONL with dataset/task tags."""
@@ -19,7 +19,7 @@ class TestToTokenizerEvalConverter:
         _write_sample(raw_dir / "sloleks_3.1_001.xml")
         out_dir = tmp_path / "out"
 
-        count = tokenization.convert_dataset(
+        count = lexicons.convert_dataset(
             "sloleks",
             raw_dir,
             out_dir,
@@ -45,13 +45,13 @@ class TestToTokenizerEvalConverter:
         _write_sample(raw_dir / "sloleks_3.1_001.xml")
         out_dir = tmp_path / "out"
 
-        first = tokenization.convert_dataset("sloleks", raw_dir, out_dir)
-        second = tokenization.convert_dataset("sloleks", raw_dir, out_dir)
+        first = lexicons.convert_dataset("sloleks", raw_dir, out_dir)
+        second = lexicons.convert_dataset("sloleks", raw_dir, out_dir)
 
         assert first == 2
         assert second == 0  # skipped
 
-        third = tokenization.convert_dataset(
+        third = lexicons.convert_dataset(
             "sloleks",
             raw_dir,
             out_dir,
@@ -70,11 +70,11 @@ class TestToTokenizerEvalConverter:
             encoding="utf-8",
         )
         with pytest.raises(ValueError):
-            tokenization.convert_dataset("sloleks", raw_dir, tmp_path / "out")
+            lexicons.convert_dataset("sloleks", raw_dir, tmp_path / "out")
 
     def test_unknown_dataset_returns_none(self, tmp_path: Path):
         """An unregistered dataset key yields None and skips silently."""
-        result = tokenization.convert_dataset(
+        result = lexicons.convert_dataset(
             "does_not_exist",
             tmp_path,
             tmp_path / "out",

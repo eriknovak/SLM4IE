@@ -4,7 +4,7 @@ Each training project reads the corpus in its own layout, so the layout is a
 pluggable `OutputFormat` chosen per registry entry. The conversion writes one
 part per input shard and split, then the format merges the parts of a split
 in shard order. Every format stores the same `Sample`s in the same order, and
-reads them back the same way, which the `check` subcommand relies on.
+reads them back the same way, which `pretokenize --check` relies on.
 
 Register a new layout with `@register_format("<name>")` in a module imported
 below; the registry's `formats` field then accepts the name.

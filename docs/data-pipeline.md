@@ -3,10 +3,10 @@
 How to get from nothing to the on-disk data every experiment reads. Install
 first — see [setup.md](setup.md) — then `uv sync --group data`.
 
-All scripts are thin CLI wrappers around `slm4ie/` modules. They read shared
-registries from `configs/` and, where a script belongs to one experiment, that
-experiment's dials from `experiments/<category>/<slug>/configs/`. Run them via
-`uv run` (recommended) or after activating `.venv/`.
+One script, `scripts/prepare_datasets.py`, runs every step, with one subcommand
+per step. It is a thin wrapper around `slm4ie/data/` and reads the shared
+registries in `configs/data/`. Run it via `uv run` (recommended) or after
+activating `.venv/`.
 
 ## What it produces
 
@@ -20,7 +20,7 @@ raw/<key>/...                                  # original downloads
 extracted/                                     # canonical unified form
   <key>.jsonl
   <key>.annotations.jsonl.gz
-pretrain/                                      # corpus-wide curation output
+curated/                                       # corpus-wide curation output
   00_convert/<key>/*.jsonl.gz                    # datatrove `Document` shape
   01_language/<key>/*.jsonl.gz
   02_spam/<key>/*.jsonl.gz                       # adult/SEO-spam removal
@@ -31,43 +31,49 @@ pretrain/                                      # corpus-wide curation output
   06_sentence_dedup/<key>/*.jsonl.gz             # sentence dedup — final corpus
   07_statistics/                                 # corpus-wide stats
 tasks/<task>/<dataset>/{train,val,test}.jsonl.gz  # SFT + eval
-tokenization/<dataset>.jsonl.gz                # tokenizer-quality data
+lexicons/<dataset>.jsonl.gz                    # tokenizer-quality data
 pretokenized/<corpus>/<tokenizer>-<length>/    # pretokenized outputs for other projects
   <format>/{train,validation}/  manifest.json
 ```
 
 ## Configs and scripts
 
-Three scripts read four shared registries plus one experiment-owned config:
+Each subcommand has its own shared registry. `curate`, `tasks` and `lexicons`
+also read the dataset catalog, `datasets.yaml`:
 
-| Config                                                                                                                                                           | Subcommand                          | Purpose                                                                                          |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------ |
-| [`configs/data/download.yaml`](../configs/data/download.yaml)                                                                                                    | `prepare_datasets.py download`      | Raw corpus + benchmark download catalog.                                                          |
-| [`configs/data/extract.yaml`](../configs/data/extract.yaml)                                                                                                      | `prepare_datasets.py extract`       | Sources to normalize into `extracted/`.                                                           |
-| [`configs/data/tokenization.yaml`](../configs/data/tokenization.yaml)                                                                                            | `prepare_datasets.py tokenization`  | Tokenizer-quality datasets (lexicon-derived).                                                     |
-| [`configs/data/tasks.yaml`](../configs/data/tasks.yaml)                                                                                                          | `prepare_datasets.py tasks`         | Registry of `<task>/<dataset>` entries with roles, sources, splits, labels.                       |
-| [`configs/data/curate.yaml`](../configs/data/curate.yaml)                                                                                                         | `curate_pretraining_corpus.py run`  | Eight-stage curation pipeline (stage 0 = datatrove convert; stages 1–7 = filter/spam/dedup/statistics). |
+| Config | Subcommand | Purpose |
+| --- | --- | --- |
+| [`datasets.yaml`](../configs/data/datasets.yaml) | `download`, `extract` | Every dataset: its source, role, relations and extraction settings. |
+| [`curate.yaml`](../configs/data/curate.yaml) | `curate` | Eight-stage curation of the pretraining corpus. |
+| [`tasks.yaml`](../configs/data/tasks.yaml) | `tasks` | Registry of `<task>/<dataset>` entries with roles, sources, splits, labels. |
+| [`lexicons.yaml`](../configs/data/lexicons.yaml) | `lexicons` | Tokenizer-quality datasets (lexicon-derived). |
+| [`pretokenize.yaml`](../configs/data/pretokenize.yaml) | `pretokenize` | Pretokenized outputs for training projects. |
+
+Every subcommand takes `--config` for another file in place of its own registry.
+A gitignored
+`<name>.local.yaml` beside a registry is merged over it, which is where
+presigned download URLs go.
 
 End-to-end command flow:
 
 ```bash
-uv run python scripts/prepare_datasets.py download --config configs/data/download.yaml --all
-uv run python scripts/prepare_datasets.py extract  --config configs/data/extract.yaml  --all
-uv run python scripts/curate_pretraining_corpus.py run --config configs/data/curate.yaml --all
-uv run python scripts/prepare_datasets.py tokenization --all
-uv run python scripts/prepare_datasets.py tasks        --all      # every family in tasks.yaml
+uv run python scripts/prepare_datasets.py download --all
+uv run python scripts/prepare_datasets.py extract --all
+uv run --group corpus python scripts/prepare_datasets.py curate --all
+uv run python scripts/prepare_datasets.py tasks --all        # every family in tasks.yaml
+uv run python scripts/prepare_datasets.py lexicons --all
+uv run --group pretokenize python scripts/prepare_datasets.py pretokenize --all
 ```
 
-Curation is documented separately in
-[pretraining-corpus.md](pretraining-corpus.md). Tokenizing the curated corpus
-into pretokenized outputs for other projects (`scripts/pretokenize_corpus.py`,
-registry [`configs/data/pretokenize.yaml`](../configs/data/pretokenize.yaml))
-is documented in [pretokenized-corpus.md](pretokenized-corpus.md).
+Two steps have pages of their own: `curate` in
+[pretraining-corpus.md](pretraining-corpus.md) and `pretokenize` in
+[pretokenized-corpus.md](pretokenized-corpus.md).
 
 ## Parallelism and per-dataset logs
 
-Every `prepare_datasets.py` subcommand accepts a `--max-workers` flag and
-processes multiple datasets concurrently:
+Every subcommand accepts a `--max-workers` flag. `download`, `extract`, `tasks`
+and `lexicons` use it to process several datasets at once (`curate` and
+`pretokenize` use it differently, see their pages):
 
 - `--max-workers 0` (default) — auto: the memory-aware default below for CPU-bound steps, capped at 4 for `download` to stay polite to remote servers.
 - `--max-workers 1` — serial path; tracebacks are unwrapped, console keeps the verbose output, and the inner per-dataset progress bar is shown.
@@ -95,11 +101,11 @@ workers:
   memory_per_worker_gb: 4        # peak memory of one worker, in GB
 ```
 
-The mapping sits at the top level of `extract.yaml`, `tokenization.yaml`,
-`tasks.yaml` and `curate.yaml` (no curation stage hashes it, so changing it
-rebuilds nothing). `pretokenize.yaml` keeps it in `defaults`, and an entry's
-own `workers:` replaces it. `configs/tokenizers/sweep.yaml` has one mapping per
-pool, `workers: {train: {...}, evaluate: {...}}`.
+The mapping sits at the top level of `datasets.yaml` (the extract step),
+`lexicons.yaml`, `tasks.yaml` and `curate.yaml` (no curation stage hashes it, so
+changing it rebuilds nothing). `pretokenize.yaml` keeps it in `defaults`, and an
+entry's own `workers:` replaces it. `configs/tokenizers/sweep.yaml` has one
+mapping per pool, `workers: {train: {...}, evaluate: {...}}`.
 
 Inside each worker of the shared process pool, the HuggingFace tokenizers'
 thread count (`RAYON_NUM_THREADS`) is set to the cores divided by the workers, so 20
@@ -144,21 +150,20 @@ waiting=W`) every 30 seconds — the per-dataset INFO lines and inner tqdm bars
 are routed to the log files instead, so concurrent workers don't garble each
 other on stderr.
 
-`curate_pretraining_corpus.py run` accepts the same flag but is
-**whole-pipeline**, not per-dataset, so the log routing above does not apply.
+`curate` accepts the same flag but is **whole-pipeline**, not per-dataset, so
+the log routing above does not apply, and its default is 1 (serial).
 See [pretraining-corpus.md](pretraining-corpus.md).
 
 ## Download
 
 Download raw corpora declared in
-[`configs/data/download.yaml`](../configs/data/download.yaml). Selection is
+[`configs/data/datasets.yaml`](../configs/data/datasets.yaml). Selection is
 explicit: pass one or more dataset keys as positional arguments, or pass
 `--all`. Bare invocation errors out. A `manual: true` entry is never fetched:
 `--all` only checks its folder holds files and logs its note otherwise.
 
 Two optional entry fields record how the catalog's corpora relate, declared
-once here and read by every consumer (the extract registry does not repeat
-them):
+once here and read by every consumer:
 
 - `contains` — keys whose documents the entry fully includes (`suk` contains
   `ssj500k`). Transitive. Keys must exist, an entry may not list itself, and a
@@ -178,8 +183,8 @@ uv run python scripts/prepare_datasets.py download --all
 # Download specific datasets (positional, mutually exclusive with --all)
 uv run python scripts/prepare_datasets.py download fineweb2 cc100
 
-# Force re-download with custom output directory
-uv run python scripts/prepare_datasets.py download --all --output-dir /path/to/data --force
+# Download again even where the output exists
+uv run python scripts/prepare_datasets.py download --all --force
 
 # Download only non-pretraining datasets (`role: benchmark` or `role: lexicon`)
 uv run python scripts/prepare_datasets.py download --all --only-benchmarks
@@ -187,7 +192,7 @@ uv run python scripts/prepare_datasets.py download --all --only-benchmarks
 # Download only pretraining corpora (`role: pretrain`, the default role)
 uv run python scripts/prepare_datasets.py download --all --exclude-benchmarks
 
-# Use a different catalog instead of the default `configs/data/download.yaml`
+# Use a different catalog instead of the default `configs/data/datasets.yaml`
 uv run python scripts/prepare_datasets.py download --all --config path/to/catalog.yaml
 
 # Download four datasets in parallel (thread pool; default cap is 4)
@@ -196,12 +201,14 @@ uv run python scripts/prepare_datasets.py download fineweb2 cc100 mc4 hplt --max
 
 ## Extract
 
-Extract and convert raw downloads to unified JSONL using
-[`configs/data/extract.yaml`](../configs/data/extract.yaml). Selection is
-explicit: pass dataset keys as positional arguments, or pass `--all`.
+Extract and convert raw downloads to unified JSONL. A dataset's settings are the
+`extract:` block of its entry in
+[`configs/data/datasets.yaml`](../configs/data/datasets.yaml); an entry without
+one is never extracted. Selection is explicit: pass dataset keys as positional
+arguments, or pass `--all`.
 
 ```bash
-# Extract every dataset declared in extract.yaml
+# Extract every dataset with an `extract:` block
 uv run python scripts/prepare_datasets.py extract --all
 
 # Extract specific datasets (positional, mutually exclusive with --all)
@@ -213,17 +220,12 @@ uv run python scripts/prepare_datasets.py extract macocu_sl --force
 # Extract several datasets in parallel (process pool)
 uv run python scripts/prepare_datasets.py extract macocu_sl classla_web_sl kzb --max-workers 3
 
-# Use a different config instead of the default `configs/data/extract.yaml`
-uv run python scripts/prepare_datasets.py extract --all --config path/to/extract.yaml
-
-# Override the configured input/output directories from the CLI
-uv run python scripts/prepare_datasets.py extract --all \
-    --input-dir /vault/data/SLM4IE/raw \
-    --output-dir /vault/data/SLM4IE/extracted
+# Use a different dataset catalog instead of the default `configs/data/datasets.yaml`
+uv run python scripts/prepare_datasets.py extract --all --config path/to/datasets.yaml
 ```
 
 Line-delimited JSON (`jsonl`) and tab-separated files with a header row (`tsv`)
-map their fields through the entry's `metadata:` knobs: `text_field`,
+map their fields through the `extract.metadata` knobs: `text_field`,
 `id_field` and a `metadata_fields` whitelist. A record without the id field
 gets the positional id `<unit>:<ordinal>` (CONTEXT.md, "Document id").
 
@@ -239,28 +241,28 @@ intermediate merged file is materialized.
 
 ## Tokenizer-quality data
 
-The `tokenization` step materializes lexicon-derived datasets used only for
+The `lexicons` step materializes lexicon-derived datasets used only for
 tokenizer / morphology evaluation — they never enter the pretraining corpus.
 This covers Sloleks 3.1 (Slovenian inflectional lexicon → inflectional gold) and
 the Sloleks 2.0 word relations (CLARIN 11356/1986 → derivational silver gold;
 ~66k lemmas decomposed with underscores, ~5k linguist-verified). Both are CC
 BY-SA 4.0. Configuration lives in
-[`configs/data/tokenization.yaml`](../configs/data/tokenization.yaml); the
-script also reads [`configs/data/download.yaml`](../configs/data/download.yaml)
+[`configs/data/lexicons.yaml`](../configs/data/lexicons.yaml); the
+step also reads [`configs/data/datasets.yaml`](../configs/data/datasets.yaml)
 to resolve per-dataset raw subdirectories.
 
 ```bash
-# Convert every dataset declared in tokenization.yaml
-uv run python scripts/prepare_datasets.py tokenization --all
+# Convert every dataset declared in lexicons.yaml
+uv run python scripts/prepare_datasets.py lexicons --all
 
 # Convert one dataset, overwriting if the output already exists
-uv run python scripts/prepare_datasets.py tokenization sloleks --force
+uv run python scripts/prepare_datasets.py lexicons sloleks --force
 
 # Run in parallel
-uv run python scripts/prepare_datasets.py tokenization --all --max-workers 4
+uv run python scripts/prepare_datasets.py lexicons --all --max-workers 4
 ```
 
-Output goes to `tokenization/<dataset>.jsonl.gz`. Existing outputs are skipped
+Output goes to `lexicons/<dataset>.jsonl.gz`. Existing outputs are skipped
 unless `--force` is passed.
 
 ## Task datasets
@@ -280,7 +282,7 @@ declares:
 Source isolation is checked when the registry loads, before anything is written:
 a `finetune_and_eval` entry and a `held_out` or `finetune_only` entry of the
 same task may not read the same key, and neither side's key may contain the
-other's (the `contains` relation in `download.yaml`, followed transitively)
+other's (the `contains` relation in `datasets.yaml`, followed transitively)
 unless that side excludes the contained key. A violation fails with both entry
 names and the containing key.
 

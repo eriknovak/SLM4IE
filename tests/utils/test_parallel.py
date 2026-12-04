@@ -1,6 +1,9 @@
 """Tests for `slm4ie.utils.parallel`."""
 
 import os
+import sys
+import threading
+import warnings
 
 import pytest
 
@@ -17,6 +20,15 @@ from slm4ie.utils.parallel import (
 def _worker_pid(_key: str) -> int:
     """Return the id of the process that ran the item."""
     return os.getpid()
+
+
+#: Set by a test before its workers start, to show what they inherit.
+_shared_input = "unset"
+
+
+def _read_shared_input(_key: str) -> str:
+    """Return the module global as the worker sees it."""
+    return _shared_input
 
 
 def _tokenizer_threads(_key: str) -> str | None:
@@ -63,6 +75,29 @@ def test_workers_are_replaced_after_the_item_limit() -> None:
     results, failures = run_parallel(_worker_pid, keys, max_workers=2, desc="test", max_items_per_worker=1)
     assert not failures
     assert len(set(results.values())) == len(keys)
+
+
+def test_workers_start_without_copying_a_threaded_process() -> None:
+    """Workers started while other threads run raise no fork warning."""
+    release = threading.Event()
+    thread = threading.Thread(target=release.wait)
+    thread.start()
+    try:
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            run_parallel(_worker_pid, ["a", "b"], max_workers=2, desc="t")
+    finally:
+        release.set()
+        thread.join()
+    assert [str(w.message) for w in caught] == []
+
+
+@pytest.mark.filterwarnings("ignore:This process .* is multi-threaded:DeprecationWarning")
+def test_forked_workers_read_the_parents_globals(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A caller that shares inputs through module globals gets them in its workers."""
+    monkeypatch.setattr(sys.modules[__name__], "_shared_input", "filled")
+    results, _ = run_parallel(_read_shared_input, ["a", "b"], max_workers=2, desc="t", start_method="fork")
+    assert results == {"a": "filled", "b": "filled"}
 
 
 def test_workers_see_their_share_of_tokenizer_threads() -> None:

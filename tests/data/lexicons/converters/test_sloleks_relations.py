@@ -1,11 +1,11 @@
-"""Tests for slm4ie/data/tokenization/lexicons/sloleks_relations.py and its reader."""
+"""Tests for slm4ie/data/lexicons/converters/sloleks_relations.py and its reader."""
 
 import zipfile
 from pathlib import Path
 
 
-from slm4ie.data.tokenization import lexicons
-from slm4ie.data.tokenization.lexicons.sloleks_relations import (
+from slm4ie.data.lexicons import converters
+from slm4ie.data.lexicons.converters.sloleks_relations import (
     find_word_relations_tsv,
     iter_word_relation_segmentations,
     iter_word_relations,
@@ -121,7 +121,7 @@ class TestReadSloleksRelations:
         with zipfile.ZipFile(raw_dir / "relations.zip", "w") as zf:
             zf.writestr("nssss_sloleks_word_relations_1.1.tsv", "\n".join(rows) + "\n")
 
-        records = list(lexicons._read_sloleks_relations(raw_dir))
+        records = list(converters._read_sloleks_relations(raw_dir))
 
         assert len(records) == 1
         assert records[0]["lemma"] == "pisatelj"

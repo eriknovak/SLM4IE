@@ -1032,6 +1032,8 @@ def evaluate_sweep(
         pool="process",
         kwargs_for=kwargs_for,
         log_dir=stamped_log_dir("tokenizer-evaluate"),
+        # workers read the eval inputs from this process's globals
+        start_method="fork",
     )
 
     # attach statistics, write the report and log it

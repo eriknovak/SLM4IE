@@ -40,7 +40,7 @@ def _finished(tmp_path: Path, tokenizer_dir: Path):
     """
     write_corpus(tmp_path / "corpus")
     entry = make_entry(tmp_path, tokenizer_dir)
-    convert_entry(entry)
+    convert_entry(entry, max_workers=1)
     return entry
 
 
@@ -91,9 +91,9 @@ def test_forced_rebuild_replaces_its_run(store: str, tmp_path: Path, tokenizer_d
     write_corpus(tmp_path / "corpus")
     entry = make_entry(tmp_path, tokenizer_dir)
     config = PretokenizeConfig(entries={entry.key: entry}, mlflow={"enabled": True, "tracking_uri": store})
-    run_pretokenize(config, [entry.key])
+    run_pretokenize(config, [entry.key], max_workers=1)
     first = _runs(store)
-    run_pretokenize(config, [entry.key], force=True)
+    run_pretokenize(config, [entry.key], force=True, max_workers=1)
     second = _runs(store)
     assert len(first) == len(second) == 1
     assert first[0].data.tags["output_digest"] == second[0].data.tags["output_digest"]
@@ -110,5 +110,5 @@ def test_run_pretokenize_logs_when_the_registry_enables_it(store: str, tmp_path:
     write_corpus(tmp_path / "corpus")
     entry = make_entry(tmp_path, tokenizer_dir)
     config = PretokenizeConfig(entries={entry.key: entry}, mlflow={"enabled": True, "tracking_uri": store})
-    run_pretokenize(config, [entry.key])
+    run_pretokenize(config, [entry.key], max_workers=1)
     assert len(_runs(store)) == 1

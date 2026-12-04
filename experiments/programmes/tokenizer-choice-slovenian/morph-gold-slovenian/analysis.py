@@ -214,7 +214,7 @@ def load_analysis_config(path: Path) -> AnalysisConfig:
 
 
 def build_golds(cfg: SweepConfig, june_gold: Path) -> dict[str, MorphLexicon]:
-    """Build or load the three golds from the shared tokenization files.
+    """Build or load the three golds from the shared lexicon files.
 
     Args:
         cfg: The sweep dial, naming the lexicon files and the stem-length setting.
@@ -1924,6 +1924,8 @@ def build_scores(cfg: SweepConfig, analysis: AnalysisConfig, force: bool) -> Non
             max_workers=analysis.max_workers,
             desc="score tokenizers",
             kwargs_for=lambda _key: settings,
+            # workers read the gold from this process's globals
+            start_method="fork",
         )
         if failures:
             raise RuntimeError(f"tokenizers failed to score: {[key for key, _error in failures]}") from failures[0][1]

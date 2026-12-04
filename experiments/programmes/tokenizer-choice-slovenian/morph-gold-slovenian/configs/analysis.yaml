@@ -20,8 +20,8 @@ paths:
   golds_dir: /vault/data/SLM4IE/experiments/validation/morph-gold-slovenian/final/morph-golds-heldout-forms
   form_counts: /vault/data/SLM4IE/experiments/validation/morph-gold-slovenian/final/heldout-form-counts/eval-sample.jsonl.gz
   morphscore_gold: /vault/data/SLM4IE/experiments/validation/morph-gold-slovenian/final/morphscore-slovene-items/morphscore.jsonl.gz
-  morphscore_items: /vault/data/SLM4IE/tokenization/morphscore_slovenian.jsonl.gz
-  dataset_statistics: /vault/data/SLM4IE/pretrain/07_statistics/per_dataset
+  morphscore_items: /vault/data/SLM4IE/lexicons/morphscore_slovenian.jsonl.gz
+  dataset_statistics: /vault/data/SLM4IE/curated/07_statistics/per_dataset
   june_gold: /vault/data/SLM4IE/tokenizers/morph_lexicon_infl.jsonl.gz
   scores_cache: /vault/data/SLM4IE/experiments/validation/morph-gold-slovenian/interim/tokenizer-scores
 

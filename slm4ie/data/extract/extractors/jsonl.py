@@ -5,7 +5,7 @@ field and optional nested paragraphs -> sentences -> tokens
 annotations (CLASSLA-web style).
 
 The text and id source fields are configurable through the
-`metadata:` block in extract.yaml, so feeds that name their text or
+`metadata:` block in datasets.yaml, so feeds that name their text or
 id field differently (e.g. a news dump using `body` and `uri`) can
 be read without a bespoke extractor:
 

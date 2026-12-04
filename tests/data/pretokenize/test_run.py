@@ -2,6 +2,7 @@
 
 import dataclasses
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -168,7 +169,7 @@ class TestConvertEntry:
         """
         write_corpus(tmp_path / "corpus")
         entry = make_entry(tmp_path, tokenizer_dir, **overrides)
-        assert convert_entry(entry) == ("written", [])
+        assert convert_entry(entry, max_workers=1) == ("written", [])
         return entry, json.loads((entry.output_dir / "manifest.json").read_text())
 
     @staticmethod
@@ -223,8 +224,16 @@ class TestConvertEntry:
     def test_complete_output_is_skipped_unless_forced(self, tmp_path: Path, tokenizer_dir: Path):
         """A second run skips a complete output; `force` converts it again."""
         entry, _ = self._converted(tmp_path, tokenizer_dir)
-        assert convert_entry(entry) == ("skipped", [])
-        assert convert_entry(entry, force=True) == ("written", [])
+        assert convert_entry(entry, max_workers=1) == ("skipped", [])
+        assert convert_entry(entry, force=True, max_workers=1) == ("written", [])
+
+    def test_complete_output_is_skipped_when_only_the_folders_moved(self, tmp_path: Path, tokenizer_dir: Path):
+        """The same corpus and tokenizer under other paths leave a complete output finished."""
+        entry, _ = self._converted(tmp_path, tokenizer_dir)
+        corpus = (tmp_path / "corpus").rename(tmp_path / "moved-corpus")
+        tokenizer = shutil.copytree(tokenizer_dir, tmp_path / "moved-tokenizer")
+        moved = dataclasses.replace(entry, corpus_dir=corpus, tokenizer_dir=tokenizer)
+        assert convert_entry(moved, max_workers=1) == ("skipped", [])
 
     def test_interrupted_run_resumes_without_rewriting_finished_parts(self, tmp_path: Path, tokenizer_dir: Path):
         """With the manifest and one part's marker gone, a rerun converts only that part."""
@@ -233,7 +242,7 @@ class TestConvertEntry:
         stamp = finished.stat().st_mtime_ns
         (entry.output_dir / "manifest.json").unlink()
         part_marker(entry.output_dir, "00001").unlink()
-        assert convert_entry(entry) == ("written", [])
+        assert convert_entry(entry, max_workers=1) == ("written", [])
         assert finished.stat().st_mtime_ns == stamp
         assert part_marker(entry.output_dir, "00001").exists()
 
@@ -242,7 +251,7 @@ class TestConvertEntry:
         entry, _ = self._converted(tmp_path, tokenizer_dir)
         (entry.output_dir / "manifest.json").unlink()
         with pytest.raises(ValueError, match="force"):
-            convert_entry(dataclasses.replace(entry, max_seq_len=32))
+            convert_entry(dataclasses.replace(entry, max_seq_len=32), max_workers=1)
 
     def test_parts_from_another_corpus_are_refused(self, tmp_path: Path, tokenizer_dir: Path):
         """Unfinished parts built before the corpus changed are not mixed in without `force`."""
@@ -250,14 +259,14 @@ class TestConvertEntry:
         (entry.output_dir / "manifest.json").unlink()
         write_corpus(tmp_path / "corpus", {"c4": [*CORPUS["c4"], ("c4:doc-3", "nova hiša ob cesti")]})
         with pytest.raises(ValueError, match="force"):
-            convert_entry(entry)
+            convert_entry(entry, max_workers=1)
 
     def test_resumed_run_reports_its_converted_and_resumed_parts(self, tmp_path: Path, tokenizer_dir: Path):
         """After a resume, the run's closing line counts the parts it converted and the parts it reused."""
         entry, _ = self._converted(tmp_path, tokenizer_dir)
         (entry.output_dir / "manifest.json").unlink()
         part_marker(entry.output_dir, "00001").unlink()
-        convert_entry(entry)
+        convert_entry(entry, max_workers=1)
         lines = (tmp_path / "logs" / "pretokenize" / "summary.log").read_text().splitlines()
         assert "1 parts converted, 1 resumed" in lines[-1]
 
@@ -289,7 +298,7 @@ class TestConvertEntry:
         monkeypatch.setattr(run, "run_parallel", reversed_run_parallel)
         write_corpus(tmp_path / "corpus")
         entry = make_entry(tmp_path, tokenizer_dir)
-        assert convert_entry(entry) == ("written", [])
+        assert convert_entry(entry, max_workers=1) == ("written", [])
         manifest = json.loads((entry.output_dir / "manifest.json").read_text(encoding="utf-8"))
         shards = manifest["inputs"]["shards"]
         expected_paths = sorted(f"{source}/00000.jsonl.gz" for source in CORPUS)
@@ -309,5 +318,5 @@ def test_run_pretokenize_reports_written_entries(tmp_path: Path, tokenizer_dir: 
     """A converted entry is listed as written."""
     write_corpus(tmp_path / "corpus")
     entry = make_entry(tmp_path, tokenizer_dir)
-    summary = run_pretokenize(PretokenizeConfig(entries={entry.key: entry}), [entry.key])
+    summary = run_pretokenize(PretokenizeConfig(entries={entry.key: entry}), [entry.key], max_workers=1)
     assert (summary.written, summary.skipped, summary.failed) == ([entry.key], [], {})

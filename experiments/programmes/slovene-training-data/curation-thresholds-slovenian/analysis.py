@@ -291,18 +291,17 @@ def read_csv(path: Path) -> list[dict[str, str]]:
         return list(csv.DictReader(handle))
 
 
-def read_access(extract_config: Path) -> dict[str, str]:
+def read_access(datasets_config: Path) -> dict[str, str]:
     """Read whether each source may be redistributed.
 
     Args:
-        extract_config: `configs/data/extract.yaml`.
+        datasets_config: `configs/data/datasets.yaml`.
 
     Returns:
         `open` or `gated` per source.
     """
-    catalog = yaml.safe_load(extract_config.read_text(encoding="utf-8")) or {}
-    entries = catalog.get("datasets", catalog)
-    return {key: (entry or {}).get("access", "open") for key, entry in entries.items() if isinstance(entry, dict)}
+    catalog = yaml.safe_load(datasets_config.read_text(encoding="utf-8"))
+    return {key: entry.get("access", "open") for key, entry in catalog["datasets"].items() if "extract" in entry}
 
 
 def scoped_counts(pretrain_dir: Path) -> tuple[dict[str, dict[str, int]], set[str]]:
@@ -652,7 +651,7 @@ def check_lock(pretrain_dir: Path, config: Path) -> None:
     """
     # load the lock and the config's expected hashes
     lock = yaml.safe_load(lock_path_for(config).read_text(encoding="utf-8"))
-    curate = load_curate_config(None, None, config, None)
+    curate = load_curate_config(config)
     folders = {folder[3:]: folder for folder in (*SCOPED_STAGES, COUNTED_STAGE, *CORPUS_STAGES)}
 
     # compare every unit on disk with its lock entry
@@ -2386,7 +2385,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """
     parser = argparse.ArgumentParser(description="Write the curation-thresholds record's tables and figures.")
     parser.add_argument("--data-root", type=Path, default=DATA_ROOT, help="This experiment's derived-data folder.")
-    parser.add_argument("--pretrain-dir", type=Path, default=Path("data/pretrain"), help="The baseline corpus.")
+    parser.add_argument("--pretrain-dir", type=Path, default=Path("data/curated"), help="The baseline corpus.")
     parser.add_argument(
         "--candidate-dir",
         type=Path,
@@ -2397,7 +2396,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--setting-changes", type=Path, default=SETTING_CHANGES, help="Setting changes tried on each route."
     )
-    parser.add_argument("--extract-config", type=Path, default=Path("configs/data/extract.yaml"))
+    parser.add_argument("--datasets-config", type=Path, default=Path("configs/data/datasets.yaml"))
     parser.add_argument("--tables", type=Path, default=TABLES_DIR, help="Where the CSV tables are written.")
     parser.add_argument("--figures", type=Path, default=FIGURES_DIR, help="Where the SVG figures are written.")
     parser.add_argument(
@@ -2460,7 +2459,7 @@ def main() -> None:
     _, commits = scoped_counts(args.pretrain_dir)
     print(f"baseline corpus built at {', '.join(sorted(commits))}")
 
-    access = read_access(args.extract_config)
+    access = read_access(args.datasets_config)
     exact_counts = cached_source_counts(
         args.pretrain_dir / COUNTED_STAGE, args.data_root / "interim" / "stage-counts.json", args.workers
     )
