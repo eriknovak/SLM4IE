@@ -20,7 +20,7 @@ import yaml
 
 pytest.importorskip("datatrove")
 
-import scripts.curate_pretraining_corpus as curate_cli  # noqa: E402
+import scripts.prepare_datasets as prepare  # noqa: E402
 import slm4ie.data.curate.config as curate_config  # noqa: E402
 import slm4ie.data.curate.paths as curate_paths  # noqa: E402
 import slm4ie.data.curate.stages as curate_stages  # noqa: E402
@@ -138,20 +138,19 @@ def _run_cli(
     cfg: Dict[str, Any],
     args: List[str],
     project_root: Path,
-    roster: Optional[List[str]] = None,
-    command: str = "run",
-) -> None:
-    """Drive `curate_cli.main()` with a stubbed YAML loader and key list.
+) -> int:
+    """Drive the `curate` subcommand with a stubbed YAML loader.
 
     Args:
         monkeypatch: pytest's monkeypatch fixture.
         cfg: curate.yaml-equivalent dict.
-        args: CLI argv tail after the subcommand and `--config`.
+        args: CLI argv tail after `--config`.
         project_root: Stubbed return value for `_find_project_root`.
-        roster: Dataset keys `extract.yaml` declares.
-        command: Subcommand to run.
+
+    Returns:
+        The exit code.
     """
-    monkeypatch.setattr(curate_config, "_load_yaml", lambda _p: cfg)
+    monkeypatch.setattr(curate_config, "load_yaml", lambda _p: cfg)
     monkeypatch.setattr(curate_config, "_load_stopwords", lambda _cfg: (set(), b""))
     monkeypatch.setattr(
         curate_config,
@@ -159,14 +158,9 @@ def _run_cli(
         lambda _cfg: SimpleNamespace(adult_words={}, spam_words={}, domains=set(), raw_bytes=b""),
     )
     monkeypatch.setattr(curate_config, "_find_project_root", lambda: project_root)
-    monkeypatch.setattr(curate_config, "_list_datasets", lambda _p: list(roster or [_DATASET]))
-    # _load_yaml is stubbed, so the path only has to satisfy the required flag.
-    monkeypatch.setattr(
-        curate_cli.sys,
-        "argv",
-        ["curate_pretraining_corpus.py", command, "--config", str(project_root / "curation.yaml"), *args],
-    )
-    curate_cli.main()
+    # load_yaml is stubbed, so the config path only places the lock file
+    argv = ["curate", "--config", str(project_root / "curation.yaml"), *args]
+    return prepare._run_curate(prepare.parse_args(argv))
 
 
 class _Env:
@@ -188,6 +182,7 @@ class _Env:
         input_dir = root / "in"
         self.output_dir = root / "out"
         _write_extracted(input_dir, self.roster)
+        _write_catalog(root, {key: {} for key in self.roster})
         self.cfg: Dict[str, Any] = {
             "input_dir": str(input_dir),
             "output_dir": str(self.output_dir),
@@ -204,14 +199,14 @@ class _Env:
         monkeypatch.setattr(curate_runner, "run_stage", self.stub)
 
     def run(self, *args: str) -> List[str]:
-        """Run the CLI's `run` subcommand and return the stages that executed."""
+        """Run the `curate` subcommand and return the stages that executed."""
         self.stub.ran.clear()
         self.stub.log_dirs.clear()
-        _run_cli(self.monkeypatch, self.cfg, list(args), self.root, self.roster)
+        _run_cli(self.monkeypatch, self.cfg, list(args), self.root)
         return self.stub.stages
 
-    def status(self, *args: str) -> Tuple[int, Dict[Tuple[str, str], Tuple[str, str]]]:
-        """Run the `status` subcommand; return its exit code and each unit's state and reason."""
+    def status(self) -> Tuple[int, Dict[Tuple[str, str], Tuple[str, str]]]:
+        """Run `curate --status`; return its exit code and each unit's state and reason."""
         self.stub.ran.clear()
         results: List[Any] = []
         real_status = curate_status.status
@@ -220,12 +215,8 @@ class _Env:
             results.extend(real_status(setup))
             return results
 
-        self.monkeypatch.setattr(curate_cli, "status", capture)
-        code = 0
-        try:
-            _run_cli(self.monkeypatch, self.cfg, list(args), self.root, self.roster, command="status")
-        except SystemExit as exc:
-            code = int(exc.code or 0)
+        self.monkeypatch.setattr(prepare, "status", capture)
+        code = _run_cli(self.monkeypatch, self.cfg, ["--status"], self.root)
         return code, {(u.stage, u.dataset or "-"): (u.state, u.reason or "") for u in results}
 
     def unit(self, stage: str, key: Optional[str] = _DATASET) -> Path:
@@ -422,7 +413,7 @@ def test_partial_rerun_of_a_bucket_keeps_the_earlier_logs(monkeypatch: pytest.Mo
     """Rebuilding one dataset of a bucket logs into a new folder; the index moves only that dataset."""
     env = _Env(monkeypatch, tmp_path, roster=["d1", "d2"])
     quality_dirs: List[Path] = []
-    for args in (["--all"], ["--force", "d1"]):
+    for args in (["--all"], ["--force", "--stage", "quality", "d1"]):
         env.run(*args)
         quality_dirs += [d for (stage, _), d in zip(env.stub.ran, env.stub.log_dirs) if stage == "quality"]
     assert len(quality_dirs) == 2 and quality_dirs[0] != quality_dirs[1]
@@ -553,11 +544,12 @@ def test_corpus_stage_reads_only_roster_datasets(env: _Env) -> None:
 
 
 def _write_catalog(root: Path, datasets: Dict[str, Dict[str, Any]]) -> None:
-    """Write a download catalog under *root*'s `configs/data/`, where curation looks for it."""
+    """Write a dataset catalog under *root*'s `configs/data/`, where curation looks for it."""
     folder = root / "configs" / "data"
     folder.mkdir(parents=True, exist_ok=True)
-    entries = {key: {"source": "http", "output_dir": key, **fields} for key, fields in datasets.items()}
-    (folder / "download.yaml").write_text(yaml.safe_dump({"datasets": entries}), encoding="utf-8")
+    shared = {"source": "http", "extract": {"extractor": "jsonl", "domain": "web"}}
+    entries = {key: {**shared, "output_dir": key, **fields} for key, fields in datasets.items()}
+    (folder / "datasets.yaml").write_text(yaml.safe_dump({"datasets": entries}), encoding="utf-8")
 
 
 @pytest.fixture
@@ -636,7 +628,6 @@ def test_lock_lists_only_selected_units(family: _Env) -> None:
 
 def test_status_reports_orphaned_units_with_their_skip_reason(family: _Env) -> None:
     """A built unit of a contained, disabled or benchmark dataset is orphaned with the selection's reason."""
-    family.roster.append("gold")
     _write_extracted(Path(family.cfg["input_dir"]), ["gold"])
     family.run("small", "off", "gold", "--stage", "convert")
     family.run("--all", "--stage", "convert")
@@ -901,8 +892,8 @@ def test_curate_rejects_bad_override(tmp_path: Path) -> None:
 
     cfgs = tmp_path / "configs" / "data"
     cfgs.mkdir(parents=True)
-    (cfgs / "extract.yaml").write_text(yaml.safe_dump({"datasets": {"news": {"extractor": "jsonl", "domain": "news"}}}))
-    (cfgs / "pretrain.yaml").write_text(
+    _write_catalog(tmp_path, {"news": {}})
+    (cfgs / "curate.yaml").write_text(
         yaml.safe_dump(
             {
                 "input_dir": str(tmp_path / "in"),
@@ -917,12 +908,10 @@ def test_curate_rejects_bad_override(tmp_path: Path) -> None:
             datasets=["news"],
             run_all=False,
             stage="all",
-            input_dir=None,
-            output_dir=None,
             force=False,
             workers=1,
-            pretrain_config=cfgs / "pretrain.yaml",
-            extract_config=cfgs / "extract.yaml",
+            curate_config=cfgs / "curate.yaml",
+            datasets_config=cfgs / "datasets.yaml",
         )
 
 
@@ -940,6 +929,15 @@ def test_resolve_requested_stages() -> None:
     assert _resolve_requested_stages(stage="exact_dedup", run_all=True) == ("exact_dedup",)
 
 
+def test_force_without_a_stage_deletes_nothing(env: _Env) -> None:
+    """`--all --force` without a named stage is refused and the built corpus stays."""
+    env.run("--all")
+    before = sorted(env.output_dir.rglob("*"))
+    with pytest.raises(SystemExit):
+        env.run("--all", "--force")
+    assert sorted(env.output_dir.rglob("*")) == before
+
+
 def test_force_subset_stage_drops_only_requested_keys(tmp_path: Path) -> None:
     """--force gigafida --stage quality drops gigafida's quality sentinel, keeps others."""
     from slm4ie.data.curate.lineage import (
@@ -948,11 +946,11 @@ def test_force_subset_stage_drops_only_requested_keys(tmp_path: Path) -> None:
     )
     from slm4ie.data.curate.run import _apply_force
 
-    out = tmp_path / "pretrain"
+    out = tmp_path / "curated"
     q = out / "03_quality"
     for key in ("gigafida", "kas"):
         write_sentinel(q / key, config_slice={}, config_hash_value="h", records_in=1, records_out=1)
-    _apply_force(out, stage="quality", run_all=False, dataset_keys=["gigafida"])
+    _apply_force(out, stage="quality", dataset_keys=["gigafida"])
     assert not dataset_sentinel_path(q, "gigafida").exists()
     assert dataset_sentinel_path(q, "kas").exists()
 
@@ -962,24 +960,13 @@ def test_force_corpus_stage_removes_corpus_folders(tmp_path: Path) -> None:
     from slm4ie.data.curate.lineage import write_sentinel
     from slm4ie.data.curate.run import _apply_force
 
-    out = tmp_path / "pretrain"
+    out = tmp_path / "curated"
     dedup = out / "05_exact_dedup"
     write_sentinel(dedup, config_slice={}, config_hash_value="h", records_in=1, records_out=1)
     (dedup / "alfa").mkdir(parents=True)
     (dedup / "alfa" / "000.jsonl.gz").write_bytes(b"x")
     state = out / "_partial" / "05_exact_dedup.scratch"
     state.mkdir(parents=True)
-    _apply_force(out, stage="exact_dedup", run_all=True, dataset_keys=["alfa"])
+    _apply_force(out, stage="exact_dedup", dataset_keys=["alfa"])
     assert not dedup.exists()
     assert not state.exists()
-
-
-def test_force_all_stage_all_nukes_output(tmp_path: Path) -> None:
-    """--force --all (default stage all) clears the whole output dir."""
-    from slm4ie.data.curate.run import _apply_force
-
-    out = tmp_path / "pretrain"
-    (out / "00_convert" / "alfa").mkdir(parents=True)
-    (out / "00_convert" / "alfa" / "000.jsonl.gz").write_bytes(b"x")
-    _apply_force(out, stage="all", run_all=True, dataset_keys=["alfa"])
-    assert list(out.iterdir()) == []

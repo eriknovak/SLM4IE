@@ -7,7 +7,7 @@ stray `"` in a text never swallows the following rows. The csv reader strips
 the line terminator itself, so CRLF line endings are read like LF.
 
 The column names are configurable through the `metadata:` block in
-extract.yaml, like the jsonl extractor:
+datasets.yaml, like the jsonl extractor:
 
     metadata:
       text_field: content        # default: "text"

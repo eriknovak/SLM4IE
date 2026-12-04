@@ -55,12 +55,11 @@ experiments/ The experiments themselves — one folder per hypothesis, plus the
 slm4ie/      Library code — importable modules only, no CLI logic.
 scripts/     Thin CLI wrappers around slm4ie/. Argument parsing + config load.
              One script per pipeline, named verb + object, with one subcommand
-             per step: prepare_datasets, curate_pretraining_corpus,
-             sweep_tokenizers, pretokenize_corpus, finetune_encoders.
-configs/     Shared registries only: the dataset catalogs, the task registry,
+             per step: prepare_datasets, sweep_tokenizers, finetune_encoders.
+configs/     Shared registries only: the dataset catalog, the task registry,
              the curation settings, the tokenizer sweep, the pretokenize
              registry and the shared fine-tuning config, each named for
-             the subcommand that reads it.
+             the subcommand that reads it (`datasets.yaml` serves several).
 slurm/       SLURM batch scripts for HPC training.
 tests/       pytest suite mirroring slm4ie/, scripts/ and website/.
 docs/        Operator documentation and agent-skill config (agents/).
@@ -149,15 +148,15 @@ raw/<key>/...                                  # prepare_datasets.py download
 extracted/                                     # prepare_datasets.py extract
   <key>.jsonl
   <key>.annotations.jsonl.gz
-pretrain/                                      # curate_pretraining_corpus.py run
+curated/                                       # prepare_datasets.py curate
   00_convert/<key>/*.jsonl.gz                    # datatrove `Document` shape
   01_language/ … 06_sentence_dedup/              # filter/spam/dedup stages
   07_statistics/
 tasks/<task>/<dataset>/{train,val,test}.jsonl.gz  # prepare_datasets.py tasks
-tokenization/<dataset>.jsonl.gz                # prepare_datasets.py tokenization
+lexicons/<dataset>.jsonl.gz                    # prepare_datasets.py lexicons
 tokenizers/<sweep run>/                        # sweep_tokenizers.py artifacts
   _reports/                                      # the sweep comparison report
-pretokenized/<corpus>/<tokenizer>-<length>/    # pretokenize_corpus.py run
+pretokenized/<corpus>/<tokenizer>-<length>/    # prepare_datasets.py pretokenize
   <format>/{train,validation}/  manifest.json    # pretokenized outputs for other projects
 experiments/<slug>/                            # per-experiment derived data
   raw/ interim/ final/                           # as downloaded / partial / consumed
@@ -184,7 +183,7 @@ Use `slm4ie.data.extract.records.iter_joined_records` to consume both together.
 Downstream consumers fork after extraction or, for the pretokenized corpus,
 after curation. There are four routes, and they own disjoint output trees:
 
-1. **Pretraining (`curate_pretraining_corpus.py run`):** a thin CLI over
+1. **Pretraining (`prepare_datasets.py curate`):** a thin CLI over
    `slm4ie/data/curate/run.py`, which runs eight sentinel-skippable stages
    (0–7) on top of [datatrove](https://github.com/huggingface/datatrove).
    Each stage is one module under `slm4ie/data/curate/stages/` (both dedup
@@ -194,13 +193,13 @@ after curation. There are four routes, and they own disjoint output trees:
    source-weighted sampling); stages 1–7 do language filtering, adult/SEO-spam
    removal, Gopher quality + repetition heuristics, exact + sentence dedup,
    and corpus statistics. Output:
-   `pretrain/00_convert/ … pretrain/07_statistics/`.
+   `curated/00_convert/ … curated/07_statistics/`.
    Driven by `configs/data/curate.yaml`. Each unit's sentinel records its
    lineage (config hash, stage version, input digest, document digest, shard
    set); a unit is rebuilt only when one changed, builds in `_partial/` and is
    swapped in after an integrity check. Every run brings the committed lock
-   file `configs/data/curate.lock.yaml` up to date; `status` reports stale
-   units and why.
+   file `configs/data/curate.lock.yaml` up to date; `curate --status` reports
+   stale units and why, and `--force` needs a named `--stage`.
    A stage's version is a hash of its module, so editing a stage's module
    reruns that stage; keep everything that changes a stage's output in it.
    The annotations sidecar is **not** read here — it would desync after any
@@ -229,11 +228,11 @@ after curation. There are four routes, and they own disjoint output trees:
    Document-shaped sources use `source.kind: extracted`; task-native
    bundles (SuperGLUE-SL) bypass `extracted/` via `source.kind: raw`.
 
-3. **Tokenizer quality (`prepare_datasets.py tokenization`):** reads
-   `configs/data/tokenization.yaml`, writes `tokenization/<dataset>.jsonl.gz`.
+3. **Tokenizer quality (`prepare_datasets.py lexicons`):** reads
+   `configs/data/lexicons.yaml`, writes `lexicons/<dataset>.jsonl.gz`.
    Lexicon-derived (Sloleks, etc.); never enters the pretraining corpus.
 
-4. **Pretokenized corpus (`pretokenize_corpus.py run`):** reads
+4. **Pretokenized corpus (`prepare_datasets.py pretokenize`):** reads
    `configs/data/pretokenize.yaml` and writes
    `pretokenized/<corpus>/<tokenizer>-<length>/` (library code in
    `slm4ie/data/pretokenize/`). Model training runs in other projects, so
@@ -242,7 +241,7 @@ after curation. There are four routes, and they own disjoint output trees:
    boundaries, splits by document, and writes every output format an entry
    names from the same samples. Formats are registered writers
    (`formats/`: `mds`, `parquet`); a new trainer's layout
-   is a new writer, not a new script. `check` verifies an output against
+   is a new writer, not a new script. `--check` verifies an output against
    its manifest. See `docs/pretokenized-corpus.md`.
 
 All routes skip existing outputs unless `--force` is passed and accept either
@@ -273,8 +272,8 @@ seeded training sample + morpheme lexicon up front so reruns reuse an identical
 persistent sample.
 
 - It is a **consumer**, not a conversion route: it reads the deduplicated
-  corpus (`pretrain/06_sentence_dedup/`) for training and
-  `tokenization/sloleks.jsonl.gz` for the morpheme-derived gold, and writes
+  corpus (`curated/06_sentence_dedup/`) for training and
+  `lexicons/sloleks.jsonl.gz` for the morpheme-derived gold, and writes
   artifacts + a report under `/vault/data/SLM4IE/tokenizers/`.
 - Each backend is faithful to its original work (byte-level BPE, char-level
   charBPE, BERT WordPiece, SentencePiece Unigram, MorphBPE =
@@ -308,7 +307,7 @@ def extract(dataset: str, force: bool = False) -> Path:
     """Extract a raw dataset to unified JSONL.
 
     Args:
-        dataset: Key from configs/data/extract.yaml.
+        dataset: Key from configs/data/datasets.yaml.
         force: Re-extract even if the output already exists.
 
     Returns:
@@ -359,9 +358,11 @@ checks structure but not semantic agreement with the code.
   Python. Shared **registries** — anything every experiment reuses — live in
   `configs/`; an experiment's **dials** live in
   `experiments/programmes/<programme>/<slug>/configs/`. A shared registry is named for the
-  subcommand that reads it, so `prepare_datasets.py extract` reads
-  `configs/data/extract.yaml` and `curate_pretraining_corpus.py run` reads
-  `configs/data/curate.yaml`.
+  subcommand that reads it, so `prepare_datasets.py curate` reads
+  `configs/data/curate.yaml`. Among the data registries the one exception is
+  `configs/data/datasets.yaml`, the dataset catalog: `download` and `extract`
+  take their settings from it, `curate`, `tasks` and `lexicons` also read it, and
+  each dataset has one entry with its extraction settings in an `extract:` block.
 - Secrets and ephemeral values (presigned download URLs, machine-local paths) go
   in a gitignored `*.local.yaml` sibling, which `load_yaml` deep-merges over
   the base config. The `.githooks/pre-commit` hook blocks presigned-URL
@@ -379,10 +380,11 @@ checks structure but not semantic agreement with the code.
   `slm4ie/utils/cli.py`.
 - Every data step is one package under `slm4ie/data/` with the same shape:
   `config.py` loads the step's registry from `configs/data/` into a `*Config`
-  dataclass, `run.py` is the argv-free entry point the script calls,
+  dataclass (`download` and `extract` share `slm4ie/data/datasets.py`),
+  `run.py` is the argv-free entry point the script calls,
   `tracking.py` logs to MLflow where the step tracks, and a backend-registry
   subpackage holds the pluggable implementations (`download/sources/`,
-  `extract/extractors/`, `tokenization/lexicons/`, `tasks/converters/`,
+  `extract/extractors/`, `lexicons/converters/`, `tasks/converters/`,
   `curate/stages/`). `config.py` is always the YAML loader. Plumbing that
   knows nothing of the data tiers (`io`, `parallel`, `versioning`, `config`)
   lives in `slm4ie/utils/`, which never imports from `slm4ie/data/`.
@@ -430,7 +432,7 @@ checks structure but not semantic agreement with the code.
   or the retired `--schema {gliner|conll|generic}` flag; only the GLiNER task
   schema remains.
 - Adding a fifth conversion route alongside pretraining curation / task
-  conversion / tokenization / pretokenization without discussing it first —
+  conversion / lexicons / pretokenization without discussing it first —
   the split is intentional. New task families belong as new entries in `tasks.yaml`,
   not as new scripts.
 

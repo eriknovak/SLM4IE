@@ -11,7 +11,7 @@ The eight stages, and the tree each writes under `<output_dir>/`:
     6. sentence_dedup -> 06_sentence_dedup/   (final corpus)
     7. statistics     -> 07_statistics/
 
-`curate` is the argv-free entry point behind `curate_pretraining_corpus.py run`.
+`curate` is the argv-free entry point behind `prepare_datasets.py curate`.
 For each requested stage it asks `lineage` which units are stale, builds those
 in their staging folder through the stage's module (`stages.run_stage`), checks
 and promotes them, and finally brings the lock file up to date. Scoped stages
@@ -28,6 +28,8 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, cast
+
+import multiprocess
 
 from slm4ie.data.curate.config import (
     CurateConfig,
@@ -157,33 +159,26 @@ def _resolve_requested_stages(stage: str, run_all: bool) -> tuple[str, ...]:
     return STAGE_NAMES if run_all else SCOPED_STAGES
 
 
-def _apply_force(output_dir: Path, *, stage: str, run_all: bool, dataset_keys: list[str]) -> None:
-    """Apply `--force` per the scoped/corpus force matrix.
+def _apply_force(output_dir: Path, *, stage: str, dataset_keys: list[str]) -> None:
+    """Delete the output of a stage and of every stage after it.
+
+    A per-dataset stage loses the folders of `dataset_keys` only; the corpus
+    stages after it are marked unfinished.
 
     Args:
         output_dir: Curation output root.
-        stage: The `--stage` value (`"all"` or a stage name).
-        run_all: True when `--all` was passed.
+        stage: The stage to start from.
         dataset_keys: Keys in play (the full roster under `--all`, else
             the positional subset).
+
+    Raises:
+        KeyError: If `stage` names no single stage; nothing is deleted.
     """
     paths = CuratePaths(input_folder=output_dir, output_dir=output_dir)
-
-    # reset the whole corpus: only --all with the default (all) stage
-    # (a subset `--stage all` must never wipe other datasets)
-    if run_all and stage == "all":
-        if output_dir.exists():
-            for child in output_dir.iterdir():
-                if child.is_dir():
-                    shutil.rmtree(child)
-                else:
-                    child.unlink()
-        logger.warning("--force: cleared %s", output_dir)
-        return
+    affected = cascade_from(stage)
 
     # force a corpus stage (only under --all): drop its folders downstream
     if stage in CORPUS_STAGES:
-        affected = cascade_from(stage)
         for name in affected:
             shutil.rmtree(paths.stage_dir(name), ignore_errors=True)
         for name in affected:
@@ -194,7 +189,7 @@ def _apply_force(output_dir: Path, *, stage: str, run_all: bool, dataset_keys: l
 
     # force scoped work: drop the keys' sentinels and shards, then the corpus sentinels
     # (the corpus data is rebuilt on the next --all)
-    scoped_affected = SCOPED_STAGES if stage == "all" else tuple(s for s in cascade_from(stage) if is_scoped(s))
+    scoped_affected = tuple(name for name in affected if is_scoped(name))
     for name in scoped_affected:
         folder = paths.stage_dir(name)
         invalidate_dataset_sentinels(folder, dataset_keys)
@@ -594,13 +589,11 @@ def curate(
     datasets: list[str],
     run_all: bool,
     stage: str,
-    input_dir: Path | None,
-    output_dir: Path | None,
     force: bool,
     workers: int,
-    pretrain_config: Path,
+    curate_config: Path,
     prune: bool = False,
-    extract_config: Path | None = None,
+    datasets_config: Path | None = None,
     mlflow_enabled: bool | None = None,
 ) -> None:
     """Run the curation pipeline (argv-free entry point).
@@ -611,33 +604,32 @@ def curate(
     Args:
         datasets: Positional dataset keys. Must be empty when run_all is True.
         run_all: Process the roster: every selected pretraining dataset (see
-            `load_selection`). Positional keys bypass the selection.
+            `resolve_selection`). Positional keys bypass the selection.
         stage: `--stage` value (`"all"` or a stage name).
-        input_dir: Override for the pretrain config's input_dir, or None.
-        output_dir: Override for the pretrain config's output_dir, or None.
-        force: Apply the `--force` reset matrix.
+        force: Delete the output of `stage` and of every later stage first. Needs a named stage.
         workers: Worker count (0 = auto).
-        pretrain_config: Path to the curation config. Required, so an
-            experiment's own corpus variant is never assumed away.
+        curate_config: Path to the curation config.
         prune: Delete orphaned units before the build; requires `run_all`.
             An `--all` run without it keeps them and warns once.
-        extract_config: Path to extract.yaml, or None for the default.
-        mlflow_enabled: Tri-state override for MLflow pretrain tracking. None
-            defers to the pretrain config's `mlflow.enabled`; True/False force it
+        datasets_config: Path to the dataset catalog, or None for the default.
+        mlflow_enabled: Tri-state override for MLflow tracking of the build. None
+            defers to the curation config's `mlflow.enabled`; True/False force it
             on/off. Tracking only runs after a full `--all` build.
 
     Raises:
-        ValueError: If `datasets` is non-empty while `run_all` is True, or
-            `prune` is set without `run_all`.
+        ValueError: If `datasets` is non-empty while `run_all` is True,
+            `prune` is set without `run_all`, or `force` without a named stage.
         RuntimeError: If a stage's output fails its integrity check.
     """
     if run_all and datasets:
         raise ValueError("datasets must be empty when run_all is True")
     if prune and not run_all:
         raise ValueError("prune requires run_all")
+    if force and stage == "all":
+        raise ValueError("force requires a named stage, got stage='all'")
 
     # load the config
-    setup = load_curate_config(input_dir, output_dir, pretrain_config, extract_config)
+    setup = load_curate_config(curate_config, datasets_config)
     cfg = setup.cfg
     paths = setup.paths
     output_dir = paths.output_dir
@@ -669,11 +661,14 @@ def curate(
     # reset when forced
     output_dir.mkdir(parents=True, exist_ok=True)
     if force:
-        _apply_force(output_dir, stage=stage, run_all=run_all, dataset_keys=dataset_keys)
+        _apply_force(output_dir, stage=stage, dataset_keys=dataset_keys)
 
     # handle orphans
     if run_all:
         _handle_orphans(setup, prune)
+
+    # datatrove starts its queue server with this default, which is fork
+    multiprocess.set_start_method("spawn", force=True)
 
     # run the requested stages
     info = run_info(setup.project_root)

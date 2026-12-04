@@ -6,7 +6,7 @@ record with non-empty text. A single top-level object is also
 accepted and treated as a one-record array.
 
 The text and id source fields are configurable through the
-`metadata:` block in extract.yaml, matching the `jsonl` extractor,
+`metadata:` block in datasets.yaml, matching the `jsonl` extractor,
 so feeds that name their text or id field differently (e.g. `body`
 and `uri`) can be read without a bespoke extractor:
 
@@ -86,7 +86,7 @@ class JsonExtractor(BaseExtractor):
     """Extracts Documents from JSON files containing a top-level array.
 
     Recursively discovers .json files under the given directory; the
-    `include:` knob in extract.yaml narrows them, as for every
+    `include:` knob in datasets.yaml narrows them, as for every
     extractor. Each file is expected to be a JSON array of
     objects; non-array top-level structures are skipped with a warning.
     One Document is produced per array element with a non-empty text

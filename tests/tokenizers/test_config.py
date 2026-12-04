@@ -12,7 +12,7 @@ from slm4ie.utils.parallel import WorkerSettings
 _BASE_CONFIG = dedent(
     """\
     corpus:
-      root: /data/pretrain/06_sentence_dedup
+      root: /data/curated/06_sentence_dedup
       budget:
         max_bytes: 1000
         seed: 5
@@ -22,7 +22,7 @@ _BASE_CONFIG = dedent(
     vocab_sizes: [16000, 32000]
     special_tokens: ["<unk>"]
     morphology:
-      sloleks_path: /data/tokenization/sloleks.jsonl.gz
+      sloleks_path: /data/lexicons/sloleks.jsonl.gz
       min_stem_len: 3
     output:
       root: /data/tokenizers
@@ -56,7 +56,7 @@ class TestLoadTokenizerConfig:
     def test_parses_full_config(self, tmp_path: Path):
         """A complete config parses into the expected dataclass."""
         cfg = load_sweep_config(_write(tmp_path / "tokenizers.yaml", _BASE_CONFIG))
-        assert cfg.corpus_root == Path("/data/pretrain/06_sentence_dedup")
+        assert cfg.corpus_root == Path("/data/curated/06_sentence_dedup")
         assert cfg.tokenizers == ["bpe", "morphbpe"]
         assert cfg.vocab_sizes == [16000, 32000]
         assert cfg.train_budget.max_bytes == 1000
@@ -111,12 +111,12 @@ def test_split_keys_default_to_none(tmp_path: Path):
 def test_split_keys_load(tmp_path: Path):
     """The corpus split share and the held-out lexeme settings reach the config."""
     text = _BASE_CONFIG.replace(
-        "  root: /data/pretrain/06_sentence_dedup\n",
-        "  root: /data/pretrain/06_sentence_dedup\n  split: { train_share: 0.8 }\n",
+        "  root: /data/curated/06_sentence_dedup\n",
+        "  root: /data/curated/06_sentence_dedup\n  split: { train_share: 0.8 }\n",
     )
     text = text.replace(
         "  min_stem_len: 3\n",
-        "  min_stem_len: 3\n  inflection_path: /data/tokenization/sloleks_inflection.jsonl.gz\n"
+        "  min_stem_len: 3\n  inflection_path: /data/lexicons/sloleks_inflection.jsonl.gz\n"
         "  heldout_lexeme_share: 0.2\n",
     )
     cfg = load_sweep_config(_write(tmp_path / "s.yaml", text))

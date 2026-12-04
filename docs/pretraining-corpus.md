@@ -1,6 +1,6 @@
 # Building the pretraining corpus
 
-`scripts/curate_pretraining_corpus.py run` builds the final pretraining corpus
+`scripts/prepare_datasets.py curate` builds the final pretraining corpus
 as a sequence of eight independent, sentinel-skippable stages on top of
 [datatrove](https://github.com/huggingface/datatrove). Stage 0 lifts
 `extracted/*.jsonl` into datatrove's `Document` shape; stages 1–7 cover language
@@ -12,17 +12,19 @@ Each stage writes a durable on-disk artifact and a `.complete` sentinel under
 `output_dir`, one per dataset for the scoped stages. A rerun rebuilds only what
 something output-affecting changed for — config, code, or input documents — and
 stops as soon as a rebuilt stage reproduces the same documents (see
-[Versioning](#versioning-what-triggers-a-rebuild)). `input_dir` is the folder of `<key>.jsonl` files from the
-extract step; `output_dir` is the pretrain-owned tree. The dataset key list
-comes from [`configs/data/extract.yaml`](../configs/data/extract.yaml), narrowed
-by the [selection](#selection-one-representative-per-containment-group); entries
-marked `role: benchmark` (evaluation gold such as SUK) are skipped by `--all`
-so they never enter the corpus, and `access: gated` marks licence-bound sources
-whose totals are reported separately from the open ones.
+[Versioning](#versioning-what-triggers-a-rebuild)). `input_dir` is the folder of
+`<key>.jsonl` files from the extract step; `output_dir` is the `curated/` tier.
+The datasets are the pretraining entries of
+[`configs/data/datasets.yaml`](../configs/data/datasets.yaml) with an `extract:`
+block, narrowed by the
+[selection](#selection-one-representative-per-containment-group); entries marked
+`role: benchmark` (evaluation gold such as SUK) are skipped by `--all` so they
+never enter the corpus, and `access: gated` marks licence-bound sources whose
+totals are reported separately from the open ones.
 
-The settings are a shared registry, so the corpus is built once and reused by
-every experiment. The config is still passed explicitly, since an experiment may
-curate a variant of its own from its slug's `configs/`.
+The settings are a shared registry, `configs/data/curate.yaml`, so the corpus is
+built once and reused by every experiment. An experiment that curates a variant
+of its own passes its config with `--config`.
 
 ## Install the dependency group
 
@@ -30,20 +32,18 @@ curate a variant of its own from its slug's `configs/`.
 uv sync --group corpus
 ```
 
-The `corpus` group pulls in `datatrove`, `lingua-language-detector`, `spacy`
-(Slovenian word/sentence tokenization), `classla` (Slovenian lemmatizer for the
-keyword TF-IDF pass), `orjson`, `tokenizers`, `xxhash`, `nltk`, and a few
-smaller helpers. It deliberately skips datatrove's own `processing` and
-`multilingual` extras, because those transitively pull in
-`fasttext-numpy2-wheel`, which has no Python 3.13 wheel and would require a
-C++17 toolchain to build.
+The `corpus` group includes the `data` group and pulls in `datatrove`,
+`lingua-language-detector`, `spacy` (Slovenian word/sentence tokenization),
+`classla` (Slovenian lemmatizer for the keyword TF-IDF pass), `orjson`,
+`tokenizers`, `xxhash`, `nltk`, and a few smaller helpers. It deliberately skips
+datatrove's own `processing` and `multilingual` extras, because those
+transitively pull in `fasttext-numpy2-wheel`, which has no Python 3.13 wheel and
+would require a C++17 toolchain to build.
 
 ## Canonical command
 
 ```bash
-CURATION=configs/data/curate.yaml
-
-uv run python scripts/curate_pretraining_corpus.py run --config "$CURATION" --all
+uv run --group corpus python scripts/prepare_datasets.py curate --all
 ```
 
 This iterates all eight stages in order, skipping every unit that is current,
@@ -53,31 +53,30 @@ and rewrites the lock file `configs/data/curate.lock.yaml`. The final corpus lan
 
 ## Selection: one representative per containment group
 
-`--all` does not curate every key in `extract.yaml`. It resolves the download
-catalog ([`configs/data/download.yaml`](../configs/data/download.yaml)) into a
+`--all` does not curate every dataset. It resolves the dataset catalog
+([`configs/data/datasets.yaml`](../configs/data/datasets.yaml)) into a
 selection first, so each source document enters the corpus once:
 
 - An entry with another role (`benchmark`, `lexicon`) is `skipped: role <role>`.
-- An entry with `enabled: false` (after the gitignored `download.local.yaml`
+- An entry with `enabled: false` (after the gitignored `datasets.local.yaml`
   overlay) is `skipped: disabled`.
 - An enabled pretraining entry that another enabled pretraining entry
   `contains`, directly or transitively, is `skipped: contained in <key>`, where
   `<key>` is the group's representative: the outermost entry, which nothing
   enabled contains.
-- Everything else is `selected`. A key `extract.yaml` declares but the catalog
-  lacks is selected too.
+- Everything else is `selected`, and curated when it has an `extract:` block.
 
 `overlaps` never changes the selection. Each selected overlapping pair is
 printed as a warning naming the pair and the stages expected to remove what it
 shares (exact and sentence dedup), so the duplicate load is visible up front.
 
-Positional keys bypass the selection on purpose: naming a contained member
-runs it. The selection is printed at the start of every `run` and at the top of
-`status`, and recorded under `selection:` in the lock file; when the catalog
-changes so that a key moves in or out, `status` adds a
-`selection differs from lock: …` line before anything is rebuilt.
-Overrides are validated against every key `extract.yaml` declares, so an
-override for a skipped dataset stays valid.
+Positional keys bypass the selection on purpose: naming a contained member runs
+it. The selection is printed at the start of every build and at the top of
+`curate --status`, and recorded under `selection:` in the lock file; when the
+catalog changes so that a key moves in or out, `--status` adds a `selection
+differs from lock: …` line before anything is rebuilt. Overrides are validated
+against every pretraining dataset with an `extract:` block, so an override for a
+skipped dataset stays valid.
 
 ## The eight stages
 
@@ -120,7 +119,7 @@ memory about tenfold and writes identical files.
 
 The corpus-wide stages read only the roster's datasets (through a symlink view
 at `<output_dir>/_inputs/<stage>/`), so folders left upstream by keys dropped
-from `extract.yaml` or marked `role: benchmark` never reach them. They run one
+from `datasets.yaml` or marked `role: benchmark` never reach them. They run one
 datatrove task per input shard, so a task holds at most one shard in memory and
 `--max-workers` only sets how many tasks run at once.
 
@@ -164,7 +163,7 @@ The config hash covers the stage's own top-level section. `quality` and
 `statistics` also fold in the stopword file, `spam` folds in its lexicon and
 domain lists, and the corpus stages fold in the sorted roster, so editing
 `stopwords/sl.txt` or a `spam/<code>/*.txt` list, or adding a dataset to
-`extract.yaml`, rebuilds what it should. Scoped stages exclude the roster, so a
+`datasets.yaml`, rebuilds what it should. Scoped stages exclude the roster, so a
 new dataset leaves the others' scoped work alone.
 
 **Atomic swap and integrity check.** A unit is written to
@@ -177,7 +176,7 @@ wider run can therefore never survive into a rebuilt unit.
 
 **Re-extracted inputs rebuild automatically.** Re-extracting a dataset (e.g.
 `prepare_datasets.py extract <key> --force`) changes its content hash, so a
-plain `run --all` refolds it — and whatever downstream it actually changes. A
+plain `curate --all` refolds it — and whatever downstream it actually changes. A
 dataset whose extracted file is absent is skipped, never emptied.
 
 **Lock file.** After every successful run — a dataset subset, a single stage
@@ -188,15 +187,15 @@ units stay out of it. It is rewritten only when an entry
 changed, so a run that rebuilt nothing leaves it untouched. Committed, it names
 the corpus each commit expects.
 
-**Status.** `status` reports every unit as `current`, `stale` with the reason,
+**Status.** `curate --status` reports every unit as `current`, `stale` with the reason,
 or `missing` (nothing to build it from), compares the lock file too, and exits
 1 when any unit is stale. It reads no shards and rebuilds nothing.
 
 **Orphaned units.** A built unit whose dataset the selection no longer keeps
-(contained in another, disabled, or of another role) is orphaned. `status`
+(contained in another, disabled, or of another role) is orphaned. `--status`
 lists each one with its skip reason and counts them beside the stale units;
 they do not fail it. The MLflow funnel and the lock file leave them out. A
-`run --all` keeps them and names them in one warning; `run --all --prune`
+`curate --all` keeps them and names them in one warning; `curate --all --prune`
 deletes them before the build. A pruned dataset that is selected again is
 rebuilt like any missing unit.
 
@@ -240,7 +239,7 @@ Every content stage (`language`, `spam`, `quality`, `repetition`) takes an
 folder holds symlinks to the upstream unit's shards plus a sentinel of its own.
 That sentinel hashes the effective config (with `enabled: false` in it) and
 carries the upstream's document digest, so every downstream unit stays current.
-`status` and the run log name such a unit `pass-through`. Setting `enabled`
+`--status` and the run log name such a unit `pass-through`. Setting `enabled`
 back to `true` changes the config hash, so the stage rebuilds that dataset.
 `convert` cannot be skipped.
 
@@ -280,7 +279,7 @@ overrides:
 ├── <key>.jsonl
 └── <key>.annotations.jsonl.gz
 
-<output_dir>/                               curate_pretraining_corpus.py owns this entire tree
+<output_dir>/                               `curate` owns this entire tree
 ├── 00_convert/
 │   └── <key>/
 │       ├── <rank>.jsonl.gz                 ← datatrove `Document` shards
@@ -316,38 +315,34 @@ overrides:
 ## Useful invocations
 
 ```bash
-CURATION=configs/data/curate.yaml
-
 # Run all eight stages, rebuilding only stale units.
-uv run python scripts/curate_pretraining_corpus.py run --config "$CURATION" --all
+uv run --group corpus python scripts/prepare_datasets.py curate --all
 
-# What would the next run rebuild, and why? Prints the selection first.
-# Exits 1 when anything is stale.
-uv run python scripts/curate_pretraining_corpus.py status --config "$CURATION"
+# What would the next run rebuild, and why? Prints the selection first, builds
+# nothing, and exits 1 when anything is stale.
+uv run --group corpus python scripts/prepare_datasets.py curate --status
 
 # Run only one stage. Downstream units see its new document digest and
 # rebuild on the next --all, unless its documents came out the same.
-uv run python scripts/curate_pretraining_corpus.py run --config "$CURATION" --all --stage quality
+uv run --group corpus python scripts/prepare_datasets.py curate --all --stage quality
 
-# Force-rebuild a stage and every downstream stage. Removes their data
-# folders AND sentinels; --force without --stage clears <output_dir>.
-uv run python scripts/curate_pretraining_corpus.py run --config "$CURATION" --all --force --stage quality
+# Force-rebuild from a stage: removes its output and every later stage's, then
+# runs that stage. --force without --stage is refused.
+uv run --group corpus python scripts/prepare_datasets.py curate --all --force --stage quality
 
 # Single dataset, or a subset: runs the scoped stages for those keys only.
-uv run python scripts/curate_pretraining_corpus.py run --config "$CURATION" kzb solar
+uv run --group corpus python scripts/prepare_datasets.py curate kzb solar
 
 # Parallelism. Default is 1 (serial). 0 = cpu_count // 2.
-uv run python scripts/curate_pretraining_corpus.py run --config "$CURATION" --all --max-workers 8
-uv run python scripts/curate_pretraining_corpus.py run --config "$CURATION" --all --max-workers 0
+uv run --group corpus python scripts/prepare_datasets.py curate --all --max-workers 8
 
-# Override the configured paths from the CLI.
-uv run python scripts/curate_pretraining_corpus.py run --config "$CURATION" --all \
-    --input-dir /tmp/in --output-dir /tmp/out
+# An experiment's own variant of the corpus.
+uv run --group corpus python scripts/prepare_datasets.py curate --all --config <curation config>.yaml
 ```
 
 `--max-workers` is **whole-pipeline**, not per-dataset: every parallel datatrove
 executor inside one stage runs that many tasks at once, so the per-dataset log
-routing of `prepare_datasets.py` does not apply here. The default is 1 (serial)
+routing of the other subcommands does not apply here. The default is 1 (serial)
 so a casual `--all` invocation does not silently saturate the box.
 
 ## Configuration

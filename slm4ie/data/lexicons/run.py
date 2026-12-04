@@ -5,10 +5,10 @@ route bypasses the extract -> datatrove -> curate pipeline used by pretraining
 corpora and reads the raw download directly, like the `raw`-source path of the
 task converters.
 
-Configuration is read from `configs/data/tokenization.yaml`, which declares
+Configuration is read from `configs/data/lexicons.yaml`, which declares
 `input_dir`, `output_dir`, and the dataset keys to convert. Each key must be
-declared in `configs/data/download.yaml` (so its raw subdirectory resolves) and
-have a module registered in `lexicons/`. Sloleks 3.1 is the seed dataset;
+declared in `configs/data/datasets.yaml` (so its raw subdirectory resolves) and
+have a module registered in `converters/`. Sloleks 3.1 is the seed dataset;
 new lexicons are added by registering a module there and listing the key in the
 config.
 
@@ -38,9 +38,9 @@ from typing import IO, Any
 
 from tqdm import tqdm
 
-from slm4ie.data.download.config import DatasetConfig, load_download_config
-from slm4ie.data.tokenization.config import load_tokenization_config
-from slm4ie.data.tokenization.lexicons import LEXICONS
+from slm4ie.data.datasets import DatasetConfig, load_dataset_catalog
+from slm4ie.data.lexicons.config import load_lexicons_config
+from slm4ie.data.lexicons.converters import CONVERTERS
 from slm4ie.utils.cli import stamped_log_dir
 from slm4ie.utils.io import open_output
 from slm4ie.utils.parallel import (
@@ -62,8 +62,8 @@ logger = logging.getLogger(__name__)
 
 
 @dataclass
-class TokenizationSummary:
-    """Outcome of a tokenization conversion run.
+class LexiconsSummary:
+    """Outcome of a lexicon conversion run.
 
     Attributes:
         records: Records written per converted dataset key.
@@ -108,7 +108,7 @@ def convert_dataset(
     """Convert one tokenizer-eval dataset to `<output_dir>/<key>.jsonl.gz`.
 
     Args:
-        key: Dataset key (must be registered in `LEXICONS`).
+        key: Dataset key (must be registered in `CONVERTERS`).
         raw_dir: Directory holding the raw download for `key`.
         output_dir: Directory to write the JSONL output into. Created if missing.
         force: When True, overwrite an existing output file.
@@ -122,7 +122,7 @@ def convert_dataset(
         ValueError: If the conversion ran but produced zero records, which
             signals a lexicon/format mismatch rather than success.
     """
-    read_lexicon = LEXICONS.get(key)
+    read_lexicon = CONVERTERS.get(key)
     if read_lexicon is None:
         logger.warning("No lexicon registered for dataset %r; skipping.", key)
         return None
@@ -159,33 +159,33 @@ def convert_dataset(
     return count
 
 
-def _resolve_dataset_subdir(download_config_path: Path, key: str) -> str:
-    """Return the per-dataset raw subdirectory name from `download.yaml`.
+def _resolve_dataset_subdir(datasets_config_path: Path, key: str) -> str:
+    """Return the per-dataset raw subdirectory name from `datasets.yaml`.
 
     Args:
-        download_config_path: Path to download.yaml.
+        datasets_config_path: Path to datasets.yaml.
         key: Dataset key.
 
     Returns:
-        The `output_dir` value declared for `key` in download.yaml, or `key`
+        The `output_dir` value declared for `key` in datasets.yaml, or `key`
         itself if no per-dataset override exists.
     """
-    cfg: DatasetConfig | None = load_download_config(download_config_path).datasets.get(key)
+    cfg: DatasetConfig | None = load_dataset_catalog(datasets_config_path).datasets.get(key)
     return cfg.output_dir if cfg and cfg.output_dir else key
 
 
-def convert_tokenization_datasets(
+def convert_lexicons(
     config_path: Path,
-    download_config_path: Path,
+    datasets_config_path: Path,
     dataset_keys: list[str] | None = None,
     force: bool = False,
     max_workers: int = 0,
-) -> TokenizationSummary:
+) -> LexiconsSummary:
     """Convert the selected tokenizer-eval datasets to JSONL.
 
     Args:
-        config_path: Path to `configs/data/tokenization.yaml`.
-        download_config_path: Path to `configs/data/download.yaml`, used to
+        config_path: Path to `configs/data/lexicons.yaml`.
+        datasets_config_path: Path to `configs/data/datasets.yaml`, used to
             resolve each dataset's raw subdirectory.
         dataset_keys: Keys to convert, or None for every declared dataset.
         force: Overwrite existing outputs.
@@ -195,12 +195,12 @@ def convert_tokenization_datasets(
         Per-key record counts plus the skipped and failed keys.
     """
     # select the dataset keys
-    config = load_tokenization_config(config_path)
+    config = load_lexicons_config(config_path)
     if dataset_keys is None:
         keys = list(config.datasets)
         if not keys:
             logger.warning("No datasets declared in %s; nothing to do.", config_path)
-            return TokenizationSummary()
+            return LexiconsSummary()
     else:
         keys = list(dataset_keys)
         unknown = [k for k in keys if k not in config.datasets]
@@ -208,10 +208,10 @@ def convert_tokenization_datasets(
             logger.warning("Dataset key(s) %s not listed in %s; proceeding anyway.", unknown, config_path)
 
     # resolve raw dirs in the parent, not in every worker
-    dataset_dirs = {key: config.input_dir / _resolve_dataset_subdir(download_config_path, key) for key in keys}
+    dataset_dirs = {key: config.input_dir / _resolve_dataset_subdir(datasets_config_path, key) for key in keys}
 
     # set up workers and logging
-    workers = choose_workers(max_workers, len(keys), config.workers.memory_per_worker_gb, label="tokenization")
+    workers = choose_workers(max_workers, len(keys), config.workers.memory_per_worker_gb, label="lexicons")
     configure_script_logging(parallel=workers > 1)
 
     def kwargs_for(key: str) -> dict[str, Any]:
@@ -230,14 +230,14 @@ def convert_tokenization_datasets(
         convert_dataset,
         keys,
         max_workers=workers,
-        desc="tokenization",
+        desc="lexicons",
         pool="process",
         kwargs_for=kwargs_for,
-        log_dir=stamped_log_dir("tokenization"),
+        log_dir=stamped_log_dir("lexicons"),
     )
 
     # summarise the outcome
-    summary = TokenizationSummary(
+    summary = LexiconsSummary(
         records={k: v for k, v in results.items() if v is not None},
         skipped=[k for k, v in results.items() if v is None],
         failed=[k for k, _ in failures],

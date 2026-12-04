@@ -33,7 +33,7 @@
 paths:
   gold: /vault/data/SLM4IE/experiments/validation/morph-gold-slovenian/final/morph-golds-heldout-forms/sloleks.jsonl.gz
   form_counts: /vault/data/SLM4IE/experiments/validation/morph-gold-slovenian/final/heldout-form-counts/eval-sample.jsonl.gz
-  inflection: /vault/data/SLM4IE/tokenization/sloleks_inflection.jsonl.gz
+  inflection: /vault/data/SLM4IE/lexicons/sloleks_inflection.jsonl.gz
   tokenizers: /vault/data/SLM4IE/experiments/validation/morph-gold-slovenian/final/sweep-vocab-size
   train_sample: /vault/data/SLM4IE/experiments/validation/morph-gold-slovenian/final/sweep-vocab-size/corpus_sample.txt.gz
   lexeme_presence: /vault/data/SLM4IE/experiments/morph-metrics-slovenian/final/heldout-lexeme-presence/train-sample.jsonl.gz

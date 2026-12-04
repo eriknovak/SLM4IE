@@ -12,7 +12,7 @@ from slm4ie.utils.parallel import WorkerSettings
 _CONFIG = dedent(
     """\
     roots:
-      corpus: /data/pretrain
+      corpus: /data/curated
       tokenizers: /data/tokenizers
       output: /data/pretokenized
     defaults:
@@ -44,7 +44,7 @@ def _write(tmp_path: Path, text: str) -> Path:
 def test_entry_resolves_paths_from_roots_and_key(tmp_path: Path):
     """An entry's corpus, tokenizer and output paths join the roots with its fields and key."""
     entry = load_pretokenize_config(_write(tmp_path, _CONFIG)).entries["sentence-dedup/bpe-32000-modernbert-1024"]
-    assert entry.corpus_dir == Path("/data/pretrain/06_sentence_dedup")
+    assert entry.corpus_dir == Path("/data/curated/06_sentence_dedup")
     assert entry.tokenizer_dir == Path("/data/tokenizers/bpe-32000/hf-modernbert")
     assert entry.output_dir == Path("/data/pretokenized/sentence-dedup/bpe-32000-modernbert-1024")
 

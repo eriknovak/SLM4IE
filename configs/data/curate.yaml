@@ -1,10 +1,10 @@
 # curate.yaml — Eight-stage pretraining-corpus build (datatrove-backed).
 #
-# Pipeline: curate_pretraining_corpus.py run  extracted/<key>.jsonl -> pretrain/00_convert/ .. 07_statistics/
+# Pipeline: prepare_datasets.py curate  extracted/<key>.jsonl -> curated/00_convert/ .. 07_statistics/
 #
 # Top-level keys:
 #   input_dir    Root of the extracted/ tier.
-#   output_dir   Root of the pretrain-owned stage tree.
+#   output_dir   Root of the curated/ tier, one folder per stage.
 #   mlflow       Tracking for full (--all) corpus builds (see Notes: mlflow).
 #   workers      Optional; the convert pool. memory_per_worker_gb (positive number, GB of
 #                peak memory of one worker; absent assumes 8 GB). Hashed by no stage.
@@ -17,7 +17,7 @@
 #   sentinels    Each unit (stage x dataset, or corpus stage) writes a `.complete`
 #     sentinel with its lineage; a rerun rebuilds a unit only when its section,
 #     stage version or input documents changed. Runs update curate.lock.yaml;
-#     `status` lists stale units and why (docs/pretraining-corpus.md).
+#     `curate --status` lists stale units and why (docs/pretraining-corpus.md).
 #   mlflow       When enabled, one run per build is upserted to `experiment`
 #     (keyed by a content digest of the final 06_sentence_dedup corpus): a step-indexed
 #     per-stage survival funnel + per-source variants as metrics, final per-dataset
@@ -34,7 +34,7 @@
 # Selection: pass dataset keys positionally, or --all.
 
 input_dir: ./data/extracted
-output_dir: ./data/pretrain
+output_dir: ./data/curated
 
 # --- MLflow -------------------------------------------------------------
 mlflow:

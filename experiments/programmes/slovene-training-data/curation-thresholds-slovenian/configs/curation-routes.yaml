@@ -1,6 +1,6 @@
 # curation-routes.yaml — the shared curation pipeline with each source on a route.
 #
-# Pipeline: curate_pretraining_corpus.py run  extracted/<key>.jsonl -> <output_dir>/00_convert/ .. 07_statistics/
+# Pipeline: prepare_datasets.py curate  extracted/<key>.jsonl -> <output_dir>/00_convert/ .. 07_statistics/
 #
 # The factor under test is the route: a named set of content-filter settings
 # (`profiles:`) that every selected source takes (`overrides:`). Stage

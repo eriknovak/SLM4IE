@@ -4,6 +4,7 @@ import importlib.util
 import json
 import pickle
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import ModuleType
 from typing import Any, Dict, List, Tuple
@@ -35,6 +36,8 @@ def _load() -> ModuleType:
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
+    # threads: a worker process could not import the script by this name
+    module.ProcessPoolExecutor = ThreadPoolExecutor
     return module
 
 

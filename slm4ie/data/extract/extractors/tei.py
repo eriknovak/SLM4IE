@@ -536,7 +536,7 @@ class TeiExtractor(BaseExtractor):
 
     Plain TEI (no `<w>`) keeps the per-`<p>` Document behavior
     used by Janes-Forum/Blog/News (currently disabled in the
-    download catalogue but supported).
+    dataset catalog but supported).
     """
 
     def iter_input_files(self, input_dir: Path) -> list[Path]:

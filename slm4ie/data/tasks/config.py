@@ -11,9 +11,8 @@ import dataclasses
 from pathlib import Path
 from typing import Any, Literal
 
-import yaml
-
-from slm4ie.data.download.config import contained_in, load_download_config
+from slm4ie.data.datasets import contained_in, load_dataset_catalog
+from slm4ie.utils.config import load_yaml
 from slm4ie.utils.io import find_project_root, resolve_project_path
 from slm4ie.utils.parallel import WorkerSettings, parse_worker_settings
 
@@ -184,20 +183,20 @@ class TasksConfig:
 # ===============================
 
 
-def load_tasks_config(yaml_path: Path, download_config: Path | None = None) -> TasksConfig:
+def load_tasks_config(yaml_path: Path, datasets_config: Path | None = None) -> TasksConfig:
     """Loads and validates `configs/data/tasks.yaml`.
 
     Args:
         yaml_path: Path to the task registry YAML.
-        download_config: Download catalog whose `contains` relations the
+        datasets_config: Dataset catalog whose `contains` relations the
             source isolation check reads; defaults to the project's
-            `configs/data/download.yaml`. Without one, only shared keys are caught.
+            `configs/data/datasets.yaml`.
 
     Returns:
         A fully parsed and validated `TasksConfig`.
 
     Raises:
-        FileNotFoundError: If `yaml_path` does not exist.
+        FileNotFoundError: If `yaml_path` or the dataset catalog does not exist.
         ValueError: If an entry has an unknown role or source kind, no
             source keys, no labels for a labelled family, a source field
             only an `extracted` source may set, or a `split_on` its
@@ -210,12 +209,8 @@ def load_tasks_config(yaml_path: Path, download_config: Path | None = None) -> T
             default converter in the `converters:` map and no per-entry
             `converter:` override.
     """
-    if not yaml_path.exists():
-        raise FileNotFoundError(f"Task registry not found: {yaml_path}")
-
     # read the YAML file
-    with yaml_path.open("r", encoding="utf-8") as f:
-        raw = yaml.safe_load(f)
+    raw = load_yaml(yaml_path)
 
     # parse roots, converter defaults and entries
     roots = TasksRoots(**{name: resolve_project_path(raw["roots"][name]) for name in ("extracted", "raw", "tasks")})
@@ -224,8 +219,8 @@ def load_tasks_config(yaml_path: Path, download_config: Path | None = None) -> T
     collections = _parse_collections(raw.get("collections"), {e.key for e in entries})
 
     # check the train/held-out source isolation
-    catalog_path = download_config or find_project_root() / "configs" / "data" / "download.yaml"
-    catalog = load_download_config(catalog_path).datasets if catalog_path.is_file() else {}
+    catalog_path = datasets_config or find_project_root() / "configs" / "data" / "datasets.yaml"
+    catalog = load_dataset_catalog(catalog_path).datasets
     check_source_isolation(entries, {key: contained_in(catalog, key) for key in catalog})
 
     # build the config

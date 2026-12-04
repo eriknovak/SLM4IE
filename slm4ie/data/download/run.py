@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from slm4ie.data.download.config import ConfigError, DatasetConfig, load_download_config
+from slm4ie.data.datasets import ConfigError, DatasetConfig, load_dataset_catalog
 from slm4ie.utils.io import resolve_project_path
 from slm4ie.utils.parallel import io_default, resolve_workers, run_parallel
 
@@ -125,7 +125,7 @@ __all__ = [
     "DatasetDownloadError",
     "DownloaderResult",
     "download_datasets",
-    "load_download_config",
+    "load_dataset_catalog",
 ]
 
 # ===============================
@@ -255,7 +255,6 @@ def download_datasets(
     config_path: Path,
     dataset_keys: list[str] | None = None,
     force: bool = False,
-    output_dir_override: str | None = None,
     only_benchmarks: bool = False,
     exclude_benchmarks: bool = False,
     max_workers: int = 0,
@@ -268,7 +267,6 @@ def download_datasets(
         dataset_keys: Specific dataset keys to download.
             If None, downloads all enabled datasets.
         force: Re-download even if output exists.
-        output_dir_override: Override base output directory.
         only_benchmarks: When True, restrict the default selection to
             non-pretraining datasets (`role` is `benchmark` or
             `lexicon`). Ignored when `dataset_keys` is provided.
@@ -296,12 +294,9 @@ def download_datasets(
         raise ValueError("only_benchmarks and exclude_benchmarks are mutually exclusive")
 
     # load the catalog and resolve the output directory
-    catalog = load_download_config(config_path)
-    base_output_dir, datasets = catalog.output_dir, catalog.datasets
-    if output_dir_override:
-        base_output_dir = output_dir_override
-    else:
-        base_output_dir = str(resolve_project_path(base_output_dir))
+    catalog = load_dataset_catalog(config_path)
+    datasets = catalog.datasets
+    base_output_dir = str(resolve_project_path(catalog.raw_dir))
 
     # select the datasets
     if dataset_keys:

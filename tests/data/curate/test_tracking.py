@@ -19,7 +19,7 @@ DATASETS = ("alpha", "beta")
 
 
 def _build_tree(root: Path) -> None:
-    """Build a fake pretrain output tree with sentinels, shards, and stats.
+    """Build a fake curation output tree with sentinels, shards, and stats.
 
     Scoped stages get per-dataset sentinels with a steadily shrinking survival
     count; corpus stages get a single sentinel; the final corpus gets a real
@@ -145,10 +145,10 @@ class TestLogPretrainRun:
         """The run records the resolved output path, not two values for one param."""
         import mlflow
 
-        out = tmp_path / "pretrain"
+        out = tmp_path / "curated"
         _build_tree(out)
         experiment = "slm4ie/data/test-pretrain-output-dir"
-        tracking.log_curate_run(out, {"output_dir": "./data/pretrain"}, list(DATASETS), experiment=experiment)
+        tracking.log_curate_run(out, {"output_dir": "./data/curated"}, list(DATASETS), experiment=experiment)
         client = mlflow.MlflowClient()
         run = client.search_runs([client.get_experiment_by_name(experiment).experiment_id])[0]
         assert run.data.params["output_dir"] == str(out)
@@ -158,7 +158,7 @@ class TestLogPretrainRun:
         """A run records the step funnel, final scalars, artifacts, and lineage."""
         import mlflow
 
-        out = tmp_path / "pretrain"
+        out = tmp_path / "curated"
         _build_tree(out)
         experiment = "slm4ie/data/test-pretrain"
         digest = tracking.log_curate_run(out, {"language": {"k": 1}}, list(DATASETS), experiment=experiment)
@@ -173,7 +173,7 @@ class TestLogPretrainRun:
         assert run.data.metrics["final_words"] == 9000
         assert run.data.metrics["share_of_total_words__alpha"] == pytest.approx(0.667)
         assert run.data.params["language.k"] == "1"
-        assert [d.dataset.name for d in run.inputs.dataset_inputs] == ["pretrain/06_sentence_dedup"]
+        assert [d.dataset.name for d in run.inputs.dataset_inputs] == ["curated/06_sentence_dedup"]
         artifacts = [f.path for f in client.list_artifacts(run.info.run_id)]
         assert "funnel.json" in artifacts and "aggregate.json" in artifacts
 
@@ -181,7 +181,7 @@ class TestLogPretrainRun:
         """A deselected dataset gets no per-source metric and stays out of the stage totals."""
         import mlflow
 
-        out = tmp_path / "pretrain"
+        out = tmp_path / "curated"
         _build_tree(out)
         _add_orphan(out)
         experiment = "slm4ie/data/test-pretrain-orphan"
@@ -197,7 +197,7 @@ class TestLogPretrainRun:
         """Re-logging the same digest skips unless force replaces the run."""
         import mlflow
 
-        out = tmp_path / "pretrain"
+        out = tmp_path / "curated"
         _build_tree(out)
         experiment = "slm4ie/data/test-pretrain"
         tracking.log_curate_run(out, {}, list(DATASETS), experiment=experiment)

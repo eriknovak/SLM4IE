@@ -43,6 +43,8 @@ PARTIAL_DIR = "_partial"
 PARTS_DIR = "_parts"
 MANIFEST_FILE = "manifest.json"
 SETTINGS_FILE = "_settings.json"
+# settings that name a folder; the digests identify what it holds
+PATH_SETTINGS = ("corpus", "tokenizer")
 # a corpus stage holds <dataset>/*.jsonl.gz
 INPUT_GLOBS = ("*.jsonl.gz",)
 # documents tokenized in one batch call
@@ -369,6 +371,21 @@ def _settings(entry: PretokenizeEntry) -> dict[str, Any]:
     }
 
 
+def _content(settings: dict[str, Any]) -> dict[str, Any]:
+    """Return the settings without the folder paths.
+
+    The digests identify the corpus and the tokenizer, so a moved folder does
+    not make an output stale.
+
+    Args:
+        settings: Settings as `_settings` returns them.
+
+    Returns:
+        The settings that decide what the output holds.
+    """
+    return {name: value for name, value in settings.items() if name not in PATH_SETTINGS}
+
+
 def _list_inputs(entry: PretokenizeEntry) -> list[tuple[str, int, int]]:
     """List the input shards with their sizes and document counts.
 
@@ -486,15 +503,15 @@ def convert_entry(entry: PretokenizeEntry, *, force: bool = False, max_workers: 
     settings = _settings(entry)
     inputs_digest = corpus_digest(entry.corpus_dir, globs=INPUT_GLOBS)
     manifest = _read_json(entry.output_dir / MANIFEST_FILE)
-    if manifest and manifest["settings"] == settings and manifest["inputs"]["digest"] == inputs_digest:
+    content = (_content(settings), inputs_digest)
+    if manifest and (_content(manifest["settings"]), manifest["inputs"]["digest"]) == content:
         logger.info("Skipped %s: output matches its settings and inputs", entry.key)
         return "skipped", []
-    built_from = {"settings": settings, "inputs_digest": inputs_digest}
     previous = _read_json(entry.output_dir / SETTINGS_FILE)
-    if previous is not None and previous != built_from:
+    if previous is not None and (_content(previous["settings"]), previous["inputs_digest"]) != content:
         raise ValueError(f"{entry.output_dir} holds parts built from other settings or inputs; rerun with --force")
     (entry.output_dir / MANIFEST_FILE).unlink(missing_ok=True)
-    _write_json(entry.output_dir / SETTINGS_FILE, built_from)
+    _write_json(entry.output_dir / SETTINGS_FILE, {"settings": settings, "inputs_digest": inputs_digest})
 
     # list the inputs and set the validation share from the document count
     inputs = _list_inputs(entry)

@@ -11,6 +11,7 @@ from collections.abc import Iterable
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass
 from fnmatch import fnmatch
+from multiprocessing import get_context
 from pathlib import Path
 from typing import Any
 
@@ -28,13 +29,15 @@ import slm4ie.data.extract.extractors.tei  # noqa: F401
 import slm4ie.data.extract.extractors.text  # noqa: F401
 import slm4ie.data.extract.extractors.tsv  # noqa: F401
 from slm4ie.data.archives import unpack_archives
-from slm4ie.data.extract.config import load_extract_config
+from slm4ie.data.datasets import load_dataset_catalog
 from slm4ie.data.extract.extractors import get_extractor
 from slm4ie.utils.io import resolve_project_path
 from slm4ie.utils.parallel import (
     WorkerSettings,
     choose_workers,
+    read_log_settings,
     run_parallel,
+    start_worker,
     workers_quiet,
 )
 
@@ -128,7 +131,7 @@ class DuplicateDocumentIdError(ValueError):
         super().__init__(
             f"{conflicts} documents in '{key}' repeat an earlier doc_id with different text (e.g. {shown}). "
             "doc_id must be unique within a dataset: give the extractor a positional id or "
-            "narrow the input with `include:` in extract.yaml."
+            "narrow the input with `include:` in datasets.yaml."
         )
 
         # store the details
@@ -508,8 +511,12 @@ def _extract_files(
         else:
             chunks = _chunk_files(files, workers * _SHARD_OVERPROVISION)
             results: list[ShardResult | None] = [None] * len(chunks)
-            # the dataset loop is serial, so forking the pool is safe
-            with ProcessPoolExecutor(max_workers=workers) as executor:
+            with ProcessPoolExecutor(
+                max_workers=workers,
+                mp_context=get_context("spawn"),
+                initializer=start_worker,
+                initargs=(read_log_settings(),),
+            ) as executor:
                 future_to_index = {
                     executor.submit(_extract_shard, i, chunk, *shard_args): i for i, chunk in enumerate(chunks)
                 }
@@ -596,7 +603,7 @@ def _extract_one(
             only engages with at least `_SHARD_MIN_FILES` input files and
             more than one worker.
         worker_settings: Memory per worker of the shard pool, from the
-            extraction registry.
+            dataset catalog.
 
     Returns:
         Document count written, or None when the input
@@ -680,14 +687,12 @@ def extract_datasets(
     force: bool = False,
     max_workers: int = 0,
     log_dir: Path | None = None,
-    input_dir_override: str | None = None,
-    output_dir_override: str | None = None,
     mlflow_enabled: bool | None = None,
 ) -> None:
     """Extract and convert datasets to unified JSONL.
 
     Args:
-        config_path: Path to extraction YAML config.
+        config_path: Path to the dataset catalog YAML.
         dataset_keys: Specific dataset keys to extract. If None, extracts all configured datasets.
         force: When True, re-extract datasets whose output already
             exists. Defaults to False (skip already-extracted datasets).
@@ -703,12 +708,6 @@ def extract_datasets(
             does not exist. When extractions fail, the failed dataset
             keys are also written to `<log_dir>/failures.txt`, one per
             line, sorted alphabetically.
-        input_dir_override: Override the `input_dir` from the YAML
-            config. When truthy, this path is used as the base
-            directory under which `<key>/` lives.
-        output_dir_override: Override the `output_dir` from the YAML
-            config. When truthy, processed outputs are written here
-            instead of the configured location.
         mlflow_enabled: Tri-state override for MLflow extraction tracking.
             None defers to the config's `mlflow.enabled`; True/False force it
             on/off regardless of config.
@@ -717,20 +716,21 @@ def extract_datasets(
         ValueError: If any requested key is unknown.
         RuntimeError: If one or more dataset extractions failed.
     """
-    # load the config and select the datasets
-    cfg = load_extract_config(config_path)
+    # load the catalog and select the datasets
+    catalog = load_dataset_catalog(config_path)
+    extractions = catalog.extractions
 
     if dataset_keys:
-        unknown = set(dataset_keys) - set(cfg.datasets.keys())
+        unknown = set(dataset_keys) - set(extractions)
         if unknown:
             raise ValueError(f"Unknown dataset keys: {', '.join(sorted(unknown))}")
-        selected = {k: v for k, v in cfg.datasets.items() if k in dataset_keys}
+        selected = {k: v for k, v in extractions.items() if k in dataset_keys}
     else:
-        selected = cfg.datasets
+        selected = extractions
 
     # resolve the directories
-    input_base = Path(input_dir_override) if input_dir_override else resolve_project_path(cfg.input_dir)
-    output_base = Path(output_dir_override) if output_dir_override else resolve_project_path(cfg.output_dir)
+    input_base = resolve_project_path(catalog.raw_dir)
+    output_base = resolve_project_path(catalog.extracted_dir)
     output_base.mkdir(parents=True, exist_ok=True)
 
     # extract the datasets
@@ -743,7 +743,7 @@ def extract_datasets(
             "output_base": output_base,
             "force": force,
             "requested_workers": max_workers,
-            "worker_settings": cfg.workers,
+            "worker_settings": catalog.workers,
         }
 
     # datasets run sequentially and shard inside `_extract_one`: one process pool at a time
@@ -770,16 +770,16 @@ def extract_datasets(
         raise RuntimeError(f"Extraction failed for {len(failures)} dataset(s): {failed_keys}")
 
     # log the extraction build to MLflow
-    enabled = bool(cfg.mlflow.get("enabled", False)) if mlflow_enabled is None else mlflow_enabled
+    enabled = bool(catalog.mlflow.get("enabled", False)) if mlflow_enabled is None else mlflow_enabled
     if enabled:
         from slm4ie.data.extract.tracking import DEFAULT_EXPERIMENT, log_extract_run
 
         log_extract_run(
             output_base,
-            cfg.datasets,
+            extractions,
             enabled=True,
-            experiment=cfg.mlflow.get("experiment", DEFAULT_EXPERIMENT),
-            tracking_uri=cfg.mlflow.get("tracking_uri"),
+            experiment=catalog.mlflow.get("experiment", DEFAULT_EXPERIMENT),
+            tracking_uri=catalog.mlflow.get("tracking_uri"),
             force=force,
             artifact_dir=log_dir,
         )

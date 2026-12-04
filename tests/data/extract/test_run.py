@@ -17,7 +17,6 @@ from slm4ie.data.extract.run import (
     _chunk_files,
     _extract_one,
     extract_datasets,
-    load_extract_config,
 )
 
 
@@ -305,52 +304,18 @@ def _write_config(tmp_path: Path, datasets: dict) -> Path:
 
     Args:
         tmp_path (Path): Temporary directory.
-        datasets (dict): Dataset entries for the config.
+        datasets (dict): Extraction settings per dataset key.
 
     Returns:
         Path: Path to the written config file.
     """
     config_data = {
-        "input_dir": str(tmp_path / "raw"),
-        "output_dir": str(tmp_path / "processed"),
-        "datasets": datasets,
+        "roots": {"raw": str(tmp_path / "raw"), "extracted": str(tmp_path / "processed")},
+        "datasets": {key: {"output_dir": key, "extract": settings} for key, settings in datasets.items()},
     }
-    config_file = tmp_path / "extract.yaml"
+    config_file = tmp_path / "datasets.yaml"
     config_file.write_text(yaml.dump(config_data))
     return config_file
-
-
-class TestLoadExtractionConfig:
-    """Tests for load_extract_config."""
-
-    def test_loads_config(self, tmp_path: Path):
-        """Verify all fields are parsed correctly."""
-        config_file = _write_config(
-            tmp_path,
-            {
-                "ds1": {"extractor": "stub", "domain": "web"},
-            },
-        )
-        cfg = load_extract_config(config_file)
-        assert cfg.input_dir == str(tmp_path / "raw")
-        assert cfg.output_dir == str(tmp_path / "processed")
-        assert "ds1" in cfg.datasets
-        assert cfg.datasets["ds1"]["extractor"] == "stub"
-        assert cfg.datasets["ds1"]["domain"] == "web"
-
-    def test_missing_file_raises(self):
-        """FileNotFoundError raised for non-existent config."""
-        with pytest.raises(FileNotFoundError):
-            load_extract_config(Path("/nonexistent/extract.yaml"))
-
-    def test_workers_section_is_validated(self, tmp_path: Path):
-        """A non-positive memory per worker is rejected, an absent section leaves it unset."""
-        config_file = _write_config(tmp_path, {"ds1": {"extractor": "stub", "domain": "web"}})
-        assert load_extract_config(config_file).workers.memory_per_worker_gb is None
-        raw = yaml.safe_load(config_file.read_text())
-        config_file.write_text(yaml.dump({**raw, "workers": {"memory_per_worker_gb": 0}}))
-        with pytest.raises(ValueError, match="memory_per_worker_gb"):
-            load_extract_config(config_file)
 
 
 class TestExtractDatasets:
@@ -706,41 +671,6 @@ class TestAtomicWrites:
         assert not (output_base / ".ds1.shards").exists()
 
 
-class TestPathOverrides:
-    """Tests for `input_dir_override` and `output_dir_override`."""
-
-    def test_overrides_redirect_io(self, tmp_path: Path):
-        """Overrides win over `input_dir` / `output_dir` from the YAML."""
-        bogus_in = tmp_path / "bogus_in"
-        bogus_out = tmp_path / "bogus_out"
-        bogus_in.mkdir()
-        bogus_out.mkdir()
-
-        # Config points at bogus paths; overrides must win.
-        config_data = {
-            "input_dir": str(bogus_in),
-            "output_dir": str(bogus_out),
-            "datasets": {
-                "ds1": {"extractor": "stub", "domain": "web"},
-            },
-        }
-        config_file = tmp_path / "extract.yaml"
-        config_file.write_text(yaml.dump(config_data))
-
-        real_in = tmp_path / "real_in"
-        real_out = tmp_path / "real_out"
-        (real_in / "ds1").mkdir(parents=True)
-
-        extract_datasets(
-            config_file,
-            input_dir_override=str(real_in),
-            output_dir_override=str(real_out),
-        )
-
-        assert (real_out / "ds1.jsonl").exists()
-        assert not (bogus_out / "ds1.jsonl").exists()
-
-
 class TestFailuresArtifact:
     """Tests for the `failures.txt` artifact written to `log_dir`."""
 
@@ -1094,6 +1024,39 @@ class TestShardedUniqueness:
                 "cu", {"extractor": "conllu", "domain": "test"}, tmp_path / "raw", out, force=True, requested_workers=4
             )
         assert not (out / "cu.jsonl").exists()
+
+
+def test_shard_workers_log_to_the_console_and_the_dataset_log(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """A file skipped in a shard worker is reported where the main process logs."""
+    # enough unreadable files to use workers
+    raw = tmp_path / "raw" / "ds"
+    raw.mkdir(parents=True)
+    for name in "abcdefgh":
+        (raw / f"{name}.xml").write_text("<TEI><broken>", encoding="utf-8")
+
+    # log as the script does
+    root = logging.getLogger()
+    log_file = tmp_path / "ds.log"
+    handlers = [logging.StreamHandler(), logging.FileHandler(log_file, encoding="utf-8")]
+    for handler in handlers:
+        root.addHandler(handler)
+    try:
+        _extract_one(
+            "ds",
+            {"extractor": "tei", "domain": "test"},
+            tmp_path / "raw",
+            tmp_path / "out",
+            force=True,
+            requested_workers=2,
+        )
+    finally:
+        for handler in handlers:
+            root.removeHandler(handler)
+            handler.close()
+    assert "WARNING slm4ie.data.extract" in capfd.readouterr().err
+    assert "parse error" in log_file.read_text(encoding="utf-8")
 
 
 class TestIncludeFilter:

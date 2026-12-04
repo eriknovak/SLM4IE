@@ -1,4 +1,4 @@
-"""Tests for slm4ie/data/tokenization/lexicons/sloleks.py and its reader."""
+"""Tests for slm4ie/data/lexicons/converters/sloleks.py and its reader."""
 
 import xml.etree.ElementTree as ET
 import zipfile
@@ -7,8 +7,8 @@ from textwrap import dedent
 
 import pytest
 
-from slm4ie.data.tokenization import lexicons
-from slm4ie.data.tokenization.lexicons import sloleks
+from slm4ie.data.lexicons import converters
+from slm4ie.data.lexicons.converters import sloleks
 
 
 #: A minimal sample mirroring the real Sloleks 3.1 `<lexicon>` schema: lemma at
@@ -228,7 +228,7 @@ class TestReadSloleks:
         empty_dir = tmp_path / "empty"
         empty_dir.mkdir()
         with pytest.raises(FileNotFoundError):
-            list(lexicons._read_sloleks(empty_dir))
+            list(converters._read_sloleks(empty_dir))
 
     def test_read_sloleks_auto_unzips(self, tmp_path: Path):
         """The Sloleks lexicon unpacks a zip in raw_dir when no XML is present."""
@@ -237,7 +237,7 @@ class TestReadSloleks:
         with zipfile.ZipFile(raw_dir / "Sloleks.zip", "w") as zf:
             zf.writestr("sloleks_3.1_001.xml", SAMPLE_LEXICON)
 
-        records = list(lexicons._read_sloleks(raw_dir))
+        records = list(converters._read_sloleks(raw_dir))
 
         assert len(records) == 2
         assert all(r["dataset"] == "sloleks" for r in records)

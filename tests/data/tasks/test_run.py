@@ -439,13 +439,12 @@ class TestNerFromConllu:
         raw = tmp_path / "raw" / "kzb"
         raw.mkdir(parents=True)
         (raw / "kzb.conllu").write_text("".join(self.CONLLU.format(i=i) for i in range(30)), encoding="utf-8")
-        extract_cfg = tmp_path / "extract.yaml"
+        extract_cfg = tmp_path / "datasets.yaml"
         extract_cfg.write_text(
             yaml.safe_dump(
                 {
-                    "input_dir": str(tmp_path / "raw"),
-                    "output_dir": str(tmp_path / "extracted"),
-                    "datasets": {"kzb": {"extractor": "conllu", "domain": "mixed"}},
+                    "roots": {"raw": str(tmp_path / "raw"), "extracted": str(tmp_path / "extracted")},
+                    "datasets": {"kzb": {"output_dir": "kzb", "extract": {"extractor": "conllu", "domain": "mixed"}}},
                 }
             )
         )

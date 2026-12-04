@@ -131,14 +131,15 @@ def resolve_collection(
 # ===============================
 
 
-def add_workers(parser: argparse.ArgumentParser, help_text: str) -> None:
+def add_workers(parser: argparse.ArgumentParser, help_text: str, default: int = 0) -> None:
     """Add the `--max-workers` flag to `parser`.
 
     Args:
         parser: Parser to extend.
         help_text: Help text describing what the workers do for this command.
+        default: Worker count without the flag; 0 sizes it automatically.
     """
-    parser.add_argument("--max-workers", type=int, default=0, help=help_text)
+    parser.add_argument("--max-workers", type=int, default=default, help=help_text)
 
 
 def add_tags(parser: argparse.ArgumentParser) -> None:
@@ -179,7 +180,7 @@ def resolve_config(explicit: Path | None, *relative_parts: str) -> Path:
     Args:
         explicit: Path passed on the command line, or None.
         *relative_parts: Path segments of the default, relative to the project
-            root (e.g. `"configs", "data", "download.yaml"`).
+            root (e.g. `"configs", "data", "datasets.yaml"`).
 
     Returns:
         The resolved config path.

@@ -35,6 +35,7 @@ from array import array
 from collections.abc import Hashable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
 from dataclasses import dataclass
+from multiprocessing import get_context
 from pathlib import Path
 from typing import (
     TYPE_CHECKING,
@@ -278,7 +279,7 @@ def scan_units(requests: Mapping[K, ScanRequest], workers: int = 1) -> dict[K, U
     # set up the reader, the pool and the bookkeeping
     parts: dict[K, list[UnitScan]] = {key: [] for key in requests}
     buffer = bytearray(_READ_BYTES)
-    pool = ProcessPoolExecutor(max_workers=workers) if workers > 1 else None
+    pool = ProcessPoolExecutor(max_workers=workers, mp_context=get_context("spawn")) if workers > 1 else None
     pending: dict[Future, tuple[K, int]] = {}
     in_flight = 0
 
@@ -604,7 +605,7 @@ def shard_listing(
     across filesystem ordering.
 
     Args:
-        root: Corpus directory to scan (e.g. `pretrain/06_sentence_dedup`).
+        root: Corpus directory to scan (e.g. `curated/06_sentence_dedup`).
         globs: Shard filename patterns to match relative to `root`.
         with_rows: When True, decompress each shard to count its rows; when
             False, leave row counts unset (much cheaper).

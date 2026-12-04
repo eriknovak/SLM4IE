@@ -98,7 +98,7 @@ The repository's own vocabulary — tier, stage, entry, slug, backend and the re
 - **PDF** (Portable Document Format): the page-layout file most Slovene journals and institutions publish articles and guidelines in. Its text has to be extracted before it can be counted, and a scanned PDF yields none.
 - **OAI-PMH** (Open Archives Initiative Protocol for Metadata Harvesting): the standard interface journals and repositories expose for listing every record they hold, so a whole archive can be enumerated without scraping.
 - **Instruction set** (instruction sets): prompt-and-answer pairs written, often by another model, to train a chat model to follow requests; machine output rather than native prose.
-- **Download registry** (registry): the project's list of datasets it downloads and builds its corpus from, kept in `configs/data/download.yaml`.
+- **Download registry** (registry): the project's list of datasets it downloads and builds its corpus from, kept in `configs/data/datasets.yaml`.
 - **Medical leaflet source** (medical source, povejmo_vemo_med): the one dataset in the download registry labelled medical, PoVeJMo-VeMo-Med 1.0, drug package leaflets from the Slovene central drug database; its release ships the same texts twice, so its converted count is about three times its distinct texts.
 - **CC BY-SA** (CC, Creative Commons): the Creative Commons attribution, share-alike licence, under which a dataset may be reused and redistributed when its authors are credited and derived data carries the same licence.
 

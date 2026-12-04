@@ -458,7 +458,7 @@ def domain_rows(pretrain_dir: Path) -> list[dict[str, Any]]:
     )
 
 
-def gated_rows(pretrain_dir: Path, extract_config: Path) -> list[dict[str, Any]]:
+def gated_rows(pretrain_dir: Path, datasets_config: Path) -> list[dict[str, Any]]:
     """Split the corpus totals by whether a source can be redistributed.
 
     A public release cannot ship the sources whose licence is login-bound, so
@@ -467,13 +467,13 @@ def gated_rows(pretrain_dir: Path, extract_config: Path) -> list[dict[str, Any]]
 
     Args:
         pretrain_dir: The curation `output_dir`.
-        extract_config: `configs/data/extract.yaml`, read for each source's
+        datasets_config: `configs/data/datasets.yaml`, read for each source's
             `access` field.
 
     Returns:
         One row for open sources, one for gated, and one for the total.
     """
-    access = _access(extract_config)
+    access = _access(datasets_config)
     rows = [row for row in funnel_rows(pretrain_dir) if row["source"] != "TOTAL"]
     groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in rows:
@@ -503,32 +503,31 @@ def gated_rows(pretrain_dir: Path, extract_config: Path) -> list[dict[str, Any]]
     return out
 
 
-def _access(extract_config: Path) -> dict[str, str]:
+def _access(datasets_config: Path) -> dict[str, str]:
     """Read whether each source may be redistributed.
 
     Args:
-        extract_config: `configs/data/extract.yaml`.
+        datasets_config: `configs/data/datasets.yaml`.
 
     Returns:
         `open` or `gated` per source.
     """
-    catalog = yaml.safe_load(extract_config.read_text(encoding="utf-8")) or {}
-    entries = catalog.get("datasets", catalog)
-    return {key: (entry or {}).get("access", "open") for key, entry in entries.items() if isinstance(entry, dict)}
+    catalog = yaml.safe_load(datasets_config.read_text(encoding="utf-8"))
+    return {key: entry.get("access", "open") for key, entry in catalog["datasets"].items() if "extract" in entry}
 
 
-def corpus_dataset_rows(funnel: list[dict[str, Any]], extract_config: Path) -> list[dict[str, Any]]:
+def corpus_dataset_rows(funnel: list[dict[str, Any]], datasets_config: Path) -> list[dict[str, Any]]:
     """Describe every source of the curated corpus, for the record's Datasets section.
 
     Args:
         funnel: Rows from `funnel_rows`.
-        extract_config: `configs/data/extract.yaml`, read for each source's access.
+        datasets_config: `configs/data/datasets.yaml`, read for each source's access.
 
     Returns:
         One row per source with its domain, kind, access and sizes before and
         after curation.
     """
-    access = _access(extract_config)
+    access = _access(datasets_config)
     return [
         {
             "source": row["source"],
@@ -1495,10 +1494,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--pairwise", default="pairwise-opus.jsonl", help="Pairwise answers under interim/; the drawing sits beside it."
     )
     parser.add_argument(
-        "--pretrain-dir", type=Path, default=Path("data/pretrain"), help="The curation output_dir holding the stages."
+        "--pretrain-dir", type=Path, default=Path("data/curated"), help="The curation output_dir holding the stages."
     )
     parser.add_argument(
-        "--extract-config", type=Path, default=Path("configs/data/extract.yaml"), help="Read for each source's access."
+        "--datasets-config",
+        type=Path,
+        default=Path("configs/data/datasets.yaml"),
+        help="Read for each source's access.",
     )
     parser.add_argument(
         "--figures-only",
@@ -1579,7 +1581,7 @@ def main() -> None:
     written += [
         write_csv(args.tables / "source-funnel.csv", funnel),
         write_csv(args.tables / "domain-mix.csv", domain_rows(args.pretrain_dir)),
-        write_csv(args.tables / "gated-totals.csv", gated_rows(args.pretrain_dir, args.extract_config)),
+        write_csv(args.tables / "gated-totals.csv", gated_rows(args.pretrain_dir, args.datasets_config)),
         write_csv(args.tables / "throughput.csv", throughput),
     ]
 
@@ -1604,7 +1606,7 @@ def main() -> None:
     # describe the datasets
     adjudication_labels_path = args.data_root / "final" / "human-labels-adjudication.jsonl"
     written += [
-        write_csv(args.tables / "dataset-corpus-statistics.csv", corpus_dataset_rows(funnel, args.extract_config)),
+        write_csv(args.tables / "dataset-corpus-statistics.csv", corpus_dataset_rows(funnel, args.datasets_config)),
         write_csv(args.tables / "dataset-sample-statistics.csv", sample_dataset_rows(sample, verdicts)),
         write_csv(
             args.tables / "dataset-pairs-statistics.csv",

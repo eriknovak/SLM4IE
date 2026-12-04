@@ -59,7 +59,7 @@ class BaseExtractor(ABC):
             input_dir: Dataset root, used to resolve a metadata
                 table that lives alongside the input files.
             metadata: Optional `metadata:` config block from
-                extract.yaml; consumed by extractors that support it.
+                datasets.yaml; consumed by extractors that support it.
 
         Yields:
             Extracted documents in unified schema format.

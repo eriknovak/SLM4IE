@@ -26,7 +26,7 @@
 #                exclude (catalog keys whose documents are dropped by doc_id;
 #                extracted only). A finetune_and_eval entry and a held_out or
 #                finetune_only entry of one task may not share a key, nor may
-#                one side's key contain (download.yaml `contains`) the other's
+#                one side's key contain (datasets.yaml `contains`) the other's
 #                unless excluded; the registry fails to load otherwise.
 #                Optional annotated_in (catalog keys whose annotations mark
 #                which documents carry the layer: only doc_ids with entity

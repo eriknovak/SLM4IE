@@ -1,11 +1,11 @@
-"""Tests for slm4ie/data/tokenization/lexicons/morphscore.py and its reader."""
+"""Tests for slm4ie/data/lexicons/converters/morphscore.py and its reader."""
 
 from pathlib import Path
 
 import pytest
 
-from slm4ie.data.tokenization import lexicons
-from slm4ie.data.tokenization.lexicons.morphscore import iter_morphscore_items
+from slm4ie.data.lexicons import converters
+from slm4ie.data.lexicons.converters.morphscore import iter_morphscore_items
 
 
 _HEADER = (
@@ -59,5 +59,5 @@ def test_missing_column_refused(tmp_path: Path):
 def test_registry_tags_dataset(tmp_path: Path):
     """The registered reader tags each record with its dataset key."""
     _write_csv(tmp_path / "slovenian_data.csv")
-    records = list(lexicons.LEXICONS["morphscore_slovenian"](tmp_path))
+    records = list(converters.CONVERTERS["morphscore_slovenian"](tmp_path))
     assert {record["dataset"] for record in records} == {"morphscore_slovenian"}

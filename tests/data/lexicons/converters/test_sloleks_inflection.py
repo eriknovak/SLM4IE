@@ -1,11 +1,11 @@
-"""Tests for slm4ie/data/tokenization/lexicons/sloleks_inflection.py and its reader."""
+"""Tests for slm4ie/data/lexicons/converters/sloleks_inflection.py and its reader."""
 
 from pathlib import Path
 
 import pytest
 
-from slm4ie.data.tokenization import lexicons
-from slm4ie.data.tokenization.lexicons.sloleks_inflection import (
+from slm4ie.data.lexicons import converters
+from slm4ie.data.lexicons.converters.sloleks_inflection import (
     find_inflection_tsv,
     iter_inflection_segmentations,
     split_form,
@@ -94,5 +94,5 @@ def test_reader_finds_tsv_in_subfolder_and_tags_records(tmp_path: Path):
     (tmp_path / "Sloleks 3.2").mkdir()
     _write_tsv(tmp_path / "Sloleks 3.2" / "DSBS__inflect_morph_seg__2026-07.tsv")
     assert find_inflection_tsv(tmp_path) is not None
-    records = list(lexicons.LEXICONS["sloleks_inflection"](tmp_path))
+    records = list(converters.CONVERTERS["sloleks_inflection"](tmp_path))
     assert {(r["dataset"], r["task"]) for r in records} == {("sloleks_inflection", "TOKENIZER")}

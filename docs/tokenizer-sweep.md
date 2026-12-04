@@ -27,10 +27,10 @@ MorphTable — arXiv 2307.07262). Each runs at three vocabulary sizes
 uv sync --group tokenizers
 ```
 
-The sweep consumes the deduplicated corpus (`pretrain/06_sentence_dedup/`) for training
-and two Sloleks-derived golds produced by `prepare_datasets.py tokenization`:
-the inflectional gold (`tokenization/sloleks.jsonl.gz`) and the derivational
-gold (`tokenization/sloleks_relations.jsonl.gz`). The morph metrics report
+The sweep consumes the deduplicated corpus (`curated/06_sentence_dedup/`) for training
+and two Sloleks-derived golds produced by `prepare_datasets.py lexicons`:
+the inflectional gold (`lexicons/sloleks.jsonl.gz`) and the derivational
+gold (`lexicons/sloleks_relations.jsonl.gz`). The morph metrics report
 against the inflectional gold (with bootstrap confidence intervals); the
 derivational gold adds point-estimate `*_deriv` columns and also enriches the
 morphological backends' morpheme table. Build both before running the sweep —
@@ -41,7 +41,7 @@ see [data-pipeline.md](data-pipeline.md).
 ```bash
 SWEEP=configs/tokenizers/sweep.yaml
 
-uv run python scripts/prepare_datasets.py tokenization sloleks sloleks_relations  # prerequisite: morph golds
+uv run python scripts/prepare_datasets.py lexicons sloleks sloleks_relations  # prerequisite: morph golds
 uv run python scripts/sweep_tokenizers.py sample   --config "$SWEEP"         # persistent sample + lexicon
 uv run python scripts/sweep_tokenizers.py train    --config "$SWEEP" --all   # train the 6x3 sweep
 uv run python scripts/sweep_tokenizers.py evaluate --config "$SWEEP" --all   # 6 metrics + report.md/json
