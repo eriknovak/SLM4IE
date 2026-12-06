@@ -1,0 +1,3 @@
+variant,clause,role,adopted,pooled_strict_f1,val_pooled_strict_f1,minus_encoder,minus_encoder_low,minus_encoder_high
+qwen3-5-0-8b,C1,variant,no,0.497790933704155,0.5023390567340822,-0.22937239453260072,-0.2551517491688512,-0.2028748450306772
+sloberta,C1,baseline,no,0.7271633282367559,0.7375859858102718,,,

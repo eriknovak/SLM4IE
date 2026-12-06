@@ -32,6 +32,7 @@ The repository's own vocabulary — tier, stage, entry, slug, backend and the re
 - **Cut-off answer** (token cap): an answer that stopped at the 2,048-token output limit before its JSON closed, so it counts as a missed window.
 - **Equivalence margin** (margin): the largest difference between two systems still read as no practical difference; equivalent when the whole confidence interval of the difference lies inside it, undecided when the interval crosses its edge.
 - **Paired bootstrap**: a bootstrap that redraws the same scored documents for two systems at once and recomputes the difference between them on each draw, so the interval reflects only how the systems differ.
+- **Two-level paired bootstrap** (seeded paired bootstrap): a paired bootstrap that redraws the test documents, then each system's training seeds within every redraw, so the interval of a difference holds both test-set and seed variance.
 - **Precision@k** (P@k): precision over the top k ranked items only.
 - **Recall@k** (R@k): the share of correct items found within the top k.
 - **Accuracy**: the share of all decisions that are correct; misleading when classes are imbalanced.
@@ -187,6 +188,21 @@ The repository's own vocabulary — tier, stage, entry, slug, backend and the re
 - **Sloleks gold** (Sloleks 3.2 gold, Sloleks 3.2 split): the morphological gold cut from the Sloleks 3.2 stem-ending split, one cut per form.
 - **SSJ** (ssj500k, UD Slovenian SSJ): the manually annotated Slovene reference corpus, with named-entity labels on part of it; its Universal Dependencies treebank supplies the MorphScore v2 Slovene items.
 - **UD** (Universal Dependencies): a cross-lingual scheme of part-of-speech tags, morphological features and syntactic dependencies, with one annotated treebank per language.
+
+## GLiNER models
+
+- **GLiNER**: an extraction model that encodes a text together with the names of the labels wanted, then scores every short word span against every label, so it can extract labels it never trained on.
+- **Backbone**: the pretrained language model a GLiNER model is built on, which encodes the text and the label names; the rest of the model is a small span-scoring head.
+- **Encoder** (encoder backbone): a transformer that reads a whole text in both directions at once, such as BERT or XLM-R; GLiNER's original backbone family.
+- **Decoder** (decoder backbone, decoder LLM): a transformer that reads text left to right to predict the next token, as generative LLMs do.
+- **Streaming span model** (GLiNER decoder head, streaming span): the GLiNER library's architecture for a decoder backbone: label names and text go through the decoder in one pass, and a second small encoder reads the label names.
+- **Pile-NER** (pile-mistral-v0.1): an English training set of about 20,000 web passages with entity spans whose free-form label names a language model wrote; the training data of the public GLiNER models.
+- **XLM-R** (XLM-RoBERTa, XLM-R base): a multilingual RoBERTa encoder pretrained by Meta on text in about 100 languages, Slovene among them.
+- **mDeBERTa-v3** (mDeBERTa-v3-base): a multilingual DeBERTa encoder from Microsoft, the backbone of the public multilingual GLiNER.
+- **mmBERT** (mmBERT-base): a multilingual ModernBERT-style encoder from Johns Hopkins University, pretrained on text in over 1,800 languages.
+- **Qwen3** (Qwen3-0.6B, Qwen3.5-0.8B): Alibaba's open decoder LLMs; the 0.6B and 0.8B models are the smallest, and Qwen3.5 mixes linear-attention layers into its stack.
+- **Optuna** (TPE, median pruning): a hyperparameter search library; its TPE sampler proposes settings near those that scored well, and median pruning stops a trial whose score falls below the median of earlier trials at the same step.
+- **Training seed** (seed): the number that fixes a run's random choices, such as weight initialisation and data order; reruns with other seeds show how much a score moves by chance.
 
 ## Other
 
