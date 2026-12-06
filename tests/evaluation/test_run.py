@@ -7,7 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from slm4ie.evaluation.backends import ChatBackend, ChatResult, base
+from slm4ie.evaluation.backends import BACKENDS
+from slm4ie.evaluation.backends.base import ChatBackend, ChatResult
 from slm4ie.evaluation.run import (
     TIMEOUT_ERROR,
     BenchmarkRun,
@@ -20,7 +21,6 @@ from slm4ie.evaluation.run import (
 )
 from slm4ie.utils.config import load_yaml
 
-pytestmark = pytest.mark.dependency_groups("evaluation")
 
 # ===============================
 # Test Data
@@ -92,7 +92,7 @@ class TimeoutBackend(ChatBackend):
 @pytest.fixture(autouse=True)
 def scripted_backend_registered(monkeypatch):
     """Register the scripted backend for `run_benchmark`, only for the test."""
-    monkeypatch.setitem(base._BACKEND_REGISTRY, "scripted-test", ScriptedBackend)
+    monkeypatch.setitem(BACKENDS, "scripted-test", ScriptedBackend)
 
 
 def _write_toy_entry(tmp_path):
@@ -111,7 +111,6 @@ def _write_toy_entry(tmp_path):
         "    source: {kind: extracted, keys: [toy]}\n"
         "    splits: {val: val.jsonl.gz}\n"
         "    labels: [PER, LOC]\n"
-        "    suite: null\n"
         "    language: sl\n"
         "    license: cc-by-4.0\n",
         encoding="utf8",
@@ -284,11 +283,11 @@ def test_run_benchmark_refuses_an_existing_answers_file_without_resume_or_force(
 
 def test_answers_file_name_is_file_safe_and_names_the_options():
     """The answers file name makes the model file-safe and hashes backend options in."""
-    run = BenchmarkRun("transformers", "cjvt/GaMS-9B", "ner/suk", "val", None, None, None)
-    with_options = BenchmarkRun("transformers", "cjvt/GaMS-9B", "ner/suk", "val", None, None, None, "unseen", {"q": 1})
+    run = BenchmarkRun("vllm", "cjvt/GaMS-9B", "ner/suk", "val", None, None, None)
+    with_options = BenchmarkRun("vllm", "cjvt/GaMS-9B", "ner/suk", "val", None, None, None, "unseen", {"q": 1})
     descriptions = {"PER": "a person"}
 
-    assert answers_file_name(run, descriptions).startswith("transformers-cjvt-GaMS-9B-ner-suk-val-unseen-")
+    assert answers_file_name(run, descriptions).startswith("vllm-cjvt-GaMS-9B-ner-suk-val-unseen-")
     assert answers_file_name(with_options, descriptions) != answers_file_name(run, descriptions)
 
 
@@ -310,17 +309,14 @@ MODELS_CONFIG = (
 
 
 def test_load_model_spec_reads_the_backend_block_with_its_options():
-    """A local model's transformers block gives its HuggingFace id and its quantisation."""
-    assert load_model_spec(MODELS_CONFIG, "gams-9b", "transformers") == (
-        "cjvt/GaMS-9B-Instruct",
-        {"quantization": "8bit", "fold_system": True},
-    )
+    """A local model's vllm block gives its served name and its options."""
+    assert load_model_spec(MODELS_CONFIG, "gams-9b", "vllm") == ("gams-9b", {"fold_system": True})
 
 
 def test_every_listed_model_runs_on_its_arm_backends():
-    """Claude models carry a claude block; local models carry a vllm and a transformers block."""
+    """Claude models carry a claude block; local models carry a vllm block."""
     models = load_yaml(MODELS_CONFIG)["models"]
-    backends = {"claude": ["claude"], "local": ["vllm", "transformers"]}
+    backends = {"claude": ["claude"], "local": ["vllm"]}
 
     for key, spec in models.items():
         for backend in backends[spec["arm"]]:

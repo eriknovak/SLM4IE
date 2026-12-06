@@ -12,10 +12,8 @@ from collections.abc import Iterable
 
 from slm4ie.tokenizers.backends._hf_base import HfBackend, alphabet_options
 from slm4ie.tokenizers.base import TrainContext
-from slm4ie.tokenizers.registry import register_tokenizer
 
 
-@register_tokenizer("wordpiece")
 class WordPieceTokenizer(HfBackend):
     """WordPiece tokenizer backed by HuggingFace `tokenizers`.
 

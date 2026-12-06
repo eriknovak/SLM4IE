@@ -67,6 +67,20 @@ The repository's own vocabulary — tier, stage, entry, slug, backend and the re
 - **Compression** (characters per token, bytes per token, tokens per byte): how much text one token covers on a held-out sample; higher means shorter token sequences.
 - **Rényi efficiency**: Rényi entropy of the token frequencies (order 2.5) divided by its maximum for the vocabulary size; it is high when tokens are used evenly, low when a few tokens dominate.
 - **Quarter rule** (levelled off, still improving, no early gain): the vocabulary sweep's levelling rule. A metric has levelled off when its 64k-to-128k gain is under a quarter of its 16k-to-32k gain; it falls when that late gain is negative; no early gain, no rule.
+- **Stem integrity**: the share of lexicon forms whose stem is exactly one token, cut off from the ending when the form has one; a token reaching into the ending, or a cut inside the stem, scores 0.
+- **Ending integrity**: of the lexicon forms with an ending, the share whose ending is exactly one token, starting at a token boundary with none inside it.
+- **Paradigm consistency**: per lexeme, the share of its forms whose stem is cut into the same tokens as its most common cut, averaged over lexemes with two or more forms; a token reaching into the ending changes the cut.
+- **Tokens per form**: the number of tokens a tokenizer cuts a lexicon form into, averaged over distinct forms; unlike fertility it counts each form once, however often it occurs in text.
+- **Frequency-weighted boundary F1** (weighted boundary F1): morpheme-boundary F1 with each form's boundary counts multiplied by its count in the evaluation sample plus one, so the cuts of frequent forms weigh more.
+- **Seen-minus-unseen gap**: boundary F1 on held-out lexemes with some form in the tokenizers' training sample, minus boundary F1 on lexemes with none there, both reweighted to one word-class mix.
+- **Tied comparison** (boundary-F1 tie): two tokenizers whose difference in morpheme-boundary F1 has a paired 95% bootstrap interval inside ±0.005 F1, too small a gap to change which one a study picks.
+- **Cut alike** (merged tokenizers): two tokenizers whose token boundaries fall at the same places on at least 99.9% of the manually checked held-out forms; they are compared as one.
+- **Fixed-size τ**: Kendall's τ between two metrics counted only over pairs of tokenizers with the same vocabulary size, so it compares algorithms and ignores how a metric moves with size.
+- **Kendall's τ-b** (τ-b): Kendall's τ corrected for tied values, used when two items can score alike on a metric.
+- **Paired interval** (paired rule): the 95% bootstrap interval of the difference between two tokenizers, computed on the same lexeme resamples for both, so it is narrower than two separate intervals.
+- **Scoping rule** (unpaired rule, scoping count): two tokenizers tied when their two separate 95% intervals overlap; the rule the experiment was planned with before the paired rule replaced it.
+- **Adopted-subset reading**: a partial outcome in which the metrics whose clauses held are adopted and the rest are dropped.
+- **Tokenizer sweep report**: the comparison report the shared tokenizer sweep writes for every tokenizer it trains, with each metric per tokenizer.
 - **Off-source precision** (precision off the source, off-source read): a domain's precision read only on documents whose source carries a different label, so the classifier has to find the domain from the text rather than inherit it from the source.
 - **Pass or fail** (pass/fail): the KPI-coverage verdict on one data target: pass when the count clears the target's bar under a counting rule (source or document labels, all sources or gated removed), else fail.
 
@@ -87,7 +101,7 @@ The repository's own vocabulary — tier, stage, entry, slug, backend and the re
 - **PDF** (Portable Document Format): the page-layout file most Slovene journals and institutions publish articles and guidelines in. Its text has to be extracted before it can be counted, and a scanned PDF yields none.
 - **OAI-PMH** (Open Archives Initiative Protocol for Metadata Harvesting): the standard interface journals and repositories expose for listing every record they hold, so a whole archive can be enumerated without scraping.
 - **Instruction set** (instruction sets): prompt-and-answer pairs written, often by another model, to train a chat model to follow requests; machine output rather than native prose.
-- **Download registry** (registry): the project's list of datasets it downloads and builds its corpus from, kept in `configs/data/download.yaml`.
+- **Download registry** (registry): the project's list of datasets it downloads and builds its corpus from, kept in `configs/data/datasets.yaml`.
 - **Medical leaflet source** (medical source, povejmo_vemo_med): the one dataset in the download registry labelled medical, PoVeJMo-VeMo-Med 1.0, drug package leaflets from the Slovene central drug database; its release ships the same texts twice, so its converted count is about three times its distinct texts.
 - **CC BY-SA** (CC, Creative Commons): the Creative Commons attribution, share-alike licence, under which a dataset may be reused and redistributed when its authors are credited and derived data carries the same licence.
 
@@ -175,12 +189,15 @@ The repository's own vocabulary — tier, stage, entry, slug, backend and the re
 - **MorphBPE**: BPE whose training forbids merges across the morpheme boundaries of a morpheme table, so a token never straddles a morpheme; at inference it is standard BPE.
 - **MorphPiece**: byte-level BPE applied after the words listed in a morpheme table are first split by the table.
 - **Morpheme table** (morph table, morpheme lexicon): the list of words with their morpheme cuts that MorphBPE and MorphPiece read while training.
+- **Tile** (tiles): a tokenizer tiles a form when the character spans of its tokens cover every character of the form.
+- **Held-out lexeme** (held-out forms): a Sloleks lexeme kept out of the morpheme table that MorphBPE and MorphPiece train on; only its forms are scored, for every tokenizer, so no tokenizer was taught their cuts.
+- **Evaluation sample**: the 200 MB sample of documents from the evaluation side of the 80/20 corpus split, disjoint from the 2 GB training sample the tokenizers learn from.
 - **Unknown token** (`<unk>`): the token a tokenizer emits for a character its alphabet does not hold.
 - **NFC**: Unicode normalisation form C, which composes an accented letter and its accent into one code point so that the same letter is counted once.
 
 ## Morphological gold
 
-- **Sloleks**: the reference lexicon of Slovene word forms, used here to check whether a token is an ordinary Slovene word.
+- **Sloleks**: the reference lexicon of Slovene word forms from CJVT; it checks whether a token is an ordinary Slovene word, and its 3.2 stem-ending split supplies the morphological gold.
 - **Lexeme** (paradigm): a dictionary entry with its whole set of inflected forms; the paradigm is that set of forms.
 - **Stem-ending split** (stem, ending): a cut of an inflected form into the part shared by its whole paradigm, the stem, and the part that carries case, number, person or gender, the ending.
 - **Manual forms** (manually checked forms, automatic rows): in Sloleks 3.2, the forms of lexemes whose cuts the lexicon's authors checked by hand; the rest are generated by rules and called automatic.

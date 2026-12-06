@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<sentence text="Ljubljana je glavno mesto Slovenije .">
+ <entity end="9" id="1" kbID="Q437" start="0" type="LEXICAL"/>
+ <entity end="35" id="2" kbID="Q215" start="26" type="LEXICAL"/>
+ <relation kbID="P17" left_id="1" right_id="2"/>
+ <relation kbID="P17" left_id="1" right_id="2"/>
+ <relation kbID="P0" left_id="2" right_id="1"/>
+</sentence>
+<sentence text="Ana &amp; Miha živita v Mariboru .">
+ <entity end="3" id="3" start="0" type="LEXICAL"/>
+ <entity end="31" id="4" kbID="None" start="23" type="LEXICAL"/>
+ <relation kbID="P0" left_id="3" right_id="4"/>
+</sentence>
+<sentence text="Ljubljana je glavno mesto Slovenije .">
+ <entity end="9" id="5" kbID="Q437" start="0" type="LEXICAL"/>
+ <entity end="35" id="6" kbID="Q215" start="26" type="LEXICAL"/>
+ <relation kbID="P17" left_id="5" right_id="6"/>
+ <relation kbID="P0" left_id="6" right_id="5"/>
+</sentence>

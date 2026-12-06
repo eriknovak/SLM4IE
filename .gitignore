@@ -104,18 +104,10 @@ celerybeat.pid
 # which resolves the overlay as a sibling of the config it overlays.
 *.local.yaml
 
-# Claude Code local state: personal settings, devflow and labflow worktrees,
-# labflow run snapshots, plans and run logs. Never commit.
-.claude/settings.local.json
-.claude/worktrees/
-.claude/runs/
-.claude/devflow/
-.claude/labflow/
-
 # Environments
 .env
 .venv
-# one environment per test pass, from scripts/run_test_suite.py
+# the evaluation tests' own environment (docs/setup.md, Tests)
 .venv-tests/
 env/
 venv/
@@ -178,6 +170,7 @@ site/
 
 # Claude Code local state: personal settings, devflow and labflow worktrees,
 # labflow run snapshots, plans and run logs. Never commit.
+.claude/settings.local.json
 .claude/worktrees/
 .claude/runs/
 .claude/devflow/

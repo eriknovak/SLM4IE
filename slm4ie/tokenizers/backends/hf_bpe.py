@@ -13,14 +13,12 @@ from collections.abc import Iterable
 
 from slm4ie.tokenizers.backends._hf_base import HfBackend
 from slm4ie.tokenizers.base import TrainContext
-from slm4ie.tokenizers.registry import register_tokenizer
 
 # ===============================
 # Tokenizer class
 # ===============================
 
 
-@register_tokenizer("bpe")
 class BpeTokenizer(HfBackend):
     """Byte-level BPE tokenizer backed by HuggingFace `tokenizers`.
 

@@ -18,19 +18,16 @@ import yaml
 
 from slm4ie.data.extract.run import extract_datasets
 from slm4ie.data.tasks.run import (
-    SplitPolicy,
     assign_hash_split,
     convert_tasks,
-    get_converter,
     iter_extracted_records,
     resolve_keys,
     synthesize_id,
     target_splits,
 )
 from slm4ie.data.tasks.config import load_tasks_config
+from slm4ie.data.tasks.converters import CONVERTERS
 from slm4ie.data.tasks.converters.spans import SpansConverter
-
-pytestmark = pytest.mark.dependency_groups("data", "tracking")
 
 
 def _write_jsonl(path: Path, records: List[Dict[str, Any]]) -> None:
@@ -114,7 +111,6 @@ def _make_ner_layout(tmp_path: Path, dataset_key: str, role: str, records: List[
                     "test": "test.jsonl.gz",
                 },
                 "labels": ["PER", "LOC"],
-                "suite": None,
                 "language": "sl",
                 "license": "cc-by-sa-4.0",
             },
@@ -262,6 +258,13 @@ class TestConvertTasksEndToEnd:
         cfg_path = _make_ner_layout(tmp_path, "kzb", "finetune_and_eval", _ner_records(2))
         with pytest.raises(KeyError):
             convert_tasks(cfg_path, entry_keys=["ner/missing"], max_workers=1)
+
+    def test_unknown_converter_raises_naming_entry_and_converter(self, tmp_path: Path, monkeypatch) -> None:
+        """An entry whose converter is missing from the backend registry is rejected, naming both."""
+        cfg_path = _make_ner_layout(tmp_path, "kzb", "finetune_and_eval", _ner_records(2))
+        monkeypatch.delitem(CONVERTERS, "spans")
+        with pytest.raises(KeyError, match=r"ner/kzb.*spans"):
+            convert_tasks(cfg_path, entry_keys=["ner/kzb"], max_workers=1)
 
 
 class TestExcludedDocuments:
@@ -415,13 +418,6 @@ class TestFailingEntry:
         assert sum(_count_rows(out_dir / f"{s}.jsonl.gz") for s in ("train", "val", "test")) == 30
 
 
-def test_converters_declare_split_policy() -> None:
-    """Each converter declares its split policy in one place (the class)."""
-    assert get_converter("spans").split_policy is SplitPolicy.HASH
-    assert get_converter("sentiment").split_policy is SplitPolicy.HASH
-    assert get_converter("superglue").split_policy is SplitPolicy.SOURCE
-
-
 class TestNerFromConllu:
     """Extraction of a `NER=`-tagged CoNLL-U source feeds a `ner/` entry's splits."""
 
@@ -443,13 +439,12 @@ class TestNerFromConllu:
         raw = tmp_path / "raw" / "kzb"
         raw.mkdir(parents=True)
         (raw / "kzb.conllu").write_text("".join(self.CONLLU.format(i=i) for i in range(30)), encoding="utf-8")
-        extract_cfg = tmp_path / "extract.yaml"
+        extract_cfg = tmp_path / "datasets.yaml"
         extract_cfg.write_text(
             yaml.safe_dump(
                 {
-                    "input_dir": str(tmp_path / "raw"),
-                    "output_dir": str(tmp_path / "extracted"),
-                    "datasets": {"kzb": {"extractor": "conllu", "domain": "mixed"}},
+                    "roots": {"raw": str(tmp_path / "raw"), "extracted": str(tmp_path / "extracted")},
+                    "datasets": {"kzb": {"output_dir": "kzb", "extract": {"extractor": "conllu", "domain": "mixed"}}},
                 }
             )
         )
@@ -464,7 +459,6 @@ class TestNerFromConllu:
             "source": {"kind": "extracted", "keys": ["kzb"]},
             "splits": {"train": "train.jsonl.gz", "val": "val.jsonl.gz", "test": "test.jsonl.gz"},
             "labels": ["PER", "LOC"],
-            "suite": None,
             "language": "sl",
             "license": "cc-by-sa-4.0",
         }

@@ -13,8 +13,6 @@ from slm4ie.data.tasks.config import (
     resolve_source_paths,
 )
 
-pytestmark = pytest.mark.dependency_groups()
-
 
 REPO_ROOT: Path = Path(__file__).resolve().parents[3]
 TASKS_YAML: Path = REPO_ROOT / "configs" / "data" / "tasks.yaml"
@@ -35,9 +33,15 @@ def test_loads_successfully(tasks_config: TasksConfig) -> None:
     assert isinstance(tasks_config, TasksConfig)
 
 
-def test_has_sixteen_entries(tasks_config: TasksConfig) -> None:
-    """The registry currently declares 16 task entries."""
-    assert len(tasks_config.entries) == 16
+def test_has_twenty_four_entries(tasks_config: TasksConfig) -> None:
+    """The registry currently declares 24 task entries."""
+    assert len(tasks_config.entries) == 24
+
+
+def test_slovene_benchmark_holds_every_entry_but_superglue(tasks_config: TasksConfig) -> None:
+    """The showcase collection lists every registry entry outside SuperGLUE-SL, which joins after #73."""
+    expected = {e.key for e in tasks_config.entries if e.converter != "superglue"}
+    assert set(tasks_config.collections["slovene_benchmark"]) == expected
 
 
 def test_parlasent_is_a_finetune_only_entry(tasks_config: TasksConfig) -> None:
@@ -116,17 +120,16 @@ def _ner_entry(role: str, keys: list, exclude: Optional[list] = None) -> dict:
         "source": source,
         "splits": splits,
         "labels": ["PER"],
-        "suite": None,
         "language": "sl",
         "license": "cc-by-4.0",
     }
 
 
 def _write_registry(tmp_path: Path, entries: dict, catalog: Optional[dict] = None) -> Path:
-    """Write a task registry, plus a sibling download catalog when *catalog* is given."""
+    """Write a task registry, plus a sibling dataset catalog when *catalog* is given."""
     if catalog is not None:
         datasets = {key: {"source": "http", "output_dir": key, **fields} for key, fields in catalog.items()}
-        (tmp_path / "download.yaml").write_text(yaml.safe_dump({"datasets": datasets}))
+        (tmp_path / "datasets.yaml").write_text(yaml.safe_dump({"datasets": datasets}))
     path = tmp_path / "tasks.yaml"
     body = {
         "roots": {"extracted": "x", "raw": "r", "tasks": "t"},
@@ -138,14 +141,14 @@ def _write_registry(tmp_path: Path, entries: dict, catalog: Optional[dict] = Non
 
 
 def test_workers_section_absent_unset_and_present_read(tmp_path: Path) -> None:
-    """The registry's `workers` section is read; absent, memory and item limit are unset."""
+    """The registry's `workers` section is read; absent, memory is unset."""
     entries = {"ner/a": _ner_entry("finetune_and_eval", ["small"])}
     path = _write_registry(tmp_path, entries, _CATALOG_FOR_WORKERS)
-    assert load_tasks_config(path, tmp_path / "download.yaml").workers.memory_per_worker_gb is None
+    assert load_tasks_config(path, tmp_path / "datasets.yaml").workers.memory_per_worker_gb is None
     body = yaml.safe_load(path.read_text())
-    path.write_text(yaml.safe_dump({**body, "workers": {"memory_per_worker_gb": 5, "max_items_per_worker": 3}}))
-    workers = load_tasks_config(path, tmp_path / "download.yaml").workers
-    assert (workers.memory_per_worker_gb, workers.max_items_per_worker) == (5.0, 3)
+    path.write_text(yaml.safe_dump({**body, "workers": {"memory_per_worker_gb": 5}}))
+    workers = load_tasks_config(path, tmp_path / "datasets.yaml").workers
+    assert workers.memory_per_worker_gb == 5.0
 
 
 _CATALOG_FOR_WORKERS = {"small": {"role": "benchmark"}}
@@ -154,7 +157,7 @@ _CATALOG_FOR_WORKERS = {"small": {"role": "benchmark"}}
 def test_finetune_only_role_is_accepted(tmp_path: Path) -> None:
     """A `finetune_only` entry loads with its role and its train split kept."""
     path = _write_registry(tmp_path, {"ner/a": _ner_entry("finetune_only", ["small"])}, _CATALOG_FOR_WORKERS)
-    entry = load_tasks_config(path, tmp_path / "download.yaml").entries[0]
+    entry = load_tasks_config(path, tmp_path / "datasets.yaml").entries[0]
     assert (entry.role, "train" in entry.splits) == ("finetune_only", True)
 
 
@@ -162,7 +165,7 @@ def test_label_free_family_loads_without_labels(tmp_path: Path) -> None:
     """An `extractive_qa` entry loads with no `labels`."""
     qa = {**_ner_entry("finetune_and_eval", ["small"]), "labels": None}
     path = _write_registry(tmp_path, {"extractive_qa/a": qa}, _CATALOG_FOR_WORKERS)
-    assert load_tasks_config(path, tmp_path / "download.yaml").entries[0].labels is None
+    assert load_tasks_config(path, tmp_path / "datasets.yaml").entries[0].labels is None
 
 
 @pytest.mark.parametrize("labels", [None, []])
@@ -171,7 +174,7 @@ def test_labelled_family_without_labels_is_refused(tmp_path: Path, labels: list 
     entry = {**_ner_entry("finetune_and_eval", ["small"]), "labels": labels}
     path = _write_registry(tmp_path, {"ner/a": entry}, _CATALOG_FOR_WORKERS)
     with pytest.raises(ValueError, match="ner/a"):
-        load_tasks_config(path, tmp_path / "download.yaml")
+        load_tasks_config(path, tmp_path / "datasets.yaml")
 
 
 _CATALOG = {
@@ -192,7 +195,7 @@ class TestSourceIsolation:
             _CATALOG,
         )
         with pytest.raises(ValueError, match=r"ner/small.*ner/big.*big contains small"):
-            load_tasks_config(path, tmp_path / "download.yaml")
+            load_tasks_config(path, tmp_path / "datasets.yaml")
 
     def test_equal_sources_are_rejected(self, tmp_path: Path) -> None:
         """Training and held-out entries reading the same source fail at load."""
@@ -202,7 +205,7 @@ class TestSourceIsolation:
             _CATALOG,
         )
         with pytest.raises(ValueError, match="share source other"):
-            load_tasks_config(path, tmp_path / "download.yaml")
+            load_tasks_config(path, tmp_path / "datasets.yaml")
 
     def test_finetune_only_sharing_a_training_source_is_rejected(self, tmp_path: Path) -> None:
         """A `finetune_only` entry is isolated from a same-task training entry like a held-out one."""
@@ -214,7 +217,7 @@ class TestSourceIsolation:
         with pytest.raises(
             ValueError, match=r"ner/a \(finetune_and_eval\) and ner/b \(finetune_only\) share source other"
         ):
-            load_tasks_config(path, tmp_path / "download.yaml")
+            load_tasks_config(path, tmp_path / "datasets.yaml")
 
     def test_disjoint_pair_is_accepted(self, tmp_path: Path) -> None:
         """Unrelated sources load."""
@@ -223,7 +226,7 @@ class TestSourceIsolation:
             {"ner/small": _ner_entry("finetune_and_eval", ["small"]), "ner/o": _ner_entry("held_out", ["other"])},
             _CATALOG,
         )
-        assert len(load_tasks_config(path, tmp_path / "download.yaml").entries) == 2
+        assert len(load_tasks_config(path, tmp_path / "datasets.yaml").entries) == 2
 
     def test_excluding_the_contained_source_is_accepted(self, tmp_path: Path) -> None:
         """A held-out superset that drops the training source's documents loads."""
@@ -235,7 +238,7 @@ class TestSourceIsolation:
             },
             _CATALOG,
         )
-        by_dataset = {e.dataset: e for e in load_tasks_config(path, tmp_path / "download.yaml").entries}
+        by_dataset = {e.dataset: e for e in load_tasks_config(path, tmp_path / "datasets.yaml").entries}
         assert by_dataset["big"].source.exclude == ["small"]
 
     def test_other_tasks_are_not_compared(self, tmp_path: Path) -> None:
@@ -246,8 +249,36 @@ class TestSourceIsolation:
         body = yaml.safe_load(path.read_text())
         body["converters"]["nli"] = "superglue"
         path.write_text(yaml.safe_dump(body))
-        assert len(load_tasks_config(path, tmp_path / "download.yaml").entries) == 2
+        assert len(load_tasks_config(path, tmp_path / "datasets.yaml").entries) == 2
 
     def test_shipped_registry_is_isolated(self) -> None:
         """The committed registry passes the check against the committed catalog."""
         load_tasks_config(TASKS_YAML)
+
+
+class TestCollections:
+    """The registry's `collections:` map names lists of entry keys."""
+
+    def test_collection_resolves_to_its_entry_keys(self, tmp_path: Path) -> None:
+        """A collection loads as its listed entry keys, in the order listed."""
+        entries = {"ner/a": _ner_entry("finetune_and_eval", ["small"]), "ner/b": _ner_entry("held_out", ["other"])}
+        path = _write_registry(tmp_path, entries, _CATALOG)
+        body = yaml.safe_load(path.read_text())
+        path.write_text(yaml.safe_dump({**body, "collections": {"showcase": ["ner/b", "ner/a"]}}))
+        assert load_tasks_config(path, tmp_path / "datasets.yaml").collections == {"showcase": ["ner/b", "ner/a"]}
+
+    def test_collection_naming_a_missing_entry_is_refused(self, tmp_path: Path) -> None:
+        """A collection key that is no registry entry fails, naming the collection and the key."""
+        path = _write_registry(tmp_path, {"ner/a": _ner_entry("finetune_and_eval", ["small"])}, _CATALOG)
+        body = yaml.safe_load(path.read_text())
+        path.write_text(yaml.safe_dump({**body, "collections": {"showcase": ["ner/a", "ner/missing"]}}))
+        with pytest.raises(ValueError, match=r"collection 'showcase'.*'ner/missing'"):
+            load_tasks_config(path, tmp_path / "datasets.yaml")
+
+    def test_collection_item_that_is_not_a_string_is_refused(self, tmp_path: Path) -> None:
+        """A mapping item (the YAML typo `- ner/a:`) fails with the error naming the collection."""
+        path = _write_registry(tmp_path, {"ner/a": _ner_entry("finetune_and_eval", ["small"])}, _CATALOG)
+        body = yaml.safe_load(path.read_text())
+        path.write_text(yaml.safe_dump({**body, "collections": {"showcase": [{"ner/a": None}]}}))
+        with pytest.raises(ValueError, match=r"collection 'showcase'"):
+            load_tasks_config(path, tmp_path / "datasets.yaml")

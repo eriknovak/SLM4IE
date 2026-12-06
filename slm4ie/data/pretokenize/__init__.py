@@ -8,7 +8,7 @@ split and chunking.
 * `config`: the `configs/data/pretokenize.yaml` loader and its entries.
 * `chunking`: sentence splitting and chunk packing of a tokenized document.
 * `splits`: the seeded, per-document train and validation split.
-* `formats`: the output-format registry (`mds`, `mds-streaming`, `parquet`).
+* `formats`: the output-format registry (`mds`, `parquet`).
 * `run`: the argv-free `run_pretokenize` entry point, shard by shard with resume.
 * `check`: `check_pretokenized`, which reads a finished output back against its manifest.
 """

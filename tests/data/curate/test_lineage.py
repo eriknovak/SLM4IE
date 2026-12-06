@@ -1,6 +1,5 @@
 """Tests for the per-stage sentinel I/O and staleness checks (`slm4ie.data.curate.lineage`)."""
 
-import json
 import os
 from pathlib import Path
 
@@ -10,17 +9,13 @@ from slm4ie.data.curate.lineage import (
     CONFIG_CHANGED,
     INPUT_CHANGED,
     INTEGRITY_FAILED,
-    LEGACY,
     NOT_BUILT,
     OUTPUT_CHANGED,
     STAGE_VERSION_CHANGED,
-    UNVERSIONED,
     read_sentinel,
     stale_reason,
     write_sentinel,
 )
-
-pytestmark = pytest.mark.dependency_groups()
 
 
 def test_write_then_read_sentinel_roundtrip(tmp_path: Path) -> None:
@@ -73,16 +68,6 @@ def test_sentinel_lineage_roundtrips(tmp_path: Path) -> None:
     assert sentinel.shards == {"00000.jsonl.gz": 3}
     assert sentinel.input_files == {"news.jsonl": {"size": 3, "sha256": "x", "mtime_ns": 1}}
     assert sentinel.info == {"git_commit": "c"}
-    assert not sentinel.is_legacy
-
-
-def test_sentinel_without_version_is_legacy(tmp_path: Path) -> None:
-    """A sentinel written before lineage tracking reads back as legacy."""
-    folder = tmp_path / "02_quality"
-    folder.mkdir()
-    (folder / ".complete").write_text('{"config_hash": "sha256:abc", "records_in": 1, "records_out": 1}')
-    sentinel = read_sentinel(folder)
-    assert sentinel is not None and sentinel.is_legacy
 
 
 def _current_unit(tmp_path: Path) -> Path:
@@ -145,13 +130,13 @@ def test_stale_reason_ignores_mtime_but_not_size(tmp_path: Path) -> None:
     assert _reason(folder) == OUTPUT_CHANGED
 
 
-def test_stale_reason_legacy_and_integrity(tmp_path: Path) -> None:
-    """Legacy sentinels and recorded integrity failures are stale."""
-    legacy = tmp_path / "legacy"
-    legacy.mkdir()
-    (legacy / ".complete").write_text('{"config_hash": "h"}')
-    assert _reason(legacy) == LEGACY
-    assert _reason(legacy, expected_hash="h2") == CONFIG_CHANGED
+def test_stale_reason_unversioned_and_integrity(tmp_path: Path) -> None:
+    """A sentinel with no recorded code version and a recorded integrity failure are stale."""
+    unversioned = tmp_path / "unversioned"
+    unversioned.mkdir()
+    (unversioned / ".complete").write_text('{"config_hash": "h"}')
+    assert _reason(unversioned) == STAGE_VERSION_CHANGED
+    assert _reason(unversioned, expected_hash="h2") == CONFIG_CHANGED
     failed = tmp_path / "failed"
     write_sentinel(
         failed,
@@ -228,14 +213,13 @@ def test_invalidate_dataset_sentinels(tmp_path: Path) -> None:
     from slm4ie.data.curate.lineage import (
         dataset_sentinel_path,
         invalidate_dataset_sentinels,
-        write_dataset_sentinel,
+        write_sentinel,
     )
 
     stage_dir = tmp_path / "01_language"
     for key in ("a", "b"):
-        write_dataset_sentinel(
-            stage_dir,
-            key,
+        write_sentinel(
+            stage_dir / key,
             config_slice={},
             config_hash_value="h",
             records_in=1,
@@ -244,12 +228,3 @@ def test_invalidate_dataset_sentinels(tmp_path: Path) -> None:
     invalidate_dataset_sentinels(stage_dir, ["a"])
     assert not dataset_sentinel_path(stage_dir, "a").exists()
     assert dataset_sentinel_path(stage_dir, "b").exists()
-
-
-def test_stale_reason_flags_version_from_before_code_hashes(tmp_path: Path) -> None:
-    """A recorded stage version that is not a code hash asks for adoption, not a rebuild reason."""
-    folder = _current_unit(tmp_path)
-    payload = json.loads((folder / ".complete").read_text())
-    payload["stage_version"] = "1"
-    (folder / ".complete").write_text(json.dumps(payload))
-    assert _reason(folder) == UNVERSIONED

@@ -8,8 +8,6 @@ import pytest
 
 import scripts.sweep_tokenizers as sweep
 
-pytestmark = pytest.mark.dependency_groups("tokenizers")
-
 
 class TestDescribe:
     """Tests for sweep_tokenizers._describe."""
@@ -151,8 +149,8 @@ class TestExport:
         monkeypatch.setattr(sweep, "configure_script_logging", lambda **_kwargs: None)
         monkeypatch.setattr(sweep, "resolve_sweep_runs", lambda _cfg, **_kwargs: ["bpe-16000"])
 
-        def fake_export(output_root, keys, targets, parity_texts, summary_path, force=False):
-            recorder.update(keys=keys, targets=targets, texts=parity_texts, summary=summary_path, force=force)
+        def fake_export(output_root, keys, targets, parity_texts, force=False):
+            recorder.update(keys=keys, targets=targets, texts=parity_texts, force=force)
             return SimpleNamespace(failed=failed or [])
 
         monkeypatch.setattr(sweep, "export_sweep_runs", fake_export)
@@ -164,7 +162,6 @@ class TestExport:
         assert sweep._run_export(cfg, sweep.parse_args(["export", "--config", "sweep.yaml", "--all"])) == 0
         assert recorder["targets"] == ["modernbert-target", "deberta-target"]
         assert recorder["texts"] == ["prva vrstica"]
-        assert recorder["summary"] == cfg.report_dir / "export-summary.json"
         assert recorder["force"] is False
 
     def test_target_and_force_are_passed_through(self, monkeypatch, tmp_path: Path):

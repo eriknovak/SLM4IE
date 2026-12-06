@@ -19,20 +19,20 @@
 #     executes from, and `sweep_tokenizers.py train|evaluate --tier` sets `tier`.
 #   output.root    the experiment's data folder; holds the split, both samples,
 #     the morpheme table and one subdir per tokenizer.
+#   Note added 2026-12-02: corpus.datasets and corpus.budget.weight_key were
+#     removed (#93); the loader never read them, so the runs are unchanged.
 #
 # Run: uv run python scripts/sweep_tokenizers.py sample --config <this file> --max-workers 4
 
 # --- Training corpus ----------------------------------------------------
 corpus:
-  root: /vault/data/SLM4IE/pretrain/06_sentence_dedup  # shared build of 2026-10-08
-  datasets: []                    # [] = all dataset subdirs
+  root: /vault/data/SLM4IE/curated/06_sentence_dedup  # shared build of 2026-10-08
   split:
     train_share: 0.8
   budget:
     max_bytes: 2_000_000_000      # ~2 GB from the training side
     max_docs: null
     seed: 13
-    weight_key: dataset
     source_weights: {}            # empty = proportional to the side's bytes
 
 # --- Sweep --------------------------------------------------------------
@@ -43,9 +43,9 @@ character_coverage: 0.9999        # 236 of 6,074 characters; 1.0 keeps every cha
 
 # --- Morphology ---------------------------------------------------------
 morphology:
-  sloleks_path: /vault/data/SLM4IE/tokenization/sloleks.jsonl.gz
-  sloleks_relations_path: /vault/data/SLM4IE/tokenization/sloleks_relations.jsonl.gz
-  inflection_path: /vault/data/SLM4IE/tokenization/sloleks_inflection.jsonl.gz
+  sloleks_path: /vault/data/SLM4IE/lexicons/sloleks.jsonl.gz
+  sloleks_relations_path: /vault/data/SLM4IE/lexicons/sloleks_relations.jsonl.gz
+  inflection_path: /vault/data/SLM4IE/lexicons/sloleks_inflection.jsonl.gz
   heldout_lexeme_share: 0.2
   min_stem_len: 2
 

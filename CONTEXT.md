@@ -17,7 +17,8 @@ _Avoid_: pipeline, path, fork
 
 **Step package**:
 One package under `slm4ie/data/` per pipeline step, every one of the same
-shape: `config.py` loads the step's registry, `run.py` is its run module,
+shape: `config.py` loads the step's registry (`download` and `extract` share
+`slm4ie/data/datasets.py`), `run.py` is its run module,
 `tracking.py` logs to MLflow, and a backend-registry subpackage holds its
 backends.
 _Avoid_: route package, stage package, module group
@@ -30,7 +31,7 @@ _Avoid_: driver, runner, main
 **Data tier**:
 One of the eight top-level folders under the data root, each holding the output
 of one stretch of the pipeline. A tier is larger than a stage: all eight
-curation stages write inside `pretrain/`.
+curation stages write inside `curated/`.
 _Avoid_: layer, level, stage
 
 **Shared data**:
@@ -153,7 +154,7 @@ _Avoid_: dataset list, manifest
 
 **Containment group**:
 A dataset together with every dataset its `contains` relation reaches in the
-download catalog, transitively: corpora that hold the same documents, so only
+dataset catalog, transitively: corpora that hold the same documents, so only
 one of them may enter the corpus.
 _Avoid_: family, cluster, duplicate set
 
@@ -163,10 +164,10 @@ pretraining dataset, which no other enabled pretraining dataset contains.
 _Avoid_: superset (unless it is one), canonical dataset, winner
 
 **Selection**:
-The download catalog resolved into what `--all` curates: every entry
+The dataset catalog resolved into what `--all` curates: every entry
 `selected` or skipped with its reason (contained in its representative,
 disabled, or another role), plus a warning per selected `overlaps` pair. It is
-printed by `status` and at the start of every run, and recorded in the lock file.
+printed by `curate --status` and at the start of every run, and recorded in the lock file.
 _Avoid_: dataset filter, active set
 
 **Override**:
@@ -228,7 +229,7 @@ _Avoid_: input fingerprint, upstream hash
 
 **Lock file**:
 The committed record of every selected unit's sentinel hashes and digests, so each commit
-names the corpus it expects and `status` can report where the disk differs.
+names the corpus it expects and `curate --status` can report where the disk differs.
 _Avoid_: manifest, snapshot, dvc.lock
 
 **Stem key**:
@@ -282,8 +283,17 @@ never logits or prompts, so scores from different approaches compare.
 _Avoid_: output format, answer format
 
 **Converter**:
-The backend that turns one task family's entries into its schema.
+The backend that turns entries into their task family's schema: one per family
+for document-shaped sources (`spans`, `pos`, `sentiment`), one per task-native
+source otherwise (`conllu`, `si_nli`, `slorel`, ...). An entry names it, or takes
+its family's default from the registry's `converters:` map.
 _Avoid_: adapter, parser, transformer
+
+**Collection**:
+A named list of entry keys in the task registry's `collections:` map, such as
+`slovene_benchmark`, the entries the showcase reports. One entry may belong to
+several; scripts select one with `--collection NAME`.
+_Avoid_: suite, benchmark set
 
 **Role**:
 The field on an entry that fixes train/test isolation: `finetune_and_eval` keeps
@@ -305,7 +315,7 @@ _Avoid_: sweep, tuning run, HPO
 
 **Split policy**:
 How a converter's yielded key becomes an output split: hashed across the target
-splits, or kept verbatim from the source.
+splits by the run loop, or an output split the converter picked itself.
 _Avoid_: split strategy, split rule
 
 **Variant**:
@@ -323,7 +333,7 @@ _Avoid_: pretokenized dataset, shards, tokenized corpus
 
 **Output format**:
 A layout of a pretokenized output that one kind of trainer reads (`mds`,
-`mds-streaming`, `parquet`), registered as a writer. Every format holds the same
+`parquet`), registered as a writer. Every format holds the same
 samples in the same order.
 _Avoid_: layout writer, export format
 
@@ -343,7 +353,7 @@ _Avoid_: window, segment, block
 
 **Registry**:
 A declarative config the repo owns and many experiments read: the dataset
-catalogs and the task registry. The in-process name-to-class map is a backend
+catalog and the task registry. The in-process name-to-class map is a backend
 registry, never bare.
 _Avoid_: global config, settings
 

@@ -556,6 +556,8 @@ concluded: 2026-10-20
 
 Every build logs to the project's MLflow server, the baseline under `slm4ie/data/curate` and the candidates under `slm4ie/data/curation-thresholds-slovenian`. The judge runs through the Claude Code command line on the project lead's subscription and is resumable, so a rerun finishes what an earlier one left. Data lives under `data/`, a symlink to `/vault/data/SLM4IE/`. The earlier audit's sample, verdicts and hand labels must be in place under `data/experiments/data/curation-quality-slovenian/`.
 
+Note added 2026-12-02: `scripts/judge_documents.py` and the `sample` subcommand were removed from main (#93). Run the draw and judge steps at the commit each names below. `analysis.py` now holds the source-count helper it imported from `slm4ie/data/curate/inspect/`.
+
 ```bash
 export MLFLOW_TRACKING_URI=http://localhost:5555
 export EXP=experiments/programmes/slovene-training-data/curation-thresholds-slovenian

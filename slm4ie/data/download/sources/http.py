@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 import requests
 from tqdm import tqdm
 
-from slm4ie.data.download.config import DatasetConfig
+from slm4ie.data.datasets import DatasetConfig
 from slm4ie.data.download.run import DownloaderResult, _augment_with_note
 from slm4ie.utils.parallel import workers_quiet
 

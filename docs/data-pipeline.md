@@ -3,10 +3,10 @@
 How to get from nothing to the on-disk data every experiment reads. Install
 first — see [setup.md](setup.md) — then `uv sync --group data`.
 
-All scripts are thin CLI wrappers around `slm4ie/` modules. They read shared
-registries from `configs/` and, where a script belongs to one experiment, that
-experiment's dials from `experiments/<category>/<slug>/configs/`. Run them via
-`uv run` (recommended) or after activating `.venv/`.
+One script, `scripts/prepare_datasets.py`, runs every step, with one subcommand
+per step. It is a thin wrapper around `slm4ie/data/` and reads the shared
+registries in `configs/data/`. Run it via `uv run` (recommended) or after
+activating `.venv/`.
 
 ## What it produces
 
@@ -20,7 +20,7 @@ raw/<key>/...                                  # original downloads
 extracted/                                     # canonical unified form
   <key>.jsonl
   <key>.annotations.jsonl.gz
-pretrain/                                      # corpus-wide curation output
+curated/                                       # corpus-wide curation output
   00_convert/<key>/*.jsonl.gz                    # datatrove `Document` shape
   01_language/<key>/*.jsonl.gz
   02_spam/<key>/*.jsonl.gz                       # adult/SEO-spam removal
@@ -31,43 +31,49 @@ pretrain/                                      # corpus-wide curation output
   06_sentence_dedup/<key>/*.jsonl.gz             # sentence dedup — final corpus
   07_statistics/                                 # corpus-wide stats
 tasks/<task>/<dataset>/{train,val,test}.jsonl.gz  # SFT + eval
-tokenization/<dataset>.jsonl.gz                # tokenizer-quality data
+lexicons/<dataset>.jsonl.gz                    # tokenizer-quality data
 pretokenized/<corpus>/<tokenizer>-<length>/    # pretokenized outputs for other projects
   <format>/{train,validation}/  manifest.json
 ```
 
 ## Configs and scripts
 
-Three scripts read four shared registries plus one experiment-owned config:
+Each subcommand has its own shared registry. `curate`, `tasks` and `lexicons`
+also read the dataset catalog, `datasets.yaml`:
 
-| Config                                                                                                                                                           | Subcommand                          | Purpose                                                                                          |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------ |
-| [`configs/data/download.yaml`](../configs/data/download.yaml)                                                                                                    | `prepare_datasets.py download`      | Raw corpus + benchmark download catalog.                                                          |
-| [`configs/data/extract.yaml`](../configs/data/extract.yaml)                                                                                                      | `prepare_datasets.py extract`       | Sources to normalize into `extracted/`.                                                           |
-| [`configs/data/tokenization.yaml`](../configs/data/tokenization.yaml)                                                                                            | `prepare_datasets.py tokenization`  | Tokenizer-quality datasets (lexicon-derived).                                                     |
-| [`configs/data/tasks.yaml`](../configs/data/tasks.yaml)                                                                                                          | `prepare_datasets.py tasks`         | Registry of `<task>/<dataset>` entries with roles, sources, splits, labels.                       |
-| [`configs/data/curate.yaml`](../configs/data/curate.yaml)                                                                                                         | `curate_pretraining_corpus.py run`  | Eight-stage curation pipeline (stage 0 = datatrove convert; stages 1–7 = filter/spam/dedup/statistics). |
+| Config | Subcommand | Purpose |
+| --- | --- | --- |
+| [`datasets.yaml`](../configs/data/datasets.yaml) | `download`, `extract` | Every dataset: its source, role, relations and extraction settings. |
+| [`curate.yaml`](../configs/data/curate.yaml) | `curate` | Eight-stage curation of the pretraining corpus. |
+| [`tasks.yaml`](../configs/data/tasks.yaml) | `tasks` | Registry of `<task>/<dataset>` entries with roles, sources, splits, labels. |
+| [`lexicons.yaml`](../configs/data/lexicons.yaml) | `lexicons` | Tokenizer-quality datasets (lexicon-derived). |
+| [`pretokenize.yaml`](../configs/data/pretokenize.yaml) | `pretokenize` | Pretokenized outputs for training projects. |
+
+Every subcommand takes `--config` for another file in place of its own registry.
+A gitignored
+`<name>.local.yaml` beside a registry is merged over it, which is where
+presigned download URLs go.
 
 End-to-end command flow:
 
 ```bash
-uv run python scripts/prepare_datasets.py download --config configs/data/download.yaml --all
-uv run python scripts/prepare_datasets.py extract  --config configs/data/extract.yaml  --all
-uv run python scripts/curate_pretraining_corpus.py run --config configs/data/curate.yaml --all
-uv run python scripts/prepare_datasets.py tokenization --all
-uv run python scripts/prepare_datasets.py tasks        --all      # every family in tasks.yaml
+uv run python scripts/prepare_datasets.py download --all
+uv run python scripts/prepare_datasets.py extract --all
+uv run --group corpus python scripts/prepare_datasets.py curate --all
+uv run python scripts/prepare_datasets.py tasks --all        # every family in tasks.yaml
+uv run python scripts/prepare_datasets.py lexicons --all
+uv run --group pretokenize python scripts/prepare_datasets.py pretokenize --all
 ```
 
-Curation is documented separately in
-[pretraining-corpus.md](pretraining-corpus.md). Tokenizing the curated corpus
-into pretokenized outputs for other projects (`scripts/pretokenize_corpus.py`,
-registry [`configs/data/pretokenize.yaml`](../configs/data/pretokenize.yaml))
-is documented in [pretokenized-corpus.md](pretokenized-corpus.md).
+Two steps have pages of their own: `curate` in
+[pretraining-corpus.md](pretraining-corpus.md) and `pretokenize` in
+[pretokenized-corpus.md](pretokenized-corpus.md).
 
 ## Parallelism and per-dataset logs
 
-Every `prepare_datasets.py` subcommand accepts a `--max-workers` flag and
-processes multiple datasets concurrently:
+Every subcommand accepts a `--max-workers` flag. `download`, `extract`, `tasks`
+and `lexicons` use it to process several datasets at once (`curate` and
+`pretokenize` use it differently, see their pages):
 
 - `--max-workers 0` (default) — auto: the memory-aware default below for CPU-bound steps, capped at 4 for `download` to stay polite to remote servers.
 - `--max-workers 1` — serial path; tracebacks are unwrapped, console keeps the verbose output, and the inner per-dataset progress bar is shown.
@@ -93,20 +99,13 @@ registry. A step without one assumes 8 GB, and the log says so:
 ```yaml
 workers:
   memory_per_worker_gb: 4        # peak memory of one worker, in GB
-  max_items_per_worker: 50       # optional: replace a worker after 50 items
 ```
 
-The mapping sits at the top level of `extract.yaml`, `tokenization.yaml`,
-`tasks.yaml` and `curate.yaml` (no curation stage hashes it, so changing it
-rebuilds nothing). `pretokenize.yaml` keeps it in `defaults`, and an entry's
-own `workers:` replaces it. `configs/tokenizers/sweep.yaml` has one mapping per
-pool, `workers: {train: {...}, evaluate: {...}}`.
-
-`max_items_per_worker` replaces each pool worker after that many items, so
-memory that grows across items is returned to the system. It is off by
-default. Replaced workers start fresh instead of forking, so they re-import
-their modules. Curation and tokenizer evaluation reject it at load, since
-their pools cannot replace workers.
+The mapping sits at the top level of `datasets.yaml` (the extract step),
+`lexicons.yaml`, `tasks.yaml` and `curate.yaml` (no curation stage hashes it, so
+changing it rebuilds nothing). `pretokenize.yaml` keeps it in `defaults`, and an
+entry's own `workers:` replaces it. `configs/tokenizers/sweep.yaml` has one
+mapping per pool, `workers: {train: {...}, evaluate: {...}}`.
 
 Inside each worker of the shared process pool, the HuggingFace tokenizers'
 thread count (`RAYON_NUM_THREADS`) is set to the cores divided by the workers, so 20
@@ -151,21 +150,20 @@ waiting=W`) every 30 seconds — the per-dataset INFO lines and inner tqdm bars
 are routed to the log files instead, so concurrent workers don't garble each
 other on stderr.
 
-`curate_pretraining_corpus.py run` accepts the same flag but is
-**whole-pipeline**, not per-dataset, so the log routing above does not apply.
+`curate` accepts the same flag but is **whole-pipeline**, not per-dataset, so
+the log routing above does not apply, and its default is 1 (serial).
 See [pretraining-corpus.md](pretraining-corpus.md).
 
 ## Download
 
 Download raw corpora declared in
-[`configs/data/download.yaml`](../configs/data/download.yaml). Selection is
+[`configs/data/datasets.yaml`](../configs/data/datasets.yaml). Selection is
 explicit: pass one or more dataset keys as positional arguments, or pass
 `--all`. Bare invocation errors out. A `manual: true` entry is never fetched:
 `--all` only checks its folder holds files and logs its note otherwise.
 
 Two optional entry fields record how the catalog's corpora relate, declared
-once here and read by every consumer (the extract registry does not repeat
-them):
+once here and read by every consumer:
 
 - `contains` — keys whose documents the entry fully includes (`suk` contains
   `ssj500k`). Transitive. Keys must exist, an entry may not list itself, and a
@@ -185,8 +183,8 @@ uv run python scripts/prepare_datasets.py download --all
 # Download specific datasets (positional, mutually exclusive with --all)
 uv run python scripts/prepare_datasets.py download fineweb2 cc100
 
-# Force re-download with custom output directory
-uv run python scripts/prepare_datasets.py download --all --output-dir /path/to/data --force
+# Download again even where the output exists
+uv run python scripts/prepare_datasets.py download --all --force
 
 # Download only non-pretraining datasets (`role: benchmark` or `role: lexicon`)
 uv run python scripts/prepare_datasets.py download --all --only-benchmarks
@@ -194,9 +192,8 @@ uv run python scripts/prepare_datasets.py download --all --only-benchmarks
 # Download only pretraining corpora (`role: pretrain`, the default role)
 uv run python scripts/prepare_datasets.py download --all --exclude-benchmarks
 
-# Use a different YAML in configs/data/ — `--config-name benchmarks` reads
-# configs/data/benchmarks.yaml instead of the default `download.yaml`.
-uv run python scripts/prepare_datasets.py download --all --config-name benchmarks
+# Use a different catalog instead of the default `configs/data/datasets.yaml`
+uv run python scripts/prepare_datasets.py download --all --config path/to/catalog.yaml
 
 # Download four datasets in parallel (thread pool; default cap is 4)
 uv run python scripts/prepare_datasets.py download fineweb2 cc100 mc4 hplt --max-workers 4
@@ -204,12 +201,14 @@ uv run python scripts/prepare_datasets.py download fineweb2 cc100 mc4 hplt --max
 
 ## Extract
 
-Extract and convert raw downloads to unified JSONL using
-[`configs/data/extract.yaml`](../configs/data/extract.yaml). Selection is
-explicit: pass dataset keys as positional arguments, or pass `--all`.
+Extract and convert raw downloads to unified JSONL. A dataset's settings are the
+`extract:` block of its entry in
+[`configs/data/datasets.yaml`](../configs/data/datasets.yaml); an entry without
+one is never extracted. Selection is explicit: pass dataset keys as positional
+arguments, or pass `--all`.
 
 ```bash
-# Extract every dataset declared in extract.yaml
+# Extract every dataset with an `extract:` block
 uv run python scripts/prepare_datasets.py extract --all
 
 # Extract specific datasets (positional, mutually exclusive with --all)
@@ -221,17 +220,12 @@ uv run python scripts/prepare_datasets.py extract macocu_sl --force
 # Extract several datasets in parallel (process pool)
 uv run python scripts/prepare_datasets.py extract macocu_sl classla_web_sl kzb --max-workers 3
 
-# Use a different YAML in configs/data/ (without the .yaml suffix)
-uv run python scripts/prepare_datasets.py extract --all --config-name extract_dev
-
-# Override the configured input/output directories from the CLI
-uv run python scripts/prepare_datasets.py extract --all \
-    --input-dir /vault/data/SLM4IE/raw \
-    --output-dir /vault/data/SLM4IE/extracted
+# Use a different dataset catalog instead of the default `configs/data/datasets.yaml`
+uv run python scripts/prepare_datasets.py extract --all --config path/to/datasets.yaml
 ```
 
 Line-delimited JSON (`jsonl`) and tab-separated files with a header row (`tsv`)
-map their fields through the entry's `metadata:` knobs: `text_field`,
+map their fields through the `extract.metadata` knobs: `text_field`,
 `id_field` and a `metadata_fields` whitelist. A record without the id field
 gets the positional id `<unit>:<ordinal>` (CONTEXT.md, "Document id").
 
@@ -247,28 +241,28 @@ intermediate merged file is materialized.
 
 ## Tokenizer-quality data
 
-The `tokenization` step materializes lexicon-derived datasets used only for
+The `lexicons` step materializes lexicon-derived datasets used only for
 tokenizer / morphology evaluation — they never enter the pretraining corpus.
 This covers Sloleks 3.1 (Slovenian inflectional lexicon → inflectional gold) and
 the Sloleks 2.0 word relations (CLARIN 11356/1986 → derivational silver gold;
 ~66k lemmas decomposed with underscores, ~5k linguist-verified). Both are CC
 BY-SA 4.0. Configuration lives in
-[`configs/data/tokenization.yaml`](../configs/data/tokenization.yaml); the
-script also reads [`configs/data/download.yaml`](../configs/data/download.yaml)
+[`configs/data/lexicons.yaml`](../configs/data/lexicons.yaml); the
+step also reads [`configs/data/datasets.yaml`](../configs/data/datasets.yaml)
 to resolve per-dataset raw subdirectories.
 
 ```bash
-# Convert every dataset declared in tokenization.yaml
-uv run python scripts/prepare_datasets.py tokenization --all
+# Convert every dataset declared in lexicons.yaml
+uv run python scripts/prepare_datasets.py lexicons --all
 
 # Convert one dataset, overwriting if the output already exists
-uv run python scripts/prepare_datasets.py tokenization sloleks --force
+uv run python scripts/prepare_datasets.py lexicons sloleks --force
 
 # Run in parallel
-uv run python scripts/prepare_datasets.py tokenization --all --max-workers 4
+uv run python scripts/prepare_datasets.py lexicons --all --max-workers 4
 ```
 
-Output goes to `tokenization/<dataset>.jsonl.gz`. Existing outputs are skipped
+Output goes to `lexicons/<dataset>.jsonl.gz`. Existing outputs are skipped
 unless `--force` is passed.
 
 ## Task datasets
@@ -282,13 +276,13 @@ declares:
 
 - `role` — `finetune_and_eval`, `held_out` or `finetune_only`; the registry, not directory placement, enforces train/test isolation across families. A `held_out` entry never writes a `train` split (records are re-bucketed, not dropped). A `finetune_only` entry keeps train, val and test for per-entry fine-tuning, yet counts as `held_out` in the isolation check, so no zero-shot training mix reads it.
 - `source` — `{kind: extracted, keys: […]}` for document-shaped sources joined via `extracted/`, or `{kind: raw, keys: […]}` for task-native bundles (SuperGLUE-SL) read straight from `raw/`. An extracted source may add `exclude: […]`: catalog keys whose documents are dropped by `doc_id` (`ner/suk` excludes `ssj500k`).
-- `splits`, `labels`, `suite`, `language`, `license`.
+- `splits`, `labels`, `language`, `license`.
 - `split_on` (optional) — assigns splits from a document metadata field for sources with a published split (`spans` and `pos` converters). Its `otherwise` may be one split or a list; documents that reach a list are hash-split across it by document id. `ner/slavicner` keeps US Election 2020 as test and hash-splits the other topics into train and val.
 
 Source isolation is checked when the registry loads, before anything is written:
 a `finetune_and_eval` entry and a `held_out` or `finetune_only` entry of the
 same task may not read the same key, and neither side's key may contain the
-other's (the `contains` relation in `download.yaml`, followed transitively)
+other's (the `contains` relation in `datasets.yaml`, followed transitively)
 unless that side excludes the contained key. A violation fails with both entry
 names and the containing key.
 
@@ -298,9 +292,35 @@ the role of the NER entry from the same source, and the hash split keys on the
 document id, so one document's sentences share a split. A sentence whose word
 and tag counts differ is refused and counted.
 
+The Universal Dependencies entries `pos/ssj_ud` (release 2.19) and
+`pos/ssj_ud_2_3` (release 2.3, the split the SloBERTa papers report on) are
+built by the `conllu` converter from the raw CoNLL-U files. It keeps the
+treebank's train, dev and test split (`dev` becomes `val`), takes the syntactic
+words (multiword ranges and empty nodes are skipped) and uses the treebank's
+`sent_id` as the example id. A sentence with a tag outside the entry's labels is
+refused and counted.
+
+`nli/si_nli` is built by the `si_nli` converter from the raw SI-NLI zip. Its
+test labels are hidden behind SloBENCH, so source train stays train and the
+labelled source dev is hash-split into val and test by premise: the three
+hypotheses of one premise share a split.
+
 `ner/suk`, `ner/janes_tag` and `ner/slavicner` are `finetune_only` and take the
-standard 70/15/15 hash split (`slavicner` as above). The SuperGLUE entries switch
-roles after #53.
+standard 70/15/15 hash split (`slavicner` as above).
+
+The six SuperGLUE-SL entries (`nli/cb`, `nli/rte`, `qa/boolq`, `qa/multirc`,
+`coref/wsc`, `commonsense/copa`) are `held_out`, and their test splits are drawn
+from labelled source files. The source `test.jsonl` files of both bundles carry
+no gold labels, so the `superglue` converter never reads them. It pools the
+labelled source `train` and `val` files and hash-splits them about 50/50 into
+`val` and `test`, keyed on the subtask, the source split and the record's
+position. All answers of one MultiRC passage share its split. A record without a
+recognised gold label is dropped, never given a default, and the drops are
+logged at `warning` level per source file. An entry with a `train` split would
+keep source `train` and split source `val` into `val` and `test`. The converter
+reads the downloaded zips in place. WiC is in neither bundle, so the registry
+declares no `wsd/wic` entry. Split sizes are in
+[datasets.md](datasets.md#superglue-sl-test-splits).
 
 The `sentiment` family has two entries, both read through `extracted/`:
 
@@ -329,10 +349,10 @@ converters write, the prediction shape every approach answers in, and one
 scoring function in [`slm4ie/evaluation/scoring.py`](../slm4ie/evaluation/scoring.py).
 A fine-tuned head, a GLiNER model, a System One model or a generative LLM is
 scored the same way once it turns its output into the family's prediction
-shape. `scorer_for(family)` returns a family's scorer; every scorer takes one
-split's examples and predictions, aligned by position, returns named scores in
-[0, 1], and raises naming the example id when a prediction is missing or has
-the wrong shape. A fine-tuning head decodes its logits into the same shape and
+shape. Each family has one public scorer, which its fine-tuning head names.
+Every scorer takes one split's examples and predictions, aligned by position,
+returns named scores in [0, 1], and raises naming the example id when a
+prediction is missing or has the wrong shape. A fine-tuning head decodes its logits into the same shape and
 scores through the same function, so its test score equals the shared one.
 
 | Family | Example schema (`schema.py`) | Prediction per example | Scores |
@@ -340,7 +360,7 @@ scores through the same function, so its test score equals the shared one.
 | `ner` | `NerExample` `{id, text, spans}` | list of spans `{start, end, label}` | `span_f1`, `span_relaxed_f1`, `span_partial_f1`, `span_macro_f1` |
 | `pos` | `PosExample` `{id, words, tags}` | one tag per word | `token_accuracy` |
 | `sentiment` | `SentimentExample` `{id, text, label}` | one label | `accuracy`, `macro_f1` |
-| `nli`, `qa`, `coref`, `wsd` | the SuperGLUE-SL TypedDicts | one label | `accuracy`, `macro_f1` |
+| `nli`, `qa`, `coref` | the SuperGLUE-SL TypedDicts | one label | `accuracy`, `macro_f1` |
 | `commonsense` | `CommonsenseCopaExample` `{id, premise, choice1, choice2, question, label}` | one choice index | `accuracy`, `macro_f1` |
 | `relation` | `RelationExample` `{id, text, entities, relations}` | list of relations `{head, tail, label}`, each end a span `{start, end, label}` | `relation_f1`, `relation_macro_f1`; end to end also `relation_boundary_f1` |
 | `entity_sentiment` | `EntitySentimentExample` `{id, text, mentions, entity_label, label}` | one label: `negative`, `neutral` or `positive` | `accuracy`, `macro_f1` |
@@ -353,13 +373,12 @@ The six families added for the benchmark collection, in more detail:
 
 - `relation` keeps the gold entity mentions (`{start, end, label, id}`) in every
   example and links them by mention id (`{head, tail, label}`). One entry
-  serves two settings. With gold entities (`scorer_for("relation",
-  gold_entities=True)`) a prediction labels pairs of gold mentions, and a
-  predicted span that is not a gold mention is an error. End to end
-  (`gold_entities=False`) a prediction must also find the mentions. Asking
-  for the relation scorer without the setting raises a `ValueError`. Strict F1
-  needs both spans, both entity labels and the relation label to match;
-  boundary F1 ignores the entity labels.
+  serves two settings, which `score_relations` takes as a required keyword.
+  With gold entities (`gold_entities=True`) a prediction labels pairs of gold
+  mentions, and a predicted span that is not a gold mention is an error. End
+  to end (`gold_entities=False`) a prediction must also find the mentions.
+  Strict F1 needs both spans, both entity labels and the relation label to
+  match; boundary F1 ignores the entity labels.
 - `entity_sentiment` carries one target entity, its mentions as character spans
   and its entity label.
 - `extractive_qa` gives each gold answer as `{text, start}`, the start a
@@ -378,9 +397,42 @@ The six families added for the benchmark collection, in more detail:
 
 `extractive_qa` and `keyphrase` are label-free: their entries declare no
 `labels`. Every other family fails to load without them, the error naming the
-entry. The six new converter slots in `tasks.yaml` name converters that come
-with each family's first dataset entry; a slot is resolved only when an entry
-uses it.
+entry. Each of the six families has one source so far, and the family's slot in
+the `converters:` map of `tasks.yaml` names that source's converter:
+
+- `relation/slorel` (`slorel`) streams SloREL 1.1's three XML files, one example
+  per sentence, and keeps the published split. The train and validation files
+  hold every sentence twice, so a sentence that repeats an earlier one of its
+  split is dropped: 100,651 / 12,648 / 12,664 sentences remain. A mention keeps
+  its WikiData id as `kb_id`; SloREL's `P0` pairs (no relation) are dropped, so
+  the labels are 29 WikiData properties. The training part is labelled
+  semi-automatically.
+- `entity_sentiment/senticoref` (`senticoref`) reads SentiCoref 1.0's WebAnno
+  TSV files. An entity is a coreference chain with a sentiment on one of its
+  mentions (or on a span overlapping one); every mention of the chain becomes a
+  span. The entity label is the most frequent label of the named entities equal
+  to a mention, else that of the named entities inside its mentions when they
+  agree. An entity with no such label, with disagreeing ones, or with
+  disagreeing sentiments is dropped: 517 of 14,348. The five-point scale maps
+  1–2 to `negative`, 3 to `neutral` and 4–5 to `positive`, and the articles are
+  hash-split, since SentiCoref publishes no split.
+- `extractive_qa/squad2_sl` (`squad2_sl`) reads the machine-translated Slovene
+  SQuAD 2.0. Source train stays train; the source dev set is hash-split by
+  article title into val and test. An answer the translation moved is kept
+  where its text stands, else at the first place its text occurs in the
+  context, else dropped; a question that had answers and keeps none is dropped,
+  since an empty list would mark it unanswerable.
+- `keyphrase/sentinews` (`sentinews_keyphrase`) reads the SentiNews
+  keyword set. The text is the title and body, and the keyphrases are the
+  `;`-separated keywords. Source test stays test; source train is hash-split
+  into train and val. The id is a hash of the body, so a repeated article keeps
+  one copy and a train article also in test is dropped.
+- `reading_mc/belebele` (`belebele`) reads the Slovene part of Belebele, whose
+  900 questions form its only split, so the entry is `held_out` and writes test
+  alone. The label is the zero-based index of the correct one of four choices.
+- `topic/sib200` (`sib200`) reads the Slovene part of SIB-200 with its
+  published train, dev and test split (701, 99 and 204 sentences) and its 7
+  topics.
 
 Which approaches can answer each new family:
 
@@ -407,6 +459,9 @@ uv run python scripts/prepare_datasets.py tasks ner/ssj500k ner/suk
 uv run python scripts/prepare_datasets.py tasks sentiment/sentinews sentiment/parlasent
 uv run python scripts/prepare_datasets.py tasks nli/cb nli/rte
 
+# A named collection of the registry
+uv run python scripts/prepare_datasets.py tasks --collection slovene_benchmark
+
 # SuperGLUE-SL reads the HumanT variant by default
 uv run python scripts/prepare_datasets.py tasks --all --variant googlemt
 ```
@@ -424,7 +479,9 @@ group). The shared fine-tuning config,
 [`configs/evaluation/finetune.yaml`](../configs/evaluation/finetune.yaml), sets
 the learning rates, seeds, epochs and per-family overrides; the
 encoders come from `--encoder` or an experiment dial (`--dial`) merged over the
-shared file. The `run` subcommand does the work. Entries come as positional keys or `--all`; `--all` skips entries whose split
+shared file. The `run` subcommand does the work. Entries come as positional keys, `--all` or
+`--collection NAME`; a collection skips, with one log line each, entries with no
+task head or no train split, and acts as named entries otherwise. `--all` skips entries whose split
 files are missing, with a warning and a count, while a named entry with missing
 files fails. Each encoder, entry, learning rate and seed is one MLflow run
 named `<encoder>-<task>-<dataset>-lr<lr>-seed<seed>`.

@@ -1,29 +1,12 @@
-"""Chat backends for the zero-shot NER benchmark.
+"""Chat backends for the zero-shot NER benchmark, keyed by name in `BACKENDS`.
 
-Importing this package registers every backend with the registry in `base`; build one with
-`get_backend(name, model, **options)`. The heavy libraries (`torch`, `transformers`, `xgrammar`) load
-only when a `transformers` backend is built.
+Build one with `BACKENDS[name](model, **options)`; the interface and the shared
+helpers live in `slm4ie.evaluation.backends.base`.
 """
 
-from slm4ie.evaluation.backends import claude, huggingface, vllm  # noqa: F401
-from slm4ie.evaluation.backends.base import (
-    MAX_NEW_TOKENS,
-    ChatBackend,
-    ChatResult,
-    available_backends,
-    fold_system_turn,
-    get_backend,
-    register_backend,
-    strip_think,
-)
+from slm4ie.evaluation.backends.base import ChatBackend
+from slm4ie.evaluation.backends.claude import ClaudeBackend
+from slm4ie.evaluation.backends.vllm import VllmBackend
 
-__all__ = [
-    "MAX_NEW_TOKENS",
-    "ChatBackend",
-    "ChatResult",
-    "available_backends",
-    "fold_system_turn",
-    "get_backend",
-    "register_backend",
-    "strip_think",
-]
+#: Every chat backend class, by the name `--backend` and the model list use.
+BACKENDS: dict[str, type[ChatBackend]] = {"claude": ClaudeBackend, "vllm": VllmBackend}

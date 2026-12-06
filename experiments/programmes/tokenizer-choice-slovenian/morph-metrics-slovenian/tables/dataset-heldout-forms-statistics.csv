@@ -1,0 +1,17 @@
+word_class,status,training_sample,lexemes,forms,forms_with_ending,eval_sample_occurrences
+noun,automatic,seen,26790,220105,199112,1067992
+noun,automatic,unseen,12601,92224,86202,800
+noun,manual,seen,8749,67458,60891,1696897
+adjective,manual,seen,4827,55111,53743,623165
+adjective,automatic,seen,3110,34764,33917,9735
+verb,manual,seen,1638,28781,27976,433020
+verb,automatic,seen,638,11347,10952,1012
+noun,manual,unseen,1043,8250,7425,91
+adjective,automatic,unseen,563,6007,5910,71
+verb,automatic,unseen,306,5458,5277,22
+adjective,manual,unseen,459,4799,4762,36
+verb,manual,unseen,132,2243,2174,17
+adverb,automatic,seen,237,237,0,567
+adverb,automatic,unseen,233,233,0,12
+adverb,manual,seen,139,139,5,127115
+adverb,manual,unseen,1,1,0,0

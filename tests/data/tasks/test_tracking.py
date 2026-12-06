@@ -9,8 +9,6 @@ import pytest
 from slm4ie.data.tasks import tracking as tt
 from slm4ie.data.tasks.config import TaskEntry, TasksConfig, EntrySource, TasksRoots
 
-pytestmark = pytest.mark.dependency_groups("tracking")
-
 
 def _entry(task: str = "sentiment", dataset: str = "demo", splits=None, labels=None) -> TaskEntry:
     """Build a minimal TaskEntry for tests."""
@@ -21,7 +19,6 @@ def _entry(task: str = "sentiment", dataset: str = "demo", splits=None, labels=N
         source=EntrySource(kind="extracted", keys=["demo"]),
         splits=splits or {"test": "test.jsonl.gz"},
         labels=labels,
-        suite=None,
         language="sl",
         license="cc",
         converter="sentiment",
@@ -49,6 +46,10 @@ class TestRecordLabels:
     def test_span_labels(self):
         """Span labels are extracted from dict and triple forms."""
         assert tt._record_labels({"spans": [{"label": "PER"}, [0, 2, "LOC"]]}) == ["PER", "LOC"]
+
+    def test_pos_tags_count_as_labels(self):
+        """Each word's POS tag is one label."""
+        assert tt._record_labels({"words": ["Ana", "bere"], "tags": ["PROPN", "VERB"]}) == ["PROPN", "VERB"]
 
     def test_no_labels(self):
         """A record without labels yields nothing."""

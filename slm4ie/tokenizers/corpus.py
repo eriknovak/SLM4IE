@@ -1,6 +1,6 @@
 """Sample training and evaluation text from the deduplicated corpus.
 
-The pretraining corpus (`pretrain/06_sentence_dedup/<dataset>/*.jsonl.gz`, datatrove
+The pretraining corpus (`curated/06_sentence_dedup/<dataset>/*.jsonl.gz`, datatrove
 `{text, id, metadata}` shape) is far too large to feed whole into a tokenizer
 trainer. This module streams it, draws a budgeted, optionally source-weighted
 sample, and materializes that sample once to a cache file so every tokenizer in
@@ -44,16 +44,15 @@ _RANK_CEILING = 2**64
 
 @dataclass
 class SampleBudget:
-    """Constraints controlling how much text `sample_corpus` draws.
+    """Constraints controlling how much text `iter_sample_documents` draws.
 
     Attributes:
         max_bytes (int | None): Total UTF-8 byte budget across the whole
             sample, or None for no byte cap.
         max_docs (int | None): Total document budget, or None for no cap.
         seed (int): Seed for the deterministic shard shuffle.
-        weight_key (str): Metadata field used to group documents into sources
-            for weighting (typically `dataset` or `domain`).
-        source_weights (dict[str, float]): Relative weights per source value.
+        source_weights (dict[str, float]): Relative weights per source, the
+            dataset subdirectory of the corpus.
             Sources absent from the map default to weight 1.0; a weight of 0
             excludes a source. An empty map samples all sources uniformly.
     """
@@ -61,34 +60,7 @@ class SampleBudget:
     max_bytes: int | None = None
     max_docs: int | None = None
     seed: int = 0
-    weight_key: str = "dataset"
     source_weights: dict[str, float] = field(default_factory=dict)
-
-
-def iter_dedup_documents(
-    root: Path,
-    datasets: list[str] | None = None,
-) -> Iterator[dict[str, Any]]:
-    """Stream datatrove documents from the deduplicated corpus tree.
-
-    Reads `root/<dataset>/*.jsonl.gz` in sorted, deterministic order. Hidden
-    and underscore-prefixed subdirectories (e.g. dedup state) are skipped.
-
-    Args:
-        root: Corpus root, e.g. `pretrain/06_sentence_dedup`.
-        datasets: Restrict to these dataset subdirs;
-            None reads every subdir.
-
-    Yields:
-        One parsed `{text, id, metadata}` record per line.
-    """
-    for _source, shard in _iter_shards(Path(root), datasets):
-        with open_text_stream(shard) as handle:
-            for line in handle:
-                line = line.strip()
-                if not line:
-                    continue
-                yield json.loads(line)
 
 
 def iter_sample_documents(
@@ -107,7 +79,7 @@ def iter_sample_documents(
     sample keeps the side's source mix.
 
     Args:
-        root: Corpus root, e.g. `pretrain/06_sentence_dedup`.
+        root: Corpus root, e.g. `curated/06_sentence_dedup`.
         budget: Sampling constraints.
         split: The corpus split to draw from, or None
             to draw from every document.
@@ -124,7 +96,7 @@ def iter_sample_documents(
 
     # resolve the per-source weights
     root = Path(root)
-    sources = _group_shards_by_source(root, budget.weight_key)
+    sources = _group_shards_by_source(root)
     source_weights = budget.source_weights
     if split is not None and not source_weights:
         source_weights = {name: float(split.counts[name][side]["bytes"]) for name in split.counts}
@@ -162,27 +134,6 @@ def iter_sample_documents(
                     used_docs += 1
                     if _quota_met(used_bytes, used_docs, quota_bytes, quota_docs):
                         break
-
-
-def sample_corpus(
-    root: Path,
-    budget: SampleBudget,
-    split: "CorpusSplit | None" = None,
-    side: str | None = None,
-) -> Iterator[str]:
-    """Yield sampled document texts honoring the budget and source weights.
-
-    Args:
-        root: Corpus root, e.g. `pretrain/06_sentence_dedup`.
-        budget: Sampling constraints.
-        split: The corpus split to draw from, or None.
-        side: `train` or `eval`; required with `split`.
-
-    Yields:
-        The `text` field of each sampled document.
-    """
-    for _source, text in iter_sample_documents(root, budget, split, side):
-        yield text
 
 
 def write_sample(texts: Iterator[str], cache_path: Path) -> Path:
@@ -361,7 +312,7 @@ def fit_corpus_split(root: Path, train_share: float, max_workers: int) -> Corpus
     One streaming pass per source, run in parallel across sources.
 
     Args:
-        root: Corpus root, e.g. `pretrain/06_sentence_dedup`.
+        root: Corpus root, e.g. `curated/06_sentence_dedup`.
         train_share: Share of each source's documents on the training side.
         max_workers: Sources ranked at once.
 
@@ -376,7 +327,7 @@ def fit_corpus_split(root: Path, train_share: float, max_workers: int) -> Corpus
         raise ValueError(f"train_share must be in (0, 1), got {train_share}")
 
     # rank the sources in parallel
-    sources = sorted(_group_shards_by_source(Path(root), "dataset"))
+    sources = sorted(_group_shards_by_source(Path(root)))
     results, failures = run_parallel(
         _rank_source,
         sources,
@@ -529,11 +480,10 @@ def count_sample_characters(cache_path: Path) -> Counter:
 # ===============================
 
 
-def _iter_shards(
-    root: Path,
-    datasets: list[str] | None,
-) -> Iterator[tuple[str, Path]]:
+def _iter_shards(root: Path, datasets: list[str] | None) -> Iterator[tuple[str, Path]]:
     """Yield `(dataset, shard_path)` pairs across the corpus tree.
+
+    Hidden and underscore-prefixed subdirectories (e.g. dedup state) are skipped.
 
     Args:
         root: Corpus root.
@@ -556,22 +506,15 @@ def _iter_shards(
             yield sub.name, shard
 
 
-def _group_shards_by_source(root: Path, weight_key: str) -> dict[str, list[Path]]:
-    """Group corpus shards by their source value.
-
-    The source value is the directory name, which equals the dataset key for
-    the standard layout. `weight_key` is accepted for symmetry with
-    `SampleBudget`; per-document grouping on `domain` would require scanning
-    every record, so directory-level grouping (dataset) is used.
+def _group_shards_by_source(root: Path) -> dict[str, list[Path]]:
+    """Group corpus shards by source, the dataset subdirectory that holds them.
 
     Args:
         root: Corpus root.
-        weight_key: Metadata field the caller intends to weight on.
 
     Returns:
         Shard paths grouped by source name.
     """
-    del weight_key  # directory-level grouping, as documented above
     grouped: dict[str, list[Path]] = {}
     for source, shard in _iter_shards(root, None):
         grouped.setdefault(source, []).append(shard)

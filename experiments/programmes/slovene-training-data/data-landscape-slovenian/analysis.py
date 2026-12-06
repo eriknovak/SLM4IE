@@ -49,9 +49,9 @@ ROOT = EXPERIMENTS.parent
 RAW_DIR = ROOT / "data" / "experiments" / "data" / "data-landscape-slovenian" / "raw"
 TABLES_DIR = HERE / "tables"
 FIGURES_DIR = HERE / "figures"
-REGISTRY = ROOT / "configs" / "data" / "download.yaml"
+REGISTRY = ROOT / "configs" / "data" / "datasets.yaml"
 # What the pretraining build measured per registry source after curation.
-CORPUS_STATISTICS = ROOT / "data" / "pretrain" / "07_statistics" / "aggregate.json"
+CORPUS_STATISTICS = ROOT / "data" / "curated" / "07_statistics" / "aggregate.json"
 # What size_medical_sources.py counted for the new native medical sources.
 SIZES_TABLE = HERE / "tables" / "native-medical-sizes.csv"
 # Each non-native row's provenance as read from its card or paper (M7).

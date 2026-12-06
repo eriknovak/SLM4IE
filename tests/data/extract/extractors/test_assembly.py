@@ -2,11 +2,8 @@
 
 from pathlib import Path
 
-import pytest
 
 from slm4ie.data.extract.extractors.assembly import positional_doc_id, probe_doc_id, project_metadata, relative_unit
-
-pytestmark = pytest.mark.dependency_groups()
 
 
 class TestProbeDocId:

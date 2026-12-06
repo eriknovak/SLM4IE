@@ -1,6 +1,6 @@
-"""Shared run loop, ABC, and registry for the task-family converters.
+"""Shared run loop and ABC for the task converters.
 
-The task converters (`spans`, `sentiment`, `superglue`) all read the
+The task converters (per family, such as `spans`, or per source, such as `slorel`) all read the
 same `configs/data/tasks.yaml` registry and share one output convention -- one
 gzipped JSONL per declared split under
 `<roots.tasks>/<task>/<dataset>/<split>.jsonl.gz`. Only the per-family record
@@ -11,8 +11,8 @@ copy-paste:
   parallel dispatch with its skip / write / count / log wrapper and MLflow
   tracking tail. Each entry is routed to the converter its registry entry
   names, so one invocation can span every task family;
-* the `TaskConverter` ABC and its `@register_converter` registry, mirroring the
-  tokenizer route (`BaseTokenizer` + `@register_tokenizer`);
+* the `TaskConverter` ABC, whose subclasses `slm4ie.data.tasks.converters.CONVERTERS`
+  keys by name;
 * the shared `synthesize_id` id helper.
 
 Each family only provides `iter_examples` and a declared `SplitPolicy`.
@@ -24,10 +24,11 @@ its declared splits are trimmed to everything except `train` before any output
 file is opened. Nothing is dropped, only re-bucketed. For hash-policy families
 the population is spread across the remaining eval splits (`val`/`test` split
 ~50/50 when `train` is absent) rather than collapsing the whole train bucket
-into one split; for source-policy families (SuperGLUE) the `train.jsonl` source
-file is simply never read. Held-out eval uses the labeled `val` split, so
-`train` -- not the blind, unlabeled `test` set -- is the split dropped. A
-`finetune_only` entry keeps every declared split, as `finetune_and_eval` does.
+into one split. A source-policy family (SuperGLUE) picks each record's output
+split itself from the role-gated targets; SuperGLUE pools its labelled source
+`train` and `val` files into `val`/`test` and never reads the unlabelled source
+`test` file. A `finetune_only` entry keeps every declared split, as
+`finetune_and_eval` does.
 """
 
 from __future__ import annotations
@@ -96,8 +97,8 @@ class SplitPolicy(enum.Enum):
     Attributes:
         HASH: The converter yields `(stable_id, example)`; the run loop assigns
             the split by hashing the id across the entry's target splits.
-        SOURCE: The converter yields `(source_split_name, example)`; the
-            run loop keeps that split verbatim.
+        SOURCE: The converter yields `(output_split_name, example)`, having
+            picked the split itself; the run loop keeps that split verbatim.
     """
 
     HASH = "hash"
@@ -142,10 +143,10 @@ def synthesize_id(
     separately:
 
     1. A non-empty `uid` (document-shaped extracted records).
-    2. An explicit `id` / `idx` (SuperGLUE records): kept as-is when it
-       already contains a `":"`, otherwise prefixed with the record's `source`
-       (falling back to `dataset`). A dict (e.g. MultiRC-style compound ids) is
-       joined with `"-"` under the same prefix.
+    2. An explicit `id` / `idx`: kept as-is when it already contains a
+       `":"`, otherwise prefixed with the record's `source` (falling back to
+       `dataset`). A dict of compound id parts is joined with `"-"` under the
+       same prefix.
     3. `"<source>:<doc_id>"` when a `doc_id` is present.
     4. `"<source-or-dataset>:idx-<zero-padded-index>"` as a last resort.
 
@@ -282,59 +283,12 @@ def iter_extracted_records(entry: TaskEntry, roots: TasksRoots) -> Iterator[dict
 
 
 # ===============================
-# Converter registry and base class
+# Converter base class
 # ===============================
-
-_CONVERTER_REGISTRY: dict[str, type[TaskConverter]] = {}
-
-
-def register_converter(name: str):
-    """Return a decorator registering a `TaskConverter` subclass by name.
-
-    Mirrors `slm4ie.tokenizers.registry.register_tokenizer`. The name must match
-    the converter name resolved for entries in `tasks.yaml`.
-
-    Args:
-        name: Registry key (e.g. `"spans"`).
-
-    Returns:
-        A class decorator that registers the class and returns it unchanged.
-    """
-
-    def decorator(cls: type[TaskConverter]) -> type[TaskConverter]:
-        """Register `cls` under the captured name.
-
-        Args:
-            cls: The `TaskConverter` subclass being registered.
-
-        Returns:
-            The same class, unchanged.
-        """
-        _CONVERTER_REGISTRY[name] = cls
-        return cls
-
-    return decorator
-
-
-def get_converter(name: str) -> TaskConverter:
-    """Instantiate the registered converter for `name`.
-
-    Args:
-        name: Registry key (e.g. `"spans"`).
-
-    Returns:
-        A fresh instance of the registered converter class.
-
-    Raises:
-        KeyError: If no converter is registered under `name`.
-    """
-    if name not in _CONVERTER_REGISTRY:
-        raise KeyError(f"Converter {name!r} not found. Available: {sorted(_CONVERTER_REGISTRY)}")
-    return _CONVERTER_REGISTRY[name]()
 
 
 class TaskConverter(abc.ABC):
-    """Abstract base for a single task-family converter.
+    """Abstract base for a single task converter.
 
     A concrete converter declares its registry `name`, its `split_policy`, and
     a one-line `description`, then implements `iter_examples`. Family-specific
@@ -362,9 +316,7 @@ class TaskConverter(abc.ABC):
 
         For `SplitPolicy.HASH`, `split_key` is a stable id the run loop hashes
         into one of `splits`. For `SplitPolicy.SOURCE`, `split_key` is the
-        output split name itself, and the converter must read only the source
-        files for the splits in `splits` (so a `held_out` entry never reads its
-        `train` source).
+        output split name itself, one of `splits`, chosen by the converter.
 
         Args:
             entry: The task entry to convert.
@@ -423,6 +375,30 @@ def assign_hash_split(key: str, targets: list[str]) -> str:
     return hash_split(key, targets, train_pct=0, val_pct=_HELD_OUT_VAL_PCT)
 
 
+def assign_source_split(key: str, candidates: tuple[str, ...], splits: list[str]) -> str:
+    """Assign an example of one source split to one of the output splits it may go to.
+
+    A source split that maps to one output split keeps it; one that maps to
+    several (a labelled dev set split into val and test) is hash-split by `key`
+    across those the role gate kept.
+
+    Args:
+        key: Stable key of the example, or of the group that must share a split.
+        candidates: The output splits the example's source split may go to.
+        splits: Target split names after the role gate.
+
+    Returns:
+        One of `candidates` that is in `splits`.
+
+    Raises:
+        ValueError: If the role gate kept none of `candidates`.
+    """
+    kept = [split for split in candidates if split in splits]
+    if not kept:
+        raise ValueError(f"none of the splits {list(candidates)} is a target split; targets: {splits}")
+    return kept[0] if len(kept) == 1 else assign_hash_split(key, kept)
+
+
 def split_key_of(entry: TaskEntry, metadata: dict[str, Any], doc_key: str) -> str:
     """Return the split key a converter yields for one document.
 
@@ -465,7 +441,7 @@ def convert_entry(
         entry: The parsed task entry.
         roots: Filesystem roots.
         ctx: Per-run options from the CLI.
-        converter: The converter instance for this entry's family.
+        converter: The converter instance the entry names.
         force: Re-derive even when every target output already exists.
 
     Returns:
@@ -568,9 +544,11 @@ def convert_tasks(
         Per-key record counts plus the skipped and failed keys.
 
     Raises:
-        KeyError: If a requested key is not declared in the registry.
+        KeyError: If a requested key is not declared in the registry, or an
+            entry names a converter missing from `CONVERTERS`.
     """
-    import slm4ie.data.tasks.converters  # noqa: F401  (registers converters on import)
+    # imported here: the converter modules import this one for `TaskConverter`
+    from slm4ie.data.tasks.converters import CONVERTERS
 
     # load the registry and resolve the entries
     tasks_config = load_tasks_config(config_path)
@@ -581,8 +559,11 @@ def convert_tasks(
         return TasksSummary()
 
     # prepare the converters and the workers
+    unknown = {key: by_key[key].converter for key in keys if by_key[key].converter not in CONVERTERS}
+    if unknown:
+        raise KeyError(f"entries name converters missing from CONVERTERS {sorted(CONVERTERS)}: {unknown}")
     ctx = ConvertContext(options=options)
-    converters = {key: get_converter(by_key[key].converter) for key in keys}
+    converters = {key: CONVERTERS[by_key[key].converter]() for key in keys}
     workers = choose_workers(max_workers, len(keys), tasks_config.workers.memory_per_worker_gb, label="tasks")
     configure_script_logging(parallel=workers > 1)
     roots = tasks_config.roots
@@ -613,7 +594,6 @@ def convert_tasks(
         pool="process",
         kwargs_for=kwargs_for,
         log_dir=stamped_log_dir("tasks"),
-        max_items_per_worker=tasks_config.workers.max_items_per_worker,
     )
 
     # summarize the run

@@ -8,8 +8,6 @@ import pytest
 
 from slm4ie.data.extract import tracking as et
 
-pytestmark = pytest.mark.dependency_groups("tracking")
-
 
 def _write_jsonl(path: Path, records: list) -> None:
     """Write records as a plain JSONL file."""

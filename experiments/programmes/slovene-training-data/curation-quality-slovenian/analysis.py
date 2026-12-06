@@ -29,17 +29,16 @@ import argparse
 import csv
 import json
 import math
+import random
 import sys
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-from slm4ie.data.curate.inspect.judge import interleave
-from slm4ie.data.curate.inspect.profile import iter_stage_sentinels
 from slm4ie.data.curate.paths import executor_task_stats, read_bucket_index
 from slm4ie.utils.stats import cohen_kappa, wilson
 
@@ -175,6 +174,7 @@ FIGURE_TABLE_COLUMNS: dict[str, tuple[str, ...]] = {
     LARGEST_LOSS_FIGURE: ("source", "stage", "largest_stage_loss"),
     "curate-cpu-hours-by-stage": ("stage", "cpu_hours", "share_of_cpu_hours"),
 }
+
 
 # ===============================
 # Helper functions
@@ -458,7 +458,7 @@ def domain_rows(pretrain_dir: Path) -> list[dict[str, Any]]:
     )
 
 
-def gated_rows(pretrain_dir: Path, extract_config: Path) -> list[dict[str, Any]]:
+def gated_rows(pretrain_dir: Path, datasets_config: Path) -> list[dict[str, Any]]:
     """Split the corpus totals by whether a source can be redistributed.
 
     A public release cannot ship the sources whose licence is login-bound, so
@@ -467,13 +467,13 @@ def gated_rows(pretrain_dir: Path, extract_config: Path) -> list[dict[str, Any]]
 
     Args:
         pretrain_dir: The curation `output_dir`.
-        extract_config: `configs/data/extract.yaml`, read for each source's
+        datasets_config: `configs/data/datasets.yaml`, read for each source's
             `access` field.
 
     Returns:
         One row for open sources, one for gated, and one for the total.
     """
-    access = _access(extract_config)
+    access = _access(datasets_config)
     rows = [row for row in funnel_rows(pretrain_dir) if row["source"] != "TOTAL"]
     groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in rows:
@@ -503,32 +503,31 @@ def gated_rows(pretrain_dir: Path, extract_config: Path) -> list[dict[str, Any]]
     return out
 
 
-def _access(extract_config: Path) -> dict[str, str]:
+def _access(datasets_config: Path) -> dict[str, str]:
     """Read whether each source may be redistributed.
 
     Args:
-        extract_config: `configs/data/extract.yaml`.
+        datasets_config: `configs/data/datasets.yaml`.
 
     Returns:
         `open` or `gated` per source.
     """
-    catalog = yaml.safe_load(extract_config.read_text(encoding="utf-8")) or {}
-    entries = catalog.get("datasets", catalog)
-    return {key: (entry or {}).get("access", "open") for key, entry in entries.items() if isinstance(entry, dict)}
+    catalog = yaml.safe_load(datasets_config.read_text(encoding="utf-8"))
+    return {key: entry.get("access", "open") for key, entry in catalog["datasets"].items() if "extract" in entry}
 
 
-def corpus_dataset_rows(funnel: list[dict[str, Any]], extract_config: Path) -> list[dict[str, Any]]:
+def corpus_dataset_rows(funnel: list[dict[str, Any]], datasets_config: Path) -> list[dict[str, Any]]:
     """Describe every source of the curated corpus, for the record's Datasets section.
 
     Args:
         funnel: Rows from `funnel_rows`.
-        extract_config: `configs/data/extract.yaml`, read for each source's access.
+        datasets_config: `configs/data/datasets.yaml`, read for each source's access.
 
     Returns:
         One row per source with its domain, kind, access and sizes before and
         after curation.
     """
-    access = _access(extract_config)
+    access = _access(datasets_config)
     return [
         {
             "source": row["source"],
@@ -628,8 +627,8 @@ def profile_rows(profiles: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     """Flatten the corpus profile into one row per source.
 
     Args:
-        profiles: Output of `slm4ie.data.curate.inspect.profile.profile_corpus`, read
-            from the JSON it was written to.
+        profiles: The per-source corpus profile, read from the JSON it was
+            written to.
 
     Returns:
         One row per source, longest median document first.
@@ -1410,6 +1409,64 @@ def print_throughput(rows: list[dict[str, Any]]) -> None:
 
 
 # ===============================
+# Corpus helpers
+# ===============================
+
+
+def interleave(strata: dict[Any, list[dict[str, Any]]], size: int, seed: int) -> list[dict[str, Any]]:
+    """Take documents round-robin across strata, in a seeded order.
+
+    A labeller may stop before the end, so the order matters as much as the
+    choice: taking one document from each stratum in turn keeps any prefix of
+    the result spread over every stratum.
+
+    Args:
+        strata: Documents grouped by stratum; the lists are shuffled in place.
+        size: How many documents to take; fewer if the strata run out.
+        seed: Seed fixing the order of the strata and the pick within one.
+
+    Returns:
+        The chosen documents, in the order they were taken.
+    """
+    # shuffle the strata and the documents within each
+    rng = random.Random(seed)
+    order = sorted(strata)
+    rng.shuffle(order)
+    for key in order:
+        rng.shuffle(strata[key])
+
+    # take one document per stratum in turn
+    chosen: list[dict[str, Any]] = []
+    while len(chosen) < size and any(strata[key] for key in order):
+        for key in order:
+            if not strata[key]:
+                continue
+            chosen.append(strata[key].pop())
+            if len(chosen) == size:
+                break
+    return chosen
+
+
+def iter_stage_sentinels(pretrain_dir: Path, stages: Sequence[str]) -> Iterator[tuple[str, str, int, int]]:
+    """Yield the per-source document counts each scoped stage recorded.
+
+    The stages stamp `records_in` and `records_out` into a `.complete` sentinel
+    beside their output, so the survival funnel needs no corpus read.
+
+    Args:
+        pretrain_dir: The curation `output_dir`.
+        stages: Stage folder names, in pipeline order.
+
+    Yields:
+        Stage, source, documents read, documents written.
+    """
+    for stage in stages:
+        for path in sorted((pretrain_dir / stage).glob("*/.complete")):
+            sentinel = json.loads(path.read_text(encoding="utf-8"))
+            yield stage, path.parent.name, sentinel["records_in"], sentinel["records_out"]
+
+
+# ===============================
 # Main function
 # ===============================
 
@@ -1437,10 +1494,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--pairwise", default="pairwise-opus.jsonl", help="Pairwise answers under interim/; the drawing sits beside it."
     )
     parser.add_argument(
-        "--pretrain-dir", type=Path, default=Path("data/pretrain"), help="The curation output_dir holding the stages."
+        "--pretrain-dir", type=Path, default=Path("data/curated"), help="The curation output_dir holding the stages."
     )
     parser.add_argument(
-        "--extract-config", type=Path, default=Path("configs/data/extract.yaml"), help="Read for each source's access."
+        "--datasets-config",
+        type=Path,
+        default=Path("configs/data/datasets.yaml"),
+        help="Read for each source's access.",
     )
     parser.add_argument(
         "--figures-only",
@@ -1521,7 +1581,7 @@ def main() -> None:
     written += [
         write_csv(args.tables / "source-funnel.csv", funnel),
         write_csv(args.tables / "domain-mix.csv", domain_rows(args.pretrain_dir)),
-        write_csv(args.tables / "gated-totals.csv", gated_rows(args.pretrain_dir, args.extract_config)),
+        write_csv(args.tables / "gated-totals.csv", gated_rows(args.pretrain_dir, args.datasets_config)),
         write_csv(args.tables / "throughput.csv", throughput),
     ]
 
@@ -1546,7 +1606,7 @@ def main() -> None:
     # describe the datasets
     adjudication_labels_path = args.data_root / "final" / "human-labels-adjudication.jsonl"
     written += [
-        write_csv(args.tables / "dataset-corpus-statistics.csv", corpus_dataset_rows(funnel, args.extract_config)),
+        write_csv(args.tables / "dataset-corpus-statistics.csv", corpus_dataset_rows(funnel, args.datasets_config)),
         write_csv(args.tables / "dataset-sample-statistics.csv", sample_dataset_rows(sample, verdicts)),
         write_csv(
             args.tables / "dataset-pairs-statistics.csv",

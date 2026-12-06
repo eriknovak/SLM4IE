@@ -8,8 +8,6 @@ import pytest
 
 from slm4ie.data.extract.metadata_table import MetadataTable
 
-pytestmark = pytest.mark.dependency_groups()
-
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -208,17 +206,6 @@ class TestMetadataSidecarErrors:
                 path=path,
                 key_column="not_there",
                 fields={"title": "title"},
-            )
-
-    def test_unsupported_key_from_raises(self, tmp_path: Path) -> None:
-        """Unknown key_from strategy fails fast."""
-        path = _write_tsv(tmp_path)
-        with pytest.raises(ValueError, match="Unsupported key_from"):
-            MetadataTable(
-                path=path,
-                key_column="id",
-                fields={"title": "title"},
-                key_from="newdoc_id",
             )
 
     def test_regex_without_group_raises(self, tmp_path: Path) -> None:

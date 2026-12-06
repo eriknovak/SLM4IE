@@ -2,7 +2,7 @@
 
 Every dataset the project draws on, pretraining corpora first and evaluation
 benchmarks after. All of them are declared in
-[`configs/data/download.yaml`](../configs/data/download.yaml) and fetched by
+[`configs/data/datasets.yaml`](../configs/data/datasets.yaml) and fetched by
 `prepare_datasets.py download` — see [data-pipeline.md](data-pipeline.md).
 
 ## Pretraining corpora
@@ -42,7 +42,7 @@ Slovenian text corpora used for language model pretraining.
 ### Disabled by default
 
 Off for `--all` (download and curation alike): `Gigafida 2.2` (presigned URLs
-on request; enable it in the gitignored `download.local.yaml`), `Metafida 1.0`
+on request; enable it in the gitignored `datasets.local.yaml`), `Metafida 1.0`
 and `Trendi` (not bulk-downloadable). `KAS 2.0` (CLARIN academic login) and the
 living `slovenian_news` crawl are `manual: true` but enabled: download only
 checks their folders, and curation selects them.
@@ -56,7 +56,7 @@ later as an experiment of its own.
 ## Containment map
 
 Which registry entries hold the same documents. The audit covered all 31
-entries of `configs/data/download.yaml` (the issue that asked for it counted
+entries of `configs/data/datasets.yaml` (the issue that asked for it counted
 33; the registry holds 31) against each other. Each verdict rests on the
 publisher's own documentation where it settles the question, and on a
 measurement over the extracted tier where it does not ([method](#measured-overlap)).
@@ -221,17 +221,28 @@ measured figures read "`a` in `b` / `b` in `a`". Every pair not listed is
 | `parlasent` | overlaps | `siparl` | sampled: 8 of 15 six-word runs recur |
 | `parlasent` | overlaps | `parlamint_si` | sampled: 8 of 15 six-word runs recur |
 | `sloleks` | overlaps | `sloleks_relations` | [word relations](https://www.clarin.si/repository/xmlui/handle/11356/1986) |
+| `senticoref` | overlaps | `sentinews` | [SentiCoref 1.0](https://www.clarin.si/repository/xmlui/handle/11356/1285): its 837 articles come from SentiNews |
+| `senticoref` | overlaps | `suk` | [SUK 1.1](https://www.clarin.si/repository/xmlui/handle/11356/1959) integrates SentiCoref |
+| `sentinews_keyphrase` | overlaps | `sentinews` | [keyword set](https://www.clarin.si/repository/xmlui/handle/11356/1495): SentiNews articles |
+| `belebele` | overlaps | `sib200` | both label FLORES-200 text; 860 of SIB-200's 1,004 sentences recur in Belebele passages |
+| `ssj_ud` | overlaps | `ssj500k` | [UD Slovenian-SSJ](https://github.com/UniversalDependencies/UD_Slovenian-SSJ): sentences from ssj500k |
+| `ssj_ud` | overlaps | `suk` | [UD Slovenian-SSJ](https://github.com/UniversalDependencies/UD_Slovenian-SSJ): sentences from SUK |
+| `ssj_ud_2_3` | overlaps | `ssj500k` | UD 2.3's sentences are an ssj500k subset |
+| `ssj_ud_2_3` | overlaps | `suk` | through ssj500k, which SUK contains |
 
 ### Measured overlap
 
-Measured on 2026-10-05 with `curate_pretraining_corpus.py overlap` (see
-[pretraining-corpus.md](pretraining-corpus.md#measuring-overlap-between-extracted-corpora))
-over the 20 extracted pretraining corpora: seed 0, a 1,000,000-document sample
-of each measured side (all documents of smaller corpora), and a 1-in-16 hash
-slice of sentence units on both sides. A cell is the percentage of the row
-corpus's sampled sentences found in the column corpus, with the share of its
-distinct URLs in brackets where both record one. Repeated boilerplate counts as
-shared, so web cells read somewhat high.
+Measured on 2026-10-05 with the `overlap` subcommand of
+`curate_pretraining_corpus.py`, last present at commit 6eb8964 (#93), over
+the 20 extracted pretraining corpora: seed 0, a 1,000,000-document sample of
+each measured side (all documents of smaller corpora), and a 1-in-16 hash
+slice of sentence units on both sides. A sentence unit is a sentence reduced
+to its lowercased word tokens, at least 40 characters long, so tokenised and
+plain extractions compare equal. A cell is the percentage of the row corpus's
+sampled sentence units found in the column corpus, with the share of its
+distinct URLs in brackets where both record one. A URL is compared without its
+scheme, `www.`, fragment, tracking parameters and trailing slash. Repeated
+boilerplate counts as shared, so web cells read somewhat high.
 
 | `a` \ found in `b` | `fineweb2` | `culturax` | `c4` | `hplt` | `cc100` | `classla_web_sl` | `macocu_sl` | `slovenian_news` | `classlawiki_sl` |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -272,7 +283,8 @@ held out and wrote no train split:
 | `ner/suk`     | ssj500k by id  |     — | 364 |  393 |
 
 After the switch to `finetune_only`, the entries take a hash split with a train
-split. Records per split (not documents), rebuilt 2026-11-26:
+split. Rows per split (documents for `ner`, sentences for `pos`), rebuilt
+2026-11-26:
 
 | Entry               | train |   val |  test |
 | ------------------- | ----: | ----: | ----: |
@@ -282,6 +294,25 @@ split. Records per split (not documents), rebuilt 2026-11-26:
 | `pos/ssj500k`       | 19,303 | 4,350 | 4,176 |
 | `pos/suk`           | 14,797 | 2,961 | 3,011 |
 | `pos/janes_tag`     | 5,502 | 1,190 | 1,089 |
+
+### SuperGLUE-SL test splits
+
+The source `test.jsonl` files of both SuperGLUE-SL bundles are unlabelled, so
+every SuperGLUE-SL test split is drawn from the labelled source files. Each
+`held_out` entry pools the labelled source `train` and `val` records and
+hash-splits them into `val` and `test`; records without a gold label are
+dropped and logged. GoogleMT has no WSC. The HumanT variant is the default.
+Records per split (MultiRC counts answers; HumanT has 18 labelled passages,
+GoogleMT 539):
+
+| Entry              | HumanT val | HumanT test | GoogleMT val | GoogleMT test |
+| ------------------ | ---------: | ----------: | -----------: | ------------: |
+| `nli/cb`           |         66 |          66 |          145 |           161 |
+| `nli/rte`          |        132 |         129 |        1,354 |         1,413 |
+| `qa/boolq`         |         66 |          44 |        6,380 |         6,317 |
+| `qa/multirc`       |        976 |         115 |       17,772 |        14,319 |
+| `coref/wsc`        |        327 |         331 |            — |             — |
+| `commonsense/copa` |        259 |         241 |          259 |           241 |
 
 ## Benchmarks
 
@@ -295,10 +326,10 @@ datasets.
 | ----------------------------------------------------------------------------- | --------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [SUK 1.1](https://www.clarin.si/repository/xmlui/handle/11356/1959)           | CLARIN.SI | POS, LEMMA, DEP, NER, SRL, COREF, WSD, SA | ~1M tokens / 881K words / 2,913 texts manually annotated with MULTEXT-East V6, JOS, and Universal Dependencies. Integrates ssj500k 2.3, Ambiga, ElexisWSD, and SentiCoref subcorpora. License: CC BY-SA 4.0.                                                                                                     |
 | [ssj500k 2.3](https://www.clarin.si/repository/xmlui/handle/11356/1434)       | CLARIN.SI | POS, LEMMA, DEP, NER, SRL                 | ~500K tokens manually annotated with MSD tags, lemmas, UD syntax (UD 2.8), named entities, and semantic role labels. Foundation corpus for SUK 1.1. License: CC BY-NC-SA 4.0.                                                                                                                                    |
-| [Slovene SuperGLUE](https://www.clarin.si/repository/xmlui/handle/11356/1380) | CLARIN.SI | QA, NLI, WSD, COREF, MRC                  | Slovene translation of SuperGLUE (BoolQ, CB, COPA, MultiRC, ReCoRD, RTE, WiC, WSC). Mix of human and Google MT translation. License: CC BY 4.0. Convert to per-task evaluation files with `prepare_datasets.py tasks`.                                                                                           |
+| [Slovene SuperGLUE](https://www.clarin.si/repository/xmlui/handle/11356/1380) | CLARIN.SI | QA, NLI, COREF, MRC                       | Slovene translation of SuperGLUE. The HumanT zip holds BoolQ, CB, COPA, MultiRC, ReCoRD, RTE and WSC; the GoogleMT zip has no ReCoRD or WSC; neither has WiC. The source test files are unlabelled. License: CC BY 4.0. Convert to per-task evaluation files with `prepare_datasets.py tasks`.                                                                                          |
 | [SentiNews 1.0](https://www.clarin.si/repository/xmlui/handle/11356/1110)     | CLARIN.SI | SA                                        | Slovene news sentiment with three-level annotations (sentence, paragraph, document) and 3-class labels; 10,427 articles. Tab-separated files, read by the `tsv` extractor from the document-level file. License: CC BY-SA 4.0.                                                                                   |
 | [ParlaSent 1.0](https://www.clarin.si/repository/xmlui/handle/11356/1868)     | CLARIN.SI | SA                                        | Slovenian file of the multilingual parliament sentiment set: 2,600 sentences with 3-class labels (1,409 neutral, 1,010 negative, 181 positive). JSONL. License: CC BY-SA 4.0.                                                                                                                                    |
-| [Sloleks 3.1](https://www.clarin.si/repository/xmlui/handle/11356/2080)       | CLARIN.SI | TOKENIZER                                 | Slovenian inflectional lexicon (lemmas + word forms with MULTEXT-East V6 / JOS MSDs). **Tokenizer / morphology evaluation only** — intentionally absent from `extract.yaml`, never enters the pretraining corpus. Distributed as TEI XML. License: CC BY-SA 4.0. Convert with `prepare_datasets.py tokenization`. |
+| [Sloleks 3.1](https://www.clarin.si/repository/xmlui/handle/11356/2080)       | CLARIN.SI | TOKENIZER                                 | Slovenian inflectional lexicon (lemmas + word forms with MULTEXT-East V6 / JOS MSDs). **Tokenizer / morphology evaluation only** — its entry has no `extract:` block, never enters the pretraining corpus. Distributed as TEI XML. License: CC BY-SA 4.0. Convert with `prepare_datasets.py lexicons`. |
 
 Task roles: `ner/suk`, `ner/janes_tag`, `ner/slavicner` and `sentiment/parlasent`
 are `finetune_only` (train, val and test, never in a zero-shot training mix);
@@ -309,6 +340,48 @@ with labels and no texts. See [Task datasets](data-pipeline.md#task-datasets).
 Every entry with train, val and test is a target of per-entry fine-tuning: an
 encoder is trained on its train split, picked on val and scored on test; see
 [Per-entry fine-tuning](data-pipeline.md#per-entry-fine-tuning).
+
+### The benchmark collection
+
+The task registry names one collection, `slovene_benchmark`, the entries the
+showcase reports. A script selects it with `--collection slovene_benchmark`
+(`prepare_datasets.py tasks`, `finetune_encoders.py`, `evaluate_llms.py run`)
+and skips, with one log line each, the entries it cannot answer. The
+SuperGLUE-SL entries join once #73 has switched them to `finetune_only`. Rows
+are documents for `ner`, sentences for `pos`, and examples elsewhere; the counts
+are those of the built split files.
+
+| Entry | Family | Source | Train | Val | Test | Licence | Role | Approaches |
+| --- | --- | --- | ---: | ---: | ---: | --- | --- | --- |
+| `ner/ssj500k` | `ner` | ssj500k 2.3, the documents SUK annotates with NER | 438 | 91 | 88 | CC BY-NC-SA 4.0 | `finetune_and_eval` | FT, GLiNER, S1, LLM |
+| `ner/suk` | `ner` | SUK 1.1 without ssj500k | 1,937 | 401 | 442 | CC BY-SA 4.0 | `finetune_only` | FT, GLiNER, S1, LLM |
+| `ner/janes_tag` | `ner` | Janes-Tag 3.0 | 2,094 | 439 | 424 | CC BY-SA 4.0 | `finetune_only` | FT, GLiNER, S1, LLM |
+| `ner/slavicner` | `ner` | SlavicNER (BSNLP 2017–2023), Slovene part | 301 | 52 | 138 | research only | `finetune_only` | FT, GLiNER, S1, LLM |
+| `pos/ssj500k` | `pos` | ssj500k 2.3 | 19,303 | 4,350 | 4,176 | CC BY-NC-SA 4.0 | `finetune_and_eval` | FT, LLM |
+| `pos/suk` | `pos` | SUK 1.1 without ssj500k | 14,797 | 2,961 | 3,011 | CC BY-SA 4.0 | `finetune_only` | FT, LLM |
+| `pos/janes_tag` | `pos` | Janes-Tag 3.0 | 5,502 | 1,190 | 1,089 | CC BY-SA 4.0 | `finetune_only` | FT, LLM |
+| `pos/ssj_ud` | `pos` | [UD Slovenian-SSJ 2.19](https://github.com/UniversalDependencies/UD_Slovenian-SSJ/tree/r2.19), its own split | 10,903 | 1,250 | 1,282 | CC BY-SA 4.0 | `finetune_only` | FT, LLM |
+| `pos/ssj_ud_2_3` | `pos` | [UD Slovenian-SSJ 2.3](https://github.com/UniversalDependencies/UD_Slovenian-SSJ/tree/r2.3), the SloBERTa papers' split | 6,478 | 734 | 788 | CC BY-NC-SA 4.0 | `finetune_only` | FT, LLM |
+| `sentiment/sentinews` | `sentiment` | SentiNews 1.0, document level | 7,261 | 1,576 | 1,579 | CC BY-SA 4.0 | `finetune_and_eval` | FT, S1, LLM |
+| `sentiment/parlasent` | `sentiment` | ParlaSent 1.0, Slovenian file | 1,825 | 403 | 372 | CC BY-SA 4.0 | `finetune_only` | FT, S1, LLM |
+| `nli/si_nli` | `nli` | [SI-NLI](https://www.clarin.si/repository/xmlui/handle/11356/1707); dev split by premise into val and test | 4,392 | 261 | 286 | CC BY-NC-SA 4.0 | `finetune_only` | FT, S1, LLM |
+| `relation/slorel` | `relation` | [SloREL 1.1](https://www.clarin.si/repository/xmlui/handle/11356/1730), repeats dropped; train silver | 100,651 | 12,648 | 12,664 | CC BY 4.0 | `finetune_only` | FT, GLiNER, S1, LLM |
+| `entity_sentiment/senticoref` | `entity_sentiment` | [SentiCoref 1.0](https://www.clarin.si/repository/xmlui/handle/11356/1285), articles hash-split | 9,648 | 2,312 | 1,871 | CC BY 4.0 | `finetune_only` | FT, S1, LLM |
+| `extractive_qa/squad2_sl` | `extractive_qa` | [SQuAD 2.0, machine-translated](https://www.clarin.si/repository/xmlui/handle/11356/1756); dev split by article | 125,033 | 6,762 | 4,897 | CC BY 4.0 | `finetune_only` | FT, GLiNER, S1, LLM |
+| `keyphrase/sentinews` | `keyphrase` | [SentiNews keyword set](https://www.clarin.si/repository/xmlui/handle/11356/1495); train split into train and val | 5,083 | 905 | 1,519 | CC BY-SA 4.0 | `finetune_only` | FT, GLiNER, LLM |
+| `reading_mc/belebele` | `reading_mc` | [Belebele](https://huggingface.co/datasets/facebook/belebele), `slv_Latn` | — | — | 900 | CC BY-SA 4.0 | `held_out` | S1, LLM |
+| `topic/sib200` | `topic` | [SIB-200](https://huggingface.co/datasets/Davlan/sib200), `slv_Latn` | 701 | 99 | 204 | CC BY-SA 4.0 | `finetune_only` | FT, S1, LLM |
+
+Approaches: FT is an encoder fine-tuned with the family's task head, GLiNER a
+GLiNER model, S1 a System One typed-decision model, and LLM a generative LLM;
+[Task families](data-pipeline.md#task-families) gives how each answers a new
+family. For the older families the column reads the same way: GLiNER answers
+span tasks (`ner`), System One answers a choice among labels or candidate spans
+(not a tag per word), and a fine-tuned head and a generative LLM answer all of
+them. `reading_mc/belebele` has no train split, so no head is fine-tuned on
+it. The LLM evaluation script answers only the `ner` entries so far.
+`pos/ssj_ud` and `pos/ssj_ud_2_3` share sentences with `pos/ssj500k`, so a
+zero-shot score on them from a model trained on ssj500k is not clean.
 
 ### Task abbreviations
 
@@ -323,6 +396,9 @@ encoder is trained on its train split, picked on val and scored on test; see
 - **NLI** — natural language inference
 - **QA** — question answering
 - **MRC** — machine reading comprehension
+- **RE** — relation extraction
+- **KEYPHRASE** — keyphrase extraction
+- **TOPIC** — topic classification
 - **TOKENIZER** — tokenizer / morphology evaluation (lexicon-based, not a downstream IE task)
 
 ## Candidate sources

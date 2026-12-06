@@ -1,6 +1,6 @@
 """Post-hoc MLflow tracking for the task converters.
 
-Shared by every task-family converter backend under `converters/`. After a
+Shared by every task converter backend under `converters/`. After a
 converter writes its selected `<task>/<dataset>` entries, it logs one MLflow
 run per dataset under the `slm4ie/data/tasks` experiment, keyed by a content
 digest of the dataset's split files and upserted (skip unless `force`). One
@@ -53,8 +53,9 @@ def _record_labels(record: dict[str, Any]) -> list[str]:
 
     Handles a top-level `label` (sentiment / NLI / QA / ...) and per-span
     labels (`spans` from the NER family, as `{"label": ...}` dicts or
-    `[start, end, label]` triples), and per-relation labels (`relations` from
-    the relation family). Families without labels (extractive QA, keyphrase)
+    `[start, end, label]` triples), per-relation labels (`relations` from
+    the relation family) and per-word tags (`tags` from the POS family).
+    Families without labels (extractive QA, keyphrase)
     yield nothing; a reading-comprehension choice index counts as its label,
     as a commonsense one does.
 
@@ -80,6 +81,9 @@ def _record_labels(record: dict[str, Any]) -> list[str]:
     for relation in record.get("relations") or []:
         if isinstance(relation, dict) and "label" in relation:
             labels.append(str(relation["label"]))
+
+    # per-word tags
+    labels.extend(str(tag) for tag in record.get("tags") or [])
     return labels
 
 

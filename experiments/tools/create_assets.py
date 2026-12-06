@@ -24,14 +24,15 @@ Every figure takes its size from here, one constant per place on the record
 page, passed as the chart's `figsize`; never a literal or a datachart
 `FIG_SIZE`. The page picks the column from the shape, so a 6.3-inch figure
 under 1.8:1 (`FIG_SIZE.FULL_MEDIUM`, `FULL_TALL`) lands in the 374 px half
-column and the theme's 8-point text renders under the 9-point floor (FIG-005).
+column and datachart's 10.5-point tick labels render under the 9-point floor
+(FIG-005).
 
-    | Constant      | Size (in)  | Column, and how it gets there        | 8 pt renders at |
-    | ------------- | ---------- | ------------------------------------ | --------------- |
-    | `ONE_COLUMN`  | 6.3 x 3.4  | one-column: 1.8:1 or wider, default  | 10.4 pt         |
-    | `HALF_SQUARE` | 3.0 x 3.0  | two-column: narrower than 1.8:1      | 10.4 pt         |
-    | `HALF_TALL`   | 3.0 x 7.2  | two-column: a long list of bars      | 10.4 pt         |
-    | `FULL_WIDTH`  | 8.9 x 4.9  | full-width: `width="full-width"`     | 9.0 pt          |
+    | Constant      | Size (in)  | Column, and how it gets there        | 10.5 pt renders at |
+    | ------------- | ---------- | ------------------------------------ | ------------------ |
+    | `ONE_COLUMN`  | 6.3 x 3.4  | one-column: 1.8:1 or wider, default  | 13.6 pt            |
+    | `HALF_SQUARE` | 3.0 x 3.0  | two-column: narrower than 1.8:1      | 13.6 pt            |
+    | `HALF_TALL`   | 3.0 x 7.2  | two-column: a long list of bars      | 13.6 pt            |
+    | `FULL_WIDTH`  | 8.9 x 4.9  | full-width: `width="full-width"`     | 11.8 pt            |
 """
 
 import json

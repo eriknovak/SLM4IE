@@ -23,7 +23,7 @@ slm4ie = "datachart_themes.slm4ie:theme"
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
-# evaluation needs transformers 5 (Qwen3.5, Gemma 4), which pulls huggingface-hub 2;
+# evaluation pins transformers 5 for slm4ie/finetune/, which pulls huggingface-hub 2;
 # the groups below stay on transformers 4 and hub 0.x, so neither installs beside it
 [tool.uv]
 conflicts = [
@@ -118,7 +118,8 @@ data = [
     "lxml>=6.1.1",                    # TEI and MaCoCu extractors
 ]
 
-# Building the pretraining corpus: scripts/curate_pretraining_corpus.py + slm4ie/data/curate/.
+# Building the pretraining corpus: `prepare_datasets.py curate` + slm4ie/data/curate/.
+# Includes `data`, since the script imports every step at the top.
 #
 # datatrove is installed bare. Its `processing` and `multilingual` extras both
 # pull in fasttext-numpy2-wheel (no Python 3.13 wheel, needs a C++17 compiler)
@@ -126,6 +127,7 @@ data = [
 # declared here instead.
 corpus = [
     {include-group = "tracking"},
+    {include-group = "data"},
     "datatrove>=0.6.0",
     "orjson>=3.9",                    # required by JsonlReader / JsonlWriter
     "tokenizers>=0.20",               # imported by datatrove.pipeline.dedup.__init__
@@ -136,7 +138,7 @@ corpus = [
     "regex>=2024.0",                  # text normalization
     "nltk>=3.8",                      # fallback sentence splitter
     "pyahocorasick>=2.0",             # filters
-    "lingua-language-detector>=2.0.0",  # language stage + leakage diagnostic
+    "lingua-language-detector>=2.0.0",  # language stage
     "numpy>=2.4.3",                   # seeded keep-fraction sampling in curate/spam.py
 ]
 
@@ -144,7 +146,7 @@ corpus = [
 tokenizers = [
     {include-group = "tracking"},
     "tokenizers>=0.20",               # HF BPE / WordPiece trainers + fast runtime
-    "sentencepiece>=0.2.1",           # Unigram (SentencePiece) trainer
+    "sentencepiece>=0.2.2,<0.2.3",    # Unigram (SentencePiece) trainer; 0.2.3 needs protobuf 7
     "transformers>=4.45",             # PreTrainedTokenizerFast export + offsets
     "numpy>=2.4.3",                   # tokenizers/stats.py + evaluate.py
     "protobuf>=6.0",                  # hf_export.py reads the SentencePiece normalizer table
@@ -163,27 +165,28 @@ analysis = [
     "pandas>=2.2",                    # report tables from the MLflow store
     "datachart>=1.0.0",               # publication figures -> figures/*.svg
     "datachart-themes",               # the slm4ie theme (session default via entry point above)
-    "anthropic>=1.6.0",
     "marimo>=0.24.2",
     "pypdf>=5",                       # PDF text for the medical sizing pass
-    "scikit-learn>=1.6",              # TF-IDF + logistic regression domain classifier
+    "scikit-learn>=1.6",              # kpi-coverage-slovenian domain classifier
 ]
 
-# Sentence-embedding features for the supervised domain classifier
-# (slm4ie/data/curate/inspect/supervised.py). Imported lazily: the TF-IDF
-# backend and the gate tables need none of it.
+# Sentence-embedding features for the supervised domain classifier of the
+# kpi-coverage-slovenian analysis. Imported lazily: the TF-IDF backend and the
+# gate tables need none of it.
 embeddings = [
     "sentence-transformers>=3.3",     # multilingual-e5 encoder
     "torch>=2.5",
 ]
 
 # Tokenizing the curated corpus into shards for training projects:
-# scripts/pretokenize_corpus.py + slm4ie/data/pretokenize/. mosaicml-streaming
+# `prepare_datasets.py pretokenize` + slm4ie/data/pretokenize/. Includes `data`,
+# since the script imports every step at the top. mosaicml-streaming
 # stays below 0.11 because 0.13 needs numpy<2.2, which the tokenizers group
 # cannot share; 0.10 writes the same MDS format, so one environment can export
 # tokenizers and convert the corpus.
 pretokenize = [
     {include-group = "tracking"},
+    {include-group = "data"},
     "mosaicml-streaming>=0.10,<0.11", # MDS shard writer and reader
     "pyarrow>=17",                    # Parquet writer
     "datasets>=3.0.0",                # Parquet layout read back as the trainers do
@@ -197,16 +200,12 @@ pretokenize = [
 # Resolved apart from the other HuggingFace groups; see [tool.uv] conflicts.
 evaluation = [
     {include-group = "tracking"},
-    "accelerate>=1.0",                # slm4ie/evaluation/backends/huggingface.py single-GPU device map
-    "bitsandbytes>=0.45",             # slm4ie/evaluation/backends/huggingface.py 4-bit and 8-bit loading
-    "compressed-tensors>=0.12",       # slm4ie/evaluation/backends/huggingface.py Gemma 4 QAT checkpoints
+    "accelerate>=1.0",                # train_gliner.py: GLiNER trains through the transformers Trainer
+    "bitsandbytes>=0.45",             # train_gliner.py 8-bit AdamW, one optimizer for every backbone (D12)
     "flash-linear-attention>=0.6.0",  # Qwen3.5 linear attention in train_gliner.py: 1.8 s a step, 2.6 without
     "gliner>=0.2.30",                 # slm4ie/evaluation/gliner_models.py span models on encoders and decoders
     "numpy>=2.4.3",                   # slm4ie/evaluation/scoring.py document bootstrap
     "optuna>=5.1",                    # slm4ie/finetune/search.py hyperparameter search
-    "torch>=2.5",                     # slm4ie/evaluation/backends/huggingface.py local generation,
-                                      #   slm4ie/finetune/ training loop
-    "transformers>=5.22",             # slm4ie/evaluation/backends/huggingface.py tokenizer and model,
-                                      #   slm4ie/finetune/ encoders and task heads
-    "xgrammar>=0.2.8",                # slm4ie/evaluation/backends/huggingface.py schema-constrained decoding
+    "torch>=2.5",                     # slm4ie/finetune/ training loop
+    "transformers>=5.22",             # slm4ie/finetune/ encoders and task heads
 ]

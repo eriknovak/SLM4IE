@@ -45,8 +45,6 @@ from slm4ie.data.curate.stages.dedup import (  # noqa: E402
     make_exact_config,
 )
 
-pytestmark = pytest.mark.dependency_groups("corpus")
-
 
 class TestExactDedupHelpers:
     """Helpers used by the exact-dedup signature stage."""

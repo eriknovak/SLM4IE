@@ -5,11 +5,6 @@ short: Slovene tokenizer choice
 why: The project must choose its tokenizer before it pretrains its models, since the tokenizer is fixed for the life of a model.
 status: open
 planned:
-  - slug: morph-metrics-slovenian
-    short: New morph metrics
-    title: Do paradigm consistency, stem and ending integrity, corpus-frequency weighting and held-out lexemes separate tokenizers that boundary F1 ranks alike?
-    category: validation
-    builds_on: [morph-gold-slovenian]
   - slug: metric-redundancy-slovenian
     short: Metric redundancy
     title: Which tokenizer metrics carry information the others do not, across the vocabulary sweep?
@@ -50,19 +45,22 @@ Slovene is morphologically rich: a noun inflects for six cases in three numbers,
 
 - **The morphological gold does not decide which tokenizer looks best, but the set of scored forms does.** The stem-ending split of the Sloleks authors and the project's corrected heuristic rank the 24 tokenizers alike [morph-gold-slovenian:F1]. Scoring only the manually checked forms reorders them, because the manual forms hold fewer nouns and the word classes rank the tokenizers apart [morph-gold-slovenian:F2]. Every morph score is therefore reported on the manual forms first, and per word class beside the pooled score.
 - **Figure**: ![Kendall's τ with its bootstrap interval and its bar for every pair of tokenizer rankings: the two golds agree above their bar, the manual and all-forms rankings fall below theirs](morph-gold-slovenian/figures/sweep-rank-agreement-by-ranking-pair.svg)
-- **Unigram cuts closest to the Sloleks morphemes and is the one algorithm still gaining at 128k, while compression improves for every algorithm.** Compression and Morph-Edit-Distance have not levelled off for any of the six algorithms by 128k, and morpheme-boundary F1 still rises there for Unigram alone [morph-gold-slovenian:F3].
+- **Unigram cuts closest to the Sloleks morphemes and is the one algorithm still gaining at 128k, while compression improves for every algorithm.** Compression and Morph-Edit-Distance have not levelled off for any of the six algorithms by 128k, and morpheme-boundary F1 still rises there for Unigram alone [morph-gold-slovenian:F3]. None of four newer morph metrics levels off by 128k either, and they disagree on whether a larger vocabulary helps [morph-metrics-slovenian:F4].
+- **Four newer morph metrics tell apart tokenizers that boundary F1 scores alike, but mostly by repeating boundary F1 across algorithms and vocabulary size within one.** Paradigm consistency, stem integrity, ending integrity and frequency-weighted boundary F1 pass the pre-registered test [morph-metrics-slovenian:F1]. Among tokenizers of one size they rank the algorithms much as boundary F1 does, and within an algorithm they order the sizes as tokens per form does [morph-metrics-slovenian:F2]. They join the sweep report, but whether they add anything is left to the model scores.
+- **Figure**: ![Kendall's τ-b of each of the four candidate metrics with boundary F1 and with tokens per form over 21 tokenizers, all below the 0.9 bar](morph-metrics-slovenian/figures/rank-agreement-by-metric.svg)
 
 ## Threads
 
 - **Trust in the morphological gold**: whether the gold that defines a correct morpheme cut changes which tokenizer looks best — [morph-gold-slovenian:H1], [morph-gold-slovenian:H2]
   - **Standing**: in part, [morph-gold-slovenian:F1], [morph-gold-slovenian:F2]
-- **Vocabulary size**: which metrics still improve as the vocabulary grows, and where each levels off for Slovene — [morph-gold-slovenian:Q1]
-  - **Standing**: in part, [morph-gold-slovenian:F3]
+- **Metrics beyond boundary F1**: whether other morph metrics separate tokenizers that morpheme-boundary F1 scores alike — [morph-metrics-slovenian:H1], [morph-metrics-slovenian:H2], [morph-metrics-slovenian:H3], [morph-metrics-slovenian:H4], [morph-metrics-slovenian:Q2]
+  - **Standing**: in part, [morph-metrics-slovenian:F1], [morph-metrics-slovenian:F2]
+- **Vocabulary size**: which metrics still improve as the vocabulary grows, and where each levels off for Slovene — [morph-gold-slovenian:Q1], [morph-metrics-slovenian:Q1]
+  - **Standing**: in part, [morph-gold-slovenian:F3], [morph-metrics-slovenian:F4]
 
 ## Open
 
-- whether metrics beyond boundary F1 separate tokenizers that it ranks alike — answered by morph-metrics-slovenian
-- whether a band from the bootstrap intervals reads the levelling of a metric better than the quarter rule, which turns changes narrower than the interval into falls or gains — answered by morph-metrics-slovenian
+- whether tokenizers cut lexemes unseen in training worse once seen and unseen forms are matched for length, since unseen words are also cut into more tokens — not yet planned: a follow-up on morph-metrics-slovenian
 - whether the automatic noun rows of Sloleks 3.2 carry errors that move a ranking, since nouns are the class where the manual and the all-forms rankings agree least — not yet planned: an audit of the lexicon
 - which metrics are redundant — answered by metric-redundancy-slovenian
 - whether the morphological algorithms improve once trained on a correct table — answered by morph-table-slovenian

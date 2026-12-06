@@ -13,8 +13,6 @@ from slm4ie.tokenizers.base import (
     covering_alphabet,
 )
 
-pytestmark = pytest.mark.dependency_groups()
-
 
 class _CharTokenizer(BaseTokenizer):
     """Minimal character tokenizer used to exercise BaseTokenizer plumbing."""

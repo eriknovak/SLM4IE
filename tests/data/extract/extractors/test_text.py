@@ -3,12 +3,10 @@
 from pathlib import Path
 from typing import List
 
-import pytest
 
 from slm4ie.data.extract.extractors.text import TextExtractor
 from slm4ie.data.extract.run import _chunk_files
 
-pytestmark = pytest.mark.dependency_groups("data", "tracking")
 
 _TWO_BLOCKS = "Prvi dokument.\nDruga vrstica.\n\nDrugi dokument.\n"
 
@@ -80,12 +78,12 @@ class TestTextExtractorDocIds:
         assert _ids(docs) == ["sl:000000", "sl:000001"]
         assert [d.text for d in docs] == ["Prvi.", "Drugi."]
 
-    def test_serial_and_sharded_ids_are_identical(self, tmp_path: Path) -> None:
+    def test_ids_match_at_one_worker_and_several(self, tmp_path: Path) -> None:
         """Splitting the file list into shards does not change any id.
 
-        The sharded writer splits whole files across workers and
+        At several workers the writer splits whole files across them and
         concatenates the shard outputs in order, so mirroring that split
-        here must reproduce the serial writer's ids exactly.
+        here must reproduce the one-worker ids exactly.
         """
         for name in ("a.txt", "b.txt", "c.txt", "d.txt"):
             (tmp_path / name).write_text(_TWO_BLOCKS, encoding="utf-8")

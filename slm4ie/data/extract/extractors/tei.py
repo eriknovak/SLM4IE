@@ -74,13 +74,13 @@ Example:
 """
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
 from lxml import etree
 
-from slm4ie.data.extract.extractors import FileBasedExtractor, register_extractor
+from slm4ie.data.extract.extractors import BaseExtractor, register_extractor
 from slm4ie.data.extract.metadata_table import MetadataTable
 from slm4ie.data.schema import Annotations, Document, Token, render_sentence
 
@@ -98,12 +98,6 @@ _P_TAG = f"{{{_TEI_NS}}}p"
 _BODY_TAG = f"{{{_TEI_NS}}}body"
 _U_TAG = f"{{{_TEI_NS}}}u"
 
-#: Files larger than this are parsed with a memory-bounded streaming
-#: reader instead of a full in-memory DOM. GigaFida contains whole-
-#: document segments up to hundreds of MB; an `etree.parse` DOM of such
-#: a file is ~10-15x its size, which OOMs the extractor under parallel
-#: sharding. Smaller files keep the faster full-DOM path.
-_LARGE_FILE_BYTES = 64 * 1024 * 1024
 _NAME_TAG = f"{{{_TEI_NS}}}name"
 _XML_ID = f"{{{_XML_NS}}}id"
 
@@ -302,14 +296,14 @@ def _extract_tokens_from_sentence(
 
 
 def _build_document(
-    s_elems: list["etree._Element"],
+    sentences: Iterable[list[Token]],
     doc_id: str,
     source: str,
     domain: str,
     metadata: dict[str, Any] | None = None,
     native_id: str | None = None,
 ) -> Document | None:
-    """Combine `<s>` siblings into one document-level Document.
+    """Combine sentences' tokens into one document-level Document.
 
     Sentence texts are reconstructed from each sentence's tokens,
     honouring `Token.space_after` (derived from the TEI `join`
@@ -318,8 +312,8 @@ def _build_document(
     `[start, end]` token-index spans for every contained sentence.
 
     Args:
-        s_elems: The `<s>` elements
-            that constitute this document, in reading order.
+        sentences: The tokens of each `<s>` that constitutes this
+            document, in reading order; a sentence may be empty.
         doc_id: Identifier for the resulting Document.
         source: Dataset key.
         domain: Domain label.
@@ -333,7 +327,7 @@ def _build_document(
 
     Returns:
         One Document, or `None` when every
-            `<s>` element parsed to zero tokens.
+            sentence has zero tokens.
     """
     # aggregate the sentences
     sentence_texts: list[str] = []
@@ -341,8 +335,7 @@ def _build_document(
     spans: list[list[int]] = []
     cursor = 0
 
-    for s_elem in s_elems:
-        tokens = _extract_tokens_from_sentence(s_elem)
+    for tokens in sentences:
         if not tokens:
             continue
         sentence_texts.append(render_sentence(tokens))
@@ -373,82 +366,46 @@ def _stream_per_file_document(
     source: str,
     domain: str,
     metadata: dict[str, Any] | None = None,
-) -> tuple[Document | None, bool]:
-    """Stream-aggregate a large per-file annotated TEI into one Document.
+) -> Document | None:
+    """Stream-aggregate a per-file annotated TEI into one Document.
 
     Reads `<s>` elements via `etree.iterparse` (with `huge_tree`) and
-    clears each one immediately after extracting its tokens, so peak
-    memory tracks the accumulated token list rather than a full DOM.
-    The result is identical to `_parse_annotated_per_file` for the
-    per-file case: iterparse emits `<s>` end events in document order,
-    the same order `root.iter` yields them.
+    clears each one right after extracting its tokens, so peak memory
+    tracks the accumulated token list rather than a full DOM: GigaFida
+    ships segments of hundreds of MB, whose DOM is 10-15x their size.
 
-    The function only handles the per-file annotated structure (no
-    `<u>`). It detects an utterance- or plain-structured file and signals
-    the caller to fall back to the full-DOM path: if the first `<s>` is
-    wrapped in a `<u>`, or if the file has no `<s>` at all.
+    Only the per-file annotated structure (no `<u>`) is handled. It
+    returns `None` for the caller to parse the full DOM when the first
+    `<s>` has a `<u>` ancestor, or when no `<s>` holds a token (a plain
+    or empty file).
 
     Args:
-        filepath: Path to the large TEI XML file.
+        filepath: Path to the TEI XML file.
         doc_id: Identifier for the produced Document.
         source: Dataset key.
         domain: Domain label.
         metadata: Per-file metadata table fields.
 
     Returns:
-        `(document, handled)`. When
-            `handled` is True the streaming path applies: `document` is
-            the aggregated Document, or `None` if every `<s>` parsed to
-            zero tokens. When `handled` is False the file is not
-            per-file annotated and the caller must use the full-DOM path.
+        The aggregated Document, or `None` when the file needs the full DOM.
+
+    Raises:
+        etree.XMLSyntaxError: If the file is not well-formed XML.
     """
-    # stream the sentences
-    sentence_texts: list[str] = []
-    flat_tokens: list[Token] = []
-    spans: list[list[int]] = []
-    cursor = 0
-    saw_sentence = False
 
-    context = etree.iterparse(str(filepath), events=("end",), tag=_S_TAG, huge_tree=True)
-    for _, s_elem in context:
-        if not saw_sentence:
-            saw_sentence = True
-            parent = s_elem.getparent()
-            if parent is not None and parent.tag == _U_TAG:
-                # utterance-structured: the caller falls back to the full-DOM path
-                return None, False
+    def sentences() -> Iterator[list[Token]]:
+        context = etree.iterparse(str(filepath), events=("end",), tag=_S_TAG, huge_tree=True)
+        for index, (_, s_elem) in enumerate(context):
+            # an utterance file (`<u>`, often via `<seg>`) yields nothing, so the caller uses the DOM
+            if index == 0 and next(s_elem.iterancestors(_U_TAG), None) is not None:
+                return
+            yield _extract_tokens_from_sentence(s_elem)
+            # free the parsed sentence so the tree never outgrows one sentence
+            s_elem.clear()
+            while s_elem.getprevious() is not None:
+                del s_elem.getparent()[0]
 
-        tokens = _extract_tokens_from_sentence(s_elem)
-        if tokens:
-            sentence_texts.append(render_sentence(tokens))
-            start = cursor
-            flat_tokens.extend(tokens)
-            cursor += len(tokens)
-            spans.append([start, cursor - 1])
-
-        # free the parsed sentence so the tree never outgrows one sentence
-        s_elem.clear()
-        while s_elem.getprevious() is not None:
-            del s_elem.getparent()[0]
-
-    if not saw_sentence:
-        # no <s> at all: plain or empty, the caller decides
-        return None, False
-
-    if not flat_tokens:
-        return None, True
-
-    # build the document
-    annotations = Annotations(tokens=flat_tokens, sentences=spans)
-    document = Document(
-        text="\n".join(sentence_texts),
-        source=source,
-        domain=domain,
-        doc_id=doc_id,
-        metadata=dict(metadata) if metadata else {},
-        annotations=annotations,
-    )
-    return document, True
+    return _build_document(sentences(), doc_id, source, domain, metadata)
 
 
 def _utterance_metadata(u_elem: "etree._Element") -> dict[str, Any]:
@@ -500,11 +457,10 @@ def _parse_annotated_with_utterances(
     # build one document per utterance
     base: dict[str, Any] = dict(extra_metadata) if extra_metadata else {}
     for u_elem in root.iter(_U_TAG):
-        s_elems = list(u_elem.iter(_S_TAG))
         native_id = u_elem.get(_XML_ID)
         merged = {**base, **_utterance_metadata(u_elem)}
         doc = _build_document(
-            s_elems=s_elems,
+            sentences=(_extract_tokens_from_sentence(s_elem) for s_elem in u_elem.iter(_S_TAG)),
             doc_id=native_id or "",
             source=source,
             domain=domain,
@@ -513,43 +469,6 @@ def _parse_annotated_with_utterances(
         )
         if doc is not None:
             yield doc
-
-
-def _parse_annotated_per_file(
-    root: "etree._Element",
-    source: str,
-    domain: str,
-    doc_id: str,
-    extra_metadata: dict[str, Any] | None = None,
-) -> Iterator[Document]:
-    """Yield exactly one Document by aggregating every `<s>` in *root*.
-
-    Used when an annotated TEI file has no `<u>` elements (e.g.
-    KAS). `doc_id` is supplied by the caller (typically the
-    source filename's stem).
-
-    Args:
-        root: Parsed XML root element.
-        source: Dataset key.
-        domain: Domain label.
-        doc_id: Identifier for the single produced Document.
-        extra_metadata: Per-file fields
-            from `MetadataTable`, copied onto the produced Document.
-
-    Yields:
-        One document per file, or nothing if the file had
-            no token-bearing sentences.
-    """
-    s_elems = list(root.iter(_S_TAG))
-    doc = _build_document(
-        s_elems=s_elems,
-        doc_id=doc_id,
-        source=source,
-        domain=domain,
-        metadata=extra_metadata,
-    )
-    if doc is not None:
-        yield doc
 
 
 def _parse_plain(
@@ -602,7 +521,7 @@ def _parse_plain(
 # ===============================
 
 
-class TeiExtractor(FileBasedExtractor):
+class TeiExtractor(BaseExtractor):
     """Extracts Documents from TEI XML files.
 
     For annotated TEI (containing `<w>` word elements), the
@@ -617,7 +536,7 @@ class TeiExtractor(FileBasedExtractor):
 
     Plain TEI (no `<w>`) keeps the per-`<p>` Document behavior
     used by Janes-Forum/Blog/News (currently disabled in the
-    download catalogue but supported).
+    dataset catalog but supported).
     """
 
     def iter_input_files(self, input_dir: Path) -> list[Path]:
@@ -658,38 +577,23 @@ class TeiExtractor(FileBasedExtractor):
         for filepath in files:
             extra = table.get_for_path(filepath) if table else {}
 
-            # stream large files: a multi-GB DOM would OOM the extractor under sharding
-            # (utterance and plain files are never large; they fall through to the DOM path)
+            # stream a per-file annotated document; utterance and plain files need the DOM
             try:
-                is_large = filepath.stat().st_size > _LARGE_FILE_BYTES
-            except OSError:
-                is_large = False
-            if is_large:
-                doc, handled = _stream_per_file_document(filepath, filepath.stem, source, domain, extra)
-                if handled:
-                    if doc is not None:
-                        yield doc
+                doc = _stream_per_file_document(filepath, filepath.stem, source, domain, extra)
+                if doc is not None:
+                    yield doc
                     continue
-
-            # parse the full DOM
-            try:
                 tree = etree.parse(str(filepath))
             except etree.XMLSyntaxError as exc:
                 logger.warning("Skipping %s — parse error: %s", filepath, exc)
                 continue
 
+            # plain without <w>, else one document per <u>
             root = tree.getroot()
-            is_annotated = root.find(f".//{_W_TAG}") is not None
-
-            if not is_annotated:
+            if root.find(f".//{_W_TAG}") is None:
                 yield from _parse_plain(root, source, domain, extra)
-                continue
-
-            # annotated: group by <u> when present, else one document per file
-            if root.find(f".//{_U_TAG}") is not None:
-                yield from _parse_annotated_with_utterances(root, source, domain, extra)
             else:
-                yield from _parse_annotated_per_file(root, source, domain, doc_id=filepath.stem, extra_metadata=extra)
+                yield from _parse_annotated_with_utterances(root, source, domain, extra)
 
 
 register_extractor("tei", TeiExtractor)

@@ -1,6 +1,6 @@
 """Scores for the task registry: spans, tags, labels, choices, relations, answer strings and keyphrases.
 
-Each task family has one public scorer, found by `scorer_for(family)`, that
+Each task family has one public scorer, which a fine-tuned head names, that
 takes the examples of one split and one prediction per example, aligned by
 position, and returns named scores in [0, 1]. Any approach (a fine-tuned head,
 a zero-shot backend) is scored the same way once it answers in the family's
@@ -40,8 +40,6 @@ replacement, since spans in one document are not independent; the paired
 variant redraws the same documents for two systems and keeps the difference.
 """
 
-import functools
-import inspect
 import unicodedata
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -595,51 +593,6 @@ def score_keyphrases(examples: Sequence[Mapping[str, Any]], predictions: Sequenc
 
     scores = {key: _mean(values) for key, values in by_cutoff.items()}
     return scores | {"gold_in_text": in_text / n_gold if n_gold else 0.0}
-
-
-# the scorer of each task family, by the shape its predictions take
-FAMILY_SCORERS: dict[str, Scorer] = {
-    "ner": score_spans,
-    "pos": score_tags,
-    **dict.fromkeys(("sentiment", "nli", "qa", "coref", "wsd", "entity_sentiment", "topic"), score_labels),
-    **dict.fromkeys(("commonsense", "reading_mc"), score_choices),
-    "relation": score_relations,
-    "extractive_qa": score_extractive_qa,
-    "keyphrase": score_keyphrases,
-}
-
-
-def scorer_for(family: str, **options: Any) -> Scorer:
-    """Return the scorer of a task family.
-
-    Args:
-        family: The task family, the first part of a registry key.
-        **options: Keyword arguments bound into the scorer, for a scorer that
-            takes a setting beside the examples and predictions, such as
-            `gold_entities` for `relation`.
-
-    Returns:
-        A function `(examples, predictions) -> dict[str, float]`; the family's
-        scorer itself when no option is given.
-
-    Raises:
-        KeyError: If the family has no scorer.
-        ValueError: If the family's scorer needs a setting that `options` does not give.
-    """
-    if family not in FAMILY_SCORERS:
-        raise KeyError(f"task family '{family}' has no scorer; families with one: {sorted(FAMILY_SCORERS)}")
-    scorer = FAMILY_SCORERS[family]
-
-    # a keyword-only parameter with no default is a setting the caller must give
-    required = [
-        name
-        for name, parameter in inspect.signature(scorer).parameters.items()
-        if parameter.kind is inspect.Parameter.KEYWORD_ONLY and parameter.default is inspect.Parameter.empty
-    ]
-    missing = [name for name in required if name not in options]
-    if missing:
-        raise ValueError(f"the scorer of task family '{family}' needs the option(s) {missing}; got {sorted(options)}")
-    return functools.partial(scorer, **options) if options else scorer
 
 
 # ===============================

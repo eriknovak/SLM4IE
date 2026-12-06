@@ -1,0 +1,32 @@
+# lexicons.yaml — Tokenizer-quality evaluation corpus.
+#
+# Pipeline: prepare_datasets.py lexicons  raw/<key>/ -> lexicons/<key>.jsonl.gz
+#
+# Top-level keys:
+#   input_dir    Root of raw downloads (datasets.yaml's roots.raw).
+#   output_dir   Root for tokenizer-eval outputs.
+#   datasets     Dataset keys to convert (see Notes: datasets).
+#   workers      Optional; the process pool of the step. memory_per_worker_gb: peak
+#                memory of one worker in GB (positive number; absent assumes 8 GB and
+#                the run logs it).
+#
+# Notes:
+#   datasets     Each key must (1) be declared in configs/data/datasets.yaml
+#     (so its raw download dir resolves via `output_dir`) and (2) have a lexicon module
+#     registered in slm4ie/data/lexicons/run.py. Lexicon-derived corpora
+#     (Sloleks 3.1, its word relations and its stem-ending split) and the
+#     Slovene MorphScore v2 items; they measure tokenizer quality (compression
+#     ratio, fertility, OOV rate, morphological coverage) and never enter the
+#     pretraining corpus.
+#
+# Selection: pass dataset keys positionally, or --all.
+
+input_dir: ./data/raw
+output_dir: ./data/lexicons
+
+# --- Datasets -----------------------------------------------------------
+datasets:
+  - sloleks
+  - sloleks_relations
+  - sloleks_inflection
+  - morphscore_slovenian

@@ -8,8 +8,6 @@ import pytest
 
 from slm4ie.data.tasks.splits import all_outputs_exist, iter_jsonl, write_jsonl_splits
 
-pytestmark = pytest.mark.dependency_groups()
-
 
 def _failing_examples() -> Iterator[tuple[str, dict[str, Any]]]:
     """Yield two examples, then raise."""

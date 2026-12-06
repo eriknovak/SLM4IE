@@ -7,7 +7,7 @@ handles the common Slovene stem alternations (palatalization/sibilarization and
 the fleeting "polglasnik" vowel). The result is a `MorphLexicon` that serves two
 roles: a morpheme table consumed by the morphological tokenizers
 (`morph_bpe`, `morph_piece`) and the silver-gold reference consumed by the morph
-metrics (`morph_score`, `morph_edit_distance`, `morph_consistency_score`).
+metrics (`morph_form_stats`, `morph_consistency_over`).
 
 The segmentation is inflectional only — derivation, prefixation and compounding
 are out of scope — and the alignment is heuristic, so treat the morph metrics as
@@ -355,8 +355,8 @@ def build_morph_lexicon(sloleks_path: Path, *, min_stem_len: int = 2) -> MorphLe
     """Build a morpheme lexicon from a converted Sloleks JSONL(.gz) file.
 
     Args:
-        sloleks_path: Path to `tokenization/sloleks.jsonl.gz` as
-            produced by `slm4ie/data/tokenization/run.py`.
+        sloleks_path: Path to `lexicons/sloleks.jsonl.gz` as
+            produced by `slm4ie/data/lexicons/run.py`.
         min_stem_len: Minimum stem length for a reliable split.
 
     Returns:
@@ -394,7 +394,7 @@ def build_derivational_lexicon(path: Path) -> MorphLexicon:
     """Build a derivational morpheme lexicon from a word-relations JSONL.
 
     Reads the `sloleks_relations` JSONL produced by
-    `slm4ie/data/tokenization/run.py`, where each record carries a derived
+    `slm4ie/data/lexicons/run.py`, where each record carries a derived
     `lemma` and its `morphemes` already split on the resource's underscore
     decomposition. Unlike `build_morph_lexicon`, no heuristic alignment runs:
     the boundaries are taken as given. The keyed form is the lemma itself, so
@@ -451,7 +451,7 @@ def build_derivational_lexicon(path: Path) -> MorphLexicon:
 def build_inflection_lexicon(path: Path) -> MorphLexicon:
     """Build the inflectional gold from the Sloleks stem-ending split.
 
-    Reads `tokenization/sloleks_inflection.jsonl.gz`, whose forms are already
+    Reads `lexicons/sloleks_inflection.jsonl.gz`, whose forms are already
     cut into the paradigm stem and the ending, so no alignment runs. A form
     that two lexemes split differently has no single gold cut and is dropped;
     it is counted in `collisions`. A form with a zero ending is kept whole. A

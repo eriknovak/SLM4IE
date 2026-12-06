@@ -10,14 +10,11 @@ from lxml import etree
 from slm4ie.data.extract.extractors.tei import (
     TeiExtractor,
     _mte_to_upos,
-    _parse_annotated_per_file,
     _parse_ana,
     _parse_msd,
     _stream_per_file_document,
 )
-import slm4ie.data.extract.extractors.tei as tei_module
 
-pytestmark = pytest.mark.dependency_groups("data")
 
 # parlamint_si / siParl style — annotated TEI wrapping each speech in
 # a <u> element. Two utterances by different speakers, each carrying
@@ -51,6 +48,13 @@ _UTTERANCE_TEI = """\
   </text>
 </TEI>
 """
+
+# ParlaMint / siParl as shipped: each <u> wraps its sentences in <seg>.
+_SEG_UTTERANCE_TEI = (
+    _UTTERANCE_TEI.replace('ana="#regular">', 'ana="#regular"><seg>')
+    .replace("</u>", "</seg></u>")
+    .replace('<u xml:id="u2" who="#speakerB">', '<u xml:id="u2" who="#speakerB"><seg>')
+)
 
 # kas style — annotated TEI with no <u> elements (scientific monographs,
 # not parliamentary). One Document per file should fall out of the
@@ -636,61 +640,56 @@ class TestParsePlainBodyScoped:
         assert all("HEADER COPYRIGHT" not in t for t in texts)
 
 
-class TestStreamingLargeFile:
-    """Memory-bounded streaming path for large files must match full-DOM."""
+class TestStreamingParser:
+    """Per-file documents are streamed; utterance and plain files fall back to the DOM."""
 
-    def test_streaming_matches_full_dom_per_file(self, tmp_path: Path) -> None:
-        """Streamed per-file Document equals the full-DOM Document."""
+    def test_streaming_aggregates_every_sentence(self, tmp_path: Path) -> None:
+        """The streamed per-file Document spans every `<s>` of the file."""
         f = tmp_path / "kas.xml"
         f.write_text(_KAS_TEI, encoding="utf-8")
 
-        root = etree.parse(str(f)).getroot()
-        full = list(_parse_annotated_per_file(root, "kas", "academic", doc_id="kas", extra_metadata={}))
-        doc, handled = _stream_per_file_document(f, "kas", "kas", "academic", {})
+        n_sentences = sum(1 for _ in etree.parse(str(f)).getroot().iter("{http://www.tei-c.org/ns/1.0}s"))
+        doc = _stream_per_file_document(f, "kas", "kas", "academic", {})
 
-        assert handled is True
         assert doc is not None
-        assert len(full) == 1
-        assert doc.to_jsonl_line() == full[0].to_jsonl_line()
-        assert doc.to_annotation_line() == full[0].to_annotation_line()
+        assert doc.doc_id == "kas"
+        assert doc.annotations is not None
+        assert len(doc.annotations.sentences) == n_sentences
 
     def test_streaming_aborts_on_utterance(self, tmp_path: Path) -> None:
-        """An utterance-structured file signals fall-back (handled=False)."""
+        """An utterance-structured file asks for the DOM parser (None)."""
         f = tmp_path / "u.xml"
         f.write_text(_UTTERANCE_TEI, encoding="utf-8")
-        doc, handled = _stream_per_file_document(f, "u", "parl", "parl", {})
-        assert handled is False
-        assert doc is None
+        assert _stream_per_file_document(f, "u", "parl", "parl", {}) is None
 
     def test_streaming_aborts_on_plain(self, tmp_path: Path) -> None:
-        """A plain file (no <s>) signals fall-back (handled=False)."""
+        """A plain file (no <s>) asks for the DOM parser (None)."""
         f = tmp_path / "p.xml"
         f.write_text(_PLAIN_TEI, encoding="utf-8")
-        doc, handled = _stream_per_file_document(f, "p", "x", "y", {})
-        assert handled is False
+        assert _stream_per_file_document(f, "p", "x", "y", {}) is None
 
-    def test_large_gate_streaming_equiv_per_file(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Routing a per-file dataset through the large-file gate is identical."""
+    def test_each_structure_routes_to_its_parser(self, tmp_path: Path) -> None:
+        """One directory with a per-file, an utterance and a plain file yields each file's documents."""
         d = tmp_path / "ds"
         d.mkdir()
-        (d / "kas.xml").write_text(_KAS_TEI, encoding="utf-8")
-        ext = TeiExtractor()
+        (d / "a_kas.xml").write_text(_KAS_TEI, encoding="utf-8")
+        (d / "b_u.xml").write_text(_UTTERANCE_TEI, encoding="utf-8")
+        (d / "c_plain.xml").write_text(_PLAIN_TEI, encoding="utf-8")
 
-        normal = [(x.to_jsonl_line(), x.to_annotation_line()) for x in ext.extract(d, "kas", "academic")]
-        monkeypatch.setattr(tei_module, "_LARGE_FILE_BYTES", 0)
-        streamed = [(x.to_jsonl_line(), x.to_annotation_line()) for x in ext.extract(d, "kas", "academic")]
-        assert streamed == normal
-        assert len(normal) == 1
+        docs = list(TeiExtractor().extract(d, "mixed", "mixed"))
 
-    def test_large_gate_utterance_fallback(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        """A large utterance file falls back and yields the same documents."""
+        assert docs[0].doc_id == "a_kas"
+        assert [x.doc_id for x in docs[1:3]] == ["u1", "u2"]
+        assert docs[3:] and all(x.annotations is None for x in docs[3:])
+
+    def test_utterance_nested_in_seg_yields_one_document_per_utterance(self, tmp_path: Path) -> None:
+        """A `<u><seg><s>` file, as ParlaMint and siParl ship it, still yields one Document per `<u>`."""
         d = tmp_path / "ds"
         d.mkdir()
-        (d / "u.xml").write_text(_UTTERANCE_TEI, encoding="utf-8")
-        ext = TeiExtractor()
+        (d / "session.xml").write_text(_SEG_UTTERANCE_TEI, encoding="utf-8")
+        assert _SEG_UTTERANCE_TEI.count("<seg>") == 2
 
-        normal = [x.to_jsonl_line() for x in ext.extract(d, "parl", "parl")]
-        monkeypatch.setattr(tei_module, "_LARGE_FILE_BYTES", 0)
-        streamed = [x.to_jsonl_line() for x in ext.extract(d, "parl", "parl")]
-        assert streamed == normal
-        assert len(normal) == 2
+        docs = list(TeiExtractor().extract(d, "parl", "parl"))
+
+        assert [x.doc_id for x in docs] == ["u1", "u2"]
+        assert [x.metadata.get("who") for x in docs] == ["#speakerA", "#speakerB"]

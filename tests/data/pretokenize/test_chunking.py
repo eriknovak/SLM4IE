@@ -4,8 +4,6 @@ import pytest
 
 from slm4ie.data.pretokenize.chunking import chunk_document, split_sentences
 
-pytestmark = pytest.mark.dependency_groups("pretokenize")
-
 
 def _flatten(chunks: list[list[int]]) -> list[int]:
     """Concatenate chunks into one id list.

@@ -1,17 +1,9 @@
-"""Tests for slm4ie.evaluation.backends.base and the backend registry."""
+"""Tests for slm4ie.evaluation.backends.base."""
 
 import pytest
 
-from slm4ie.evaluation.backends import (
-    ChatBackend,
-    ChatResult,
-    available_backends,
-    fold_system_turn,
-    get_backend,
-    strip_think,
-)
+from slm4ie.evaluation.backends.base import ChatBackend, ChatResult, fold_system_turn, strip_think
 
-pytestmark = pytest.mark.dependency_groups()
 
 # ===============================
 # Test Data
@@ -46,7 +38,7 @@ def test_strip_think_keeps_only_the_answer(raw, expected):
 
 
 # ===============================
-# ChatBackend and the registry
+# ChatBackend
 # ===============================
 
 
@@ -58,30 +50,6 @@ def test_chat_strips_reasoning_and_reports_counts():
     assert (result.input_tokens, result.output_tokens) == (7, 3)
     assert result.seconds >= 0
     assert (result.cache_write_tokens, result.cache_read_tokens, result.cost_usd) == (0, 0, None)
-
-
-def test_peak_gpu_memory_is_none_by_default():
-    """Peak gpu memory is none by default."""
-    assert FakeBackend("m").peak_gpu_memory_bytes() is None
-
-
-def test_registry_lists_the_three_backends():
-    """Registry lists the three backends."""
-    assert available_backends() == ["claude", "transformers", "vllm"]
-
-
-def test_get_backend_builds_by_name_with_options():
-    """Get backend builds by name with options."""
-    backend = get_backend("vllm", "gemma4-12b", url="http://host:1/")
-
-    assert backend.model == "gemma4-12b"
-    assert backend.url == "http://host:1"
-
-
-def test_get_backend_rejects_an_unknown_name():
-    """Get backend rejects an unknown name."""
-    with pytest.raises(KeyError, match="nope"):
-        get_backend("nope", "m")
 
 
 # ===============================

@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Any
 
 from slm4ie.tokenizers.base import BaseTokenizer, TrainContext, keep_alphabet
-from slm4ie.tokenizers.registry import register_tokenizer
 
 # ===============================
 # Defaults
@@ -65,7 +64,6 @@ def chunk_line(line: str, max_bytes: int = MAX_SENTENCE_BYTES) -> Iterator[str]:
 # ===============================
 
 
-@register_tokenizer("unigram")
 class UnigramTokenizer(BaseTokenizer):
     """Unigram tokenizer backed by SentencePiece.
 

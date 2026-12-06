@@ -9,10 +9,11 @@
 #   mlflow       Tracking for task conversion (see Notes: mlflow).
 #   workers      Optional; the process pool of the step. memory_per_worker_gb: peak
 #                memory of one worker in GB (positive number; absent assumes 8 GB and
-#                the run logs it). max_items_per_worker: items a worker handles before
-#                it is replaced (positive integer; absent keeps workers for the run).
+#                the run logs it).
 #   converters   Default converter backend per task family.
 #   entries      Map of <task>/<dataset> -> entry spec. The key IS the output dir.
+#   collections  Optional; map of collection name -> list of entry keys. A key
+#                that is not an entry fails loading. One entry may sit in several.
 #
 # Entry fields:
 #   role         finetune_and_eval | held_out | finetune_only — enforces
@@ -25,7 +26,7 @@
 #                exclude (catalog keys whose documents are dropped by doc_id;
 #                extracted only). A finetune_and_eval entry and a held_out or
 #                finetune_only entry of one task may not share a key, nor may
-#                one side's key contain (download.yaml `contains`) the other's
+#                one side's key contain (datasets.yaml `contains`) the other's
 #                unless excluded; the registry fails to load otherwise.
 #                Optional annotated_in (catalog keys whose annotations mark
 #                which documents carry the layer: only doc_ids with entity
@@ -40,7 +41,6 @@
 #   splits       Split name -> output filename.
 #   labels       Label set for the task; required except for the label-free
 #                families `extractive_qa` and `keyphrase`.
-#   suite        Parent benchmark suite, or null.
 #   language     ISO language code.
 #   license      Dataset license identifier.
 #
@@ -52,7 +52,7 @@
 #     per-split row counts + label distribution as metrics, a
 #     label_distribution.json artifact, and the dataset as a `produced` input.
 #
-# Selection: pass <task>/<dataset> entry keys positionally, or --all.
+# Selection: pass <task>/<dataset> entry keys positionally, --all, or --collection NAME.
 
 # Roots for resolving source paths and writing output.
 roots:
@@ -74,15 +74,14 @@ converters:
   nli: superglue
   qa: superglue
   coref: superglue
-  wsd: superglue
   commonsense: superglue
-  # converters not built yet; the loader does not resolve a name until a run
-  relation: relation
-  entity_sentiment: entity_sentiment
-  extractive_qa: extractive_qa
-  keyphrase: keyphrase
-  reading_mc: reading_mc
-  topic: topic
+  # the families of #76: each has one source so far, read by its own converter
+  relation: slorel
+  entity_sentiment: senticoref
+  extractive_qa: squad2_sl
+  keyphrase: sentinews_keyphrase
+  reading_mc: belebele
+  topic: sib200
 
 # Per <task>/<dataset> entries. The key IS the directory under tasks/.
 entries:
@@ -93,7 +92,6 @@ entries:
     source: { kind: extracted, keys: [ssj500k], annotated_in: [suk] }
     splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [PER, LOC, ORG, MISC, DERIV-PER]
-    suite: null
     language: sl
     license: cc-by-sa-4.0
 
@@ -103,7 +101,6 @@ entries:
     source: { kind: extracted, keys: [suk], exclude: [ssj500k] }
     splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [PER, LOC, ORG, MISC, DERIV-PER]
-    suite: null
     language: sl
     license: cc-by-sa-4.0
 
@@ -112,7 +109,6 @@ entries:
     source: { kind: extracted, keys: [janes_tag] }
     splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [PER, LOC, ORG, MISC, DERIV-PER]
-    suite: null
     language: sl
     license: cc-by-sa-4.0
 
@@ -125,7 +121,6 @@ entries:
     # the paper's single-topic-out split: US Election 2020 is the test topic
     split_on: { field: topic, values: { test: [us_election_2020] }, otherwise: [train, val] }
     labels: [PER, ORG, LOC, EVT, PRO]
-    suite: null
     language: sl
     license: research-only
 
@@ -134,7 +129,6 @@ entries:
     source: { kind: extracted, keys: [ssj500k] }
     splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [ADJ, ADP, ADV, AUX, CCONJ, DET, INTJ, NOUN, NUM, PART, PRON, PROPN, PUNCT, SCONJ, SYM, VERB, X]
-    suite: null
     language: sl
     license: cc-by-sa-4.0
 
@@ -144,7 +138,6 @@ entries:
     source: { kind: extracted, keys: [suk], exclude: [ssj500k] }
     splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [ADJ, ADP, ADV, AUX, CCONJ, DET, INTJ, NOUN, NUM, PART, PRON, PROPN, PUNCT, SCONJ, SYM, VERB, X]
-    suite: null
     language: sl
     license: cc-by-sa-4.0
 
@@ -153,9 +146,29 @@ entries:
     source: { kind: extracted, keys: [janes_tag] }
     splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [ADJ, ADP, ADV, AUX, CCONJ, DET, INTJ, NOUN, NUM, PART, PRON, PROPN, PUNCT, SCONJ, SYM, VERB, X]
-    suite: null
     language: sl
     license: cc-by-sa-4.0
+
+  pos/ssj_ud:
+    role: finetune_only
+    # the treebank's own split; its sentences overlap pos/ssj500k's, so compare
+    # fine-tuned scores here, not zero-shot ones from a model trained on ssj500k
+    source: { kind: raw, keys: [ssj_ud] }
+    converter: conllu
+    splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
+    labels: [ADJ, ADP, ADV, AUX, CCONJ, DET, INTJ, NOUN, NUM, PART, PRON, PROPN, PUNCT, SCONJ, SYM, VERB, X]
+    language: sl
+    license: cc-by-sa-4.0
+
+  pos/ssj_ud_2_3:
+    role: finetune_only
+    # UD 2.3, the split the SloBERTa papers report on (6,478 / 734 / 788 sentences)
+    source: { kind: raw, keys: [ssj_ud_2_3] }
+    converter: conllu
+    splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
+    labels: [ADJ, ADP, ADV, AUX, CCONJ, DET, INTJ, NOUN, NUM, PART, PRON, PROPN, PUNCT, SCONJ, SYM, VERB, X]
+    language: sl
+    license: cc-by-nc-sa-4.0
 
   sentiment/sentinews:
     role: finetune_and_eval
@@ -168,7 +181,6 @@ entries:
       exclude_doc_ids: ["192", "351", "349", "1780", "1481", "3459", "7188", "8731", "9069", "9516", "10175"]
     splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [negative, neutral, positive]
-    suite: null
     language: sl
     license: cc-by-sa-4.0
 
@@ -177,70 +189,179 @@ entries:
     source: { kind: extracted, keys: [parlasent] }
     splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [negative, neutral, positive]
-    suite: null
+    language: sl
+    license: cc-by-sa-4.0
+
+  # --- Natural-language inference ----------------------------------------
+  nli/si_nli:
+    role: finetune_only
+    # the test labels are hidden behind SloBENCH: source train stays train, and
+    # source dev is hash-split by premise into val and test
+    source: { kind: raw, keys: [si_nli] }
+    converter: si_nli
+    splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
+    labels: [entailment, neutral, contradiction]
+    language: sl
+    license: cc-by-nc-sa-4.0
+
+  # --- Relations and entity sentiment ------------------------------------
+  relation/slorel:
+    role: finetune_only
+    # SloREL 1.1's published split; train is labelled semi-automatically, so its
+    # scores measure agreement with silver labels. Its train and validation files
+    # hold every sentence twice; a sentence repeating an earlier one of its split
+    # is dropped (100,651 / 12,648 / 12,664 sentences left). The published split
+    # still shares texts: 178 val and 175 test sentences also stand in train,
+    # and 58 test sentences in val. The 24ur news part has no
+    # relations and is not read. Each mention keeps its WikiData id (kb_id); P0,
+    # SloREL's no-relation pair, is dropped. Labels are WikiData properties:
+    # P17 country, P19 place of birth, P20 place of death, P22 father, P25 mother,
+    # P27 country of citizenship, P31 instance of, P39 position held, P40 child,
+    # P50 author, P106 occupation, P131 located in the administrative territorial
+    # entity, P136 genre, P138 named after, P140 religion or worldview, P150
+    # contains the administrative territorial entity, P155 follows, P156 followed
+    # by, P172 ethnic group, P276 location, P279 subclass of, P361 part of, P463
+    # member of, P527 has part(s), P607 participated in conflict, P641 sport,
+    # P1001 applies to jurisdiction, P3373 sibling, P3450 sports season of league
+    # or competition.
+    source: { kind: raw, keys: [slorel] }
+    splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
+    labels: [P17, P19, P20, P22, P25, P27, P31, P39, P40, P50, P106, P131, P136, P138, P140, P150,
+             P155, P156, P172, P276, P279, P361, P463, P527, P607, P641, P1001, P3373, P3450]
+    language: sl
+    license: cc-by-4.0
+
+  entity_sentiment/senticoref:
+    role: finetune_only
+    # one example per named entity (coreference chain) with a sentiment; the
+    # label is the most frequent of the named entities equal to a mention (first
+    # seen on a tie), else that of the named entities inside its mentions when
+    # they agree. An entity with no such label, or with disagreeing sentiments,
+    # is dropped (517 of 14,348). The five-point scale maps 1-2 -> negative, 3 -> neutral, 4-5 -> positive.
+    # SentiCoref publishes no split, so its articles are hash-split. Its articles
+    # also sit in SUK (ner/suk, pos/suk), a different task, so isolation holds.
+    source: { kind: raw, keys: [senticoref] }
+    splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
+    labels: [negative, neutral, positive]
+    language: sl
+    license: cc-by-4.0
+
+  # --- Extractive QA and keyphrases --------------------------------------
+  extractive_qa/squad2_sl:
+    role: finetune_only
+    # the text is machine-translated from English SQuAD 2.0. Source train stays
+    # train; source dev is hash-split by article into val and test. Answers the
+    # translation moved are realigned to where their text occurs, else dropped.
+    source: { kind: raw, keys: [squad2_sl] }
+    splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
+    labels: null
+    language: sl
+    license: cc-by-4.0
+
+  keyphrase/sentinews:
+    role: finetune_only
+    # source test stays test; source train is hash-split into train and val.
+    # The text is the article's title and body; repeated articles keep one copy.
+    source: { kind: raw, keys: [sentinews_keyphrase] }
+    splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
+    labels: null
+    language: sl
+    license: cc-by-sa-4.0
+
+  # --- Reading comprehension and topics ----------------------------------
+  reading_mc/belebele:
+    role: held_out               # held_out -> test only; Belebele has no train split
+    # the Slovene part of Belebele (slv_Latn, 900 questions on FLORES passages);
+    # the label is the zero-based index of the correct choice
+    source: { kind: raw, keys: [belebele] }
+    splits: { test: test.jsonl.gz }
+    labels: [0, 1, 2, 3]
+    language: sl
+    license: cc-by-sa-4.0
+
+  topic/sib200:
+    role: finetune_only
+    # the Slovene part of SIB-200 (slv_Latn), its published train / dev / test
+    # split of FLORES sentences (701 / 99 / 204) and its 7 topics
+    source: { kind: raw, keys: [sib200] }
+    splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
+    labels: [science/technology, travel, politics, sports, health, entertainment, geography]
     language: sl
     license: cc-by-sa-4.0
 
   # --- SuperGLUE-SL subtasks --------------------------------------------
+  # The source test files carry no gold labels and are never read: a held_out
+  # entry hashes its labelled source train and val records into val/test. WiC
+  # is in neither bundle, so no wsd/wic entry is declared.
   nli/cb:
-    role: held_out               # held_out -> train dropped (val/test only)
+    role: held_out               # source train + val pooled into val/test
     source: { kind: raw, keys: [superglue_sl] }
     splits: { val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [entailment, neutral, contradiction]
-    suite: superglue_sl
     language: sl
     license: cc-by-4.0
 
   nli/rte:
-    role: held_out               # held_out -> train dropped (val/test only)
+    role: held_out               # source train + val pooled into val/test
     source: { kind: raw, keys: [superglue_sl] }
     splits: { val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [entailment, not_entailment]
-    suite: superglue_sl
     language: sl
     license: cc-by-4.0
 
   qa/boolq:
-    role: held_out               # held_out -> train dropped (val/test only)
+    role: held_out               # source train + val pooled into val/test
     source: { kind: raw, keys: [superglue_sl] }
     splits: { val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [true, false]
-    suite: superglue_sl
     language: sl
     license: cc-by-4.0
 
   qa/multirc:
-    role: held_out               # held_out -> train dropped (val/test only)
+    role: held_out               # source train + val pooled into val/test
     source: { kind: raw, keys: [superglue_sl] }
     splits: { val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [true, false]
-    suite: superglue_sl
     language: sl
     license: cc-by-4.0
 
   coref/wsc:
-    role: held_out               # held_out -> train dropped (val/test only)
+    role: held_out               # source train + val pooled into val/test
     source: { kind: raw, keys: [superglue_sl] }
     splits: { val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [true, false]
-    suite: superglue_sl
-    language: sl
-    license: cc-by-4.0
-
-  wsd/wic:
-    role: held_out               # held_out -> train dropped (val/test only)
-    source: { kind: raw, keys: [superglue_sl] }
-    splits: { val: val.jsonl.gz, test: test.jsonl.gz }
-    labels: [true, false]
-    suite: superglue_sl
     language: sl
     license: cc-by-4.0
 
   commonsense/copa:
-    role: held_out               # held_out -> train dropped (val/test only)
+    role: held_out               # source train + val pooled into val/test
     source: { kind: raw, keys: [superglue_sl] }
     splits: { val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [0, 1]
-    suite: superglue_sl
     language: sl
     license: cc-by-4.0
+
+# Named collections of entry keys; a script selects one with --collection NAME.
+collections:
+  # Every entry the showcase reports. The SuperGLUE-SL entries join once #73 has
+  # switched them to finetune_only. There is no Twitter sentiment entry: #74
+  # found the tweet texts unavailable and dropped it.
+  slovene_benchmark:
+    - ner/ssj500k
+    - ner/suk
+    - ner/janes_tag
+    - ner/slavicner
+    - pos/ssj500k
+    - pos/suk
+    - pos/janes_tag
+    - pos/ssj_ud
+    - pos/ssj_ud_2_3
+    - sentiment/sentinews
+    - sentiment/parlasent
+    - nli/si_nli
+    - relation/slorel
+    - entity_sentiment/senticoref
+    - extractive_qa/squad2_sl
+    - keyphrase/sentinews
+    - reading_mc/belebele
+    - topic/sib200

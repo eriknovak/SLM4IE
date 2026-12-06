@@ -11,6 +11,7 @@ from collections.abc import Iterable
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass
 from fnmatch import fnmatch
+from multiprocessing import get_context
 from pathlib import Path
 from typing import Any
 
@@ -27,14 +28,16 @@ import slm4ie.data.extract.extractors.slavicner  # noqa: F401
 import slm4ie.data.extract.extractors.tei  # noqa: F401
 import slm4ie.data.extract.extractors.text  # noqa: F401
 import slm4ie.data.extract.extractors.tsv  # noqa: F401
-from slm4ie.data.archives import extract_archive
-from slm4ie.data.extract.config import load_extract_config
-from slm4ie.data.extract.extractors import BaseExtractor, FileBasedExtractor, get_extractor
+from slm4ie.data.archives import unpack_archives
+from slm4ie.data.datasets import load_dataset_catalog
+from slm4ie.data.extract.extractors import get_extractor
 from slm4ie.utils.io import resolve_project_path
 from slm4ie.utils.parallel import (
     WorkerSettings,
     choose_workers,
+    read_log_settings,
     run_parallel,
+    start_worker,
     workers_quiet,
 )
 
@@ -128,7 +131,7 @@ class DuplicateDocumentIdError(ValueError):
         super().__init__(
             f"{conflicts} documents in '{key}' repeat an earlier doc_id with different text (e.g. {shown}). "
             "doc_id must be unique within a dataset: give the extractor a positional id or "
-            "narrow the input with `include:` in extract.yaml."
+            "narrow the input with `include:` in datasets.yaml."
         )
 
         # store the details
@@ -266,7 +269,7 @@ def _doc_ids_at(text_files: list[tuple[Path, int]], indices: list[int]) -> list[
     return found
 
 
-def _enforce_unique_ids(key: str, ledger: _IdLedger, parts: list[tuple[Path, Path | None, int]]) -> int:
+def _enforce_unique_ids(key: str, ledger: _IdLedger, parts: list[tuple[Path, Path, int]]) -> int:
     """Apply the id contract to a dataset's written files before promotion.
 
     Repeats of an id with identical text are removed from the text file
@@ -278,8 +281,7 @@ def _enforce_unique_ids(key: str, ledger: _IdLedger, parts: list[tuple[Path, Pat
         key: Dataset key, for messages.
         ledger: The ledger covering every line of `parts`, in order.
         parts: Per written part in output order: its text file, its
-            annotation file (None when the dataset writes none) and its
-            document count.
+            annotation file and its document count.
 
     Returns:
         Documents dropped as identical repeats.
@@ -302,8 +304,7 @@ def _enforce_unique_ids(key: str, ledger: _IdLedger, parts: list[tuple[Path, Pat
             offset += count
             if 0 in part_keep:
                 _drop_lines(text_path, part_keep, gz=False)
-                if ann_path is not None:
-                    _drop_lines(ann_path, part_keep, gz=True)
+                _drop_lines(ann_path, part_keep, gz=True)
         logger.info("Dropped %d repeated documents (same doc_id, same text) from '%s'", dropped, key)
     return dropped
 
@@ -364,7 +365,7 @@ def _chunk_files(files: list[Path], n_chunks: int) -> list[list[Path]]:
 
 
 # ===============================
-# Sharded extraction
+# Extraction
 # ===============================
 
 
@@ -401,6 +402,7 @@ def _extract_shard(
     metadata_cfg: dict[str, Any] | None,
     input_dir: Path,
     tmp_dir: Path,
+    show_progress: bool = False,
 ) -> ShardResult:
     """Parse one file shard into per-shard text + annotation files.
 
@@ -413,12 +415,14 @@ def _extract_shard(
         index: Shard ordinal.
         files: Files assigned to this shard, in order.
         key: Dataset key (used as the `source` field).
-        extractor_name: Registry name of a `FileBasedExtractor`.
+        extractor_name: Registry name of the extractor.
         domain: Domain label assigned to every Document.
         metadata_cfg: Optional `metadata:`
             config block forwarded to the extractor.
         input_dir: Dataset root, for metadata table resolution.
         tmp_dir: Directory to write this shard's temp files into.
+        show_progress: Draw a per-document progress bar; for a shard
+            parsed in the calling process.
 
     Returns:
         Paths, document count, and annotation flag.
@@ -433,7 +437,9 @@ def _extract_shard(
 
     # write each document and its annotation line
     with open(text_path, "w", encoding="utf-8") as tf, gzip.open(ann_path, "wt", encoding="utf-8") as af:
-        for local, doc in enumerate(extractor.extract_files(files, key, domain, input_dir, metadata_cfg)):
+        documents = extractor.extract_files(files, key, domain, input_dir, metadata_cfg)
+        bar = tqdm(documents, desc=key, unit="doc", disable=not show_progress or workers_quiet())
+        for local, doc in enumerate(bar):
             if doc.doc_id is None:
                 # shard-namespaced fallback id; no shipped extractor yields null doc_ids
                 doc.doc_id = f"idx-{index:05d}-{local:010d}"
@@ -453,129 +459,7 @@ def _extract_shard(
     return ShardResult(index, text_path, ann_path, count, had_real_ann, ledger)
 
 
-# ===============================
-# Serial extraction
-# ===============================
-
-
-def _extract_serial(
-    key: str,
-    extractor: BaseExtractor,
-    domain: str,
-    metadata_cfg: dict[str, Any] | None,
-    input_dir: Path,
-    text_file: Path,
-    ann_file: Path,
-    files: list[Path] | None = None,
-) -> int:
-    """Stream a dataset to JSONL in a single pass (no sharding).
-
-    This is the original single-process writer: it consumes the
-    extractor generator in order, writing the text JSONL and the
-    gzipped annotations sidecar in lockstep, buffering stubs until the
-    first real annotation appears, then promoting the `.partial` files
-    atomically. Before promotion the id ledger is resolved: repeats of
-    an id with identical text are dropped, repeats with different text
-    abort the dataset (see `DuplicateDocumentIdError`).
-
-    Args:
-        key: Dataset key (used as `source` and in messages).
-        extractor: Instantiated extractor.
-        domain: Domain label assigned to every Document.
-        metadata_cfg: Optional `metadata:`
-            config block forwarded to the extractor.
-        input_dir: Directory containing the raw source data.
-        text_file: Final destination for the text JSONL.
-        ann_file: Final destination for the gzipped annotations.
-        files: The selected input files of a
-            `FileBasedExtractor`; None lets the extractor discover them.
-
-    Returns:
-        Number of documents written.
-
-    Raises:
-        DuplicateDocumentIdError: If a `doc_id` repeats with different text.
-    """
-    # set up the partial files
-    text_partial = text_file.parent / f"{text_file.name}.partial"
-    ann_partial = ann_file.parent / f"{ann_file.name}.partial"
-
-    count = 0
-    has_annotations = False
-    pending_stubs: list[tuple[str | None, str | None]] = []
-    ledger = _IdLedger()
-
-    # open the document stream
-    if files is not None and isinstance(extractor, FileBasedExtractor):
-        documents = extractor.extract_files(files, key, domain, input_dir, metadata_cfg)
-    else:
-        documents = extractor.extract(input_dir, key, domain, metadata=metadata_cfg)
-
-    # write the documents, creating the annotations file on the first real line
-    with open(text_partial, "w", encoding="utf-8") as tf:
-        ann_fh = None
-        try:
-            for index, doc in enumerate(tqdm(documents, desc=key, unit="doc", disable=workers_quiet())):
-                if doc.doc_id is None:
-                    # global fallback id (see _extract_shard); every shipped extractor sets its own
-                    doc.doc_id = f"idx-{index:014d}"
-
-                tf.write(doc.to_jsonl_line())
-                tf.write("\n")
-                ledger.add(doc.doc_id, doc.text)
-
-                ann_line = doc.to_annotation_line()
-                if ann_line is not None:
-                    if ann_fh is None:
-                        ann_fh = gzip.open(ann_partial, "wt", encoding="utf-8")
-                        has_annotations = True
-                        for stub_doc_id, stub_uid in pending_stubs:
-                            ann_fh.write(_stub_line(stub_doc_id, stub_uid))
-                            ann_fh.write("\n")
-                        pending_stubs = []
-                    ann_fh.write(ann_line)
-                    ann_fh.write("\n")
-                elif ann_fh is not None:
-                    ann_fh.write(_stub_line(doc.doc_id, doc.uid))
-                    ann_fh.write("\n")
-                else:
-                    pending_stubs.append((doc.doc_id, doc.uid))
-
-                count += 1
-        finally:
-            if ann_fh is not None:
-                ann_fh.close()
-
-    # enforce unique ids, discarding the partial files on conflict
-    try:
-        count -= _enforce_unique_ids(key, ledger, [(text_partial, ann_partial if has_annotations else None, count)])
-    except DuplicateDocumentIdError:
-        text_partial.unlink()
-        if has_annotations:
-            ann_partial.unlink()
-        raise
-
-    # promote the partial files
-    os.replace(text_partial, text_file)
-    if has_annotations:
-        os.replace(ann_partial, ann_file)
-
-    logger.info(
-        "Extracted %d documents from '%s' -> %s%s",
-        count,
-        key,
-        text_file,
-        f" + {ann_file}" if has_annotations else "",
-    )
-    return count
-
-
-# ===============================
-# Sharded driver
-# ===============================
-
-
-def _extract_sharded(
+def _extract_files(
     key: str,
     extractor_name: str,
     domain: str,
@@ -584,75 +468,67 @@ def _extract_sharded(
     files: list[Path],
     text_file: Path,
     ann_file: Path,
-    shard_workers: int,
-    max_items_per_worker: int | None = None,
+    workers: int,
 ) -> int:
-    """Parse a dataset's files in parallel shards, then merge in order.
+    """Parse a dataset's files in ordered shards, then merge them into the outputs.
 
-    Splits `files` into ordered chunks, parses each chunk in a worker
-    process to its own temp text + annotation shard, then concatenates
-    the shards in order into the canonical outputs and promotes them
-    atomically. The merged text file is byte-identical to the serial
-    writer's; the merged annotations file is a multi-member gzip whose
-    decompressed content matches the serial writer's.
+    One worker parses every file as one shard in this process; more split
+    the files into ordered chunks parsed in a process pool. Each shard writes
+    its own temp text and annotation files; repeats of an id are resolved
+    across shards, then the shards are concatenated in order and promoted
+    atomically. The annotations file is kept only when some document carried
+    a real annotation; several shards merge into a multi-member gzip.
 
     Args:
         key: Dataset key.
-        extractor_name: Registry name of a `FileBasedExtractor`.
+        extractor_name: Registry name of the extractor.
         domain: Domain label assigned to every Document.
         metadata_cfg: Optional `metadata:`
             config block forwarded to the extractor.
         input_dir: Dataset root, for metadata table resolution.
-        files: All input files for this dataset, sorted.
+        files: All inputs for this dataset, sorted.
         text_file: Final destination for the text JSONL.
         ann_file: Final destination for the gzipped annotations.
-        shard_workers: Number of worker processes.
-        max_items_per_worker: Chunks one worker parses before it is replaced,
-            or None to keep workers for the whole dataset.
+        workers: Number of worker processes; 1 parses in this process.
 
     Returns:
         Total number of documents written.
+
+    Raises:
+        DuplicateDocumentIdError: If a `doc_id` repeats with different text.
     """
     # create a fresh shard temp dir
     tmp_dir = text_file.parent / f".{key}.shards"
     if tmp_dir.exists():
         shutil.rmtree(tmp_dir)
     tmp_dir.mkdir(parents=True)
-
-    # split the files into chunks
-    n_chunks = min(len(files), max(1, shard_workers) * _SHARD_OVERPROVISION)
-    chunks = _chunk_files(files, n_chunks)
-    results: list[ShardResult | None] = [None] * len(chunks)
+    shard_args = (key, extractor_name, domain, metadata_cfg, input_dir, tmp_dir)
 
     try:
-        # parse the shards; the dataset loop is serial, so forking the pool is safe (spawn when workers are replaced)
-        with ProcessPoolExecutor(max_workers=shard_workers, max_tasks_per_child=max_items_per_worker) as executor:
-            future_to_index = {
-                executor.submit(
-                    _extract_shard,
-                    i,
-                    chunk,
-                    key,
-                    extractor_name,
-                    domain,
-                    metadata_cfg,
-                    input_dir,
-                    tmp_dir,
-                ): i
-                for i, chunk in enumerate(chunks)
-            }
-            for future in tqdm(
-                as_completed(future_to_index),
-                total=len(future_to_index),
-                desc=key,
-                unit="shard",
-                disable=workers_quiet(),
-            ):
-                idx = future_to_index[future]
-                results[idx] = future.result()
-
-        # keep the annotations file only if a shard had a real annotation, as the serial path does
-        ordered = [r for r in results if r is not None]
+        # parse the shards, in this process at one worker
+        if workers <= 1:
+            ordered = [_extract_shard(0, files, *shard_args, show_progress=True)]
+        else:
+            chunks = _chunk_files(files, workers * _SHARD_OVERPROVISION)
+            results: list[ShardResult | None] = [None] * len(chunks)
+            with ProcessPoolExecutor(
+                max_workers=workers,
+                mp_context=get_context("spawn"),
+                initializer=start_worker,
+                initargs=(read_log_settings(),),
+            ) as executor:
+                future_to_index = {
+                    executor.submit(_extract_shard, i, chunk, *shard_args): i for i, chunk in enumerate(chunks)
+                }
+                for future in tqdm(
+                    as_completed(future_to_index),
+                    total=len(future_to_index),
+                    desc=key,
+                    unit="shard",
+                    disable=workers_quiet(),
+                ):
+                    results[future_to_index[future]] = future.result()
+            ordered = [r for r in results if r is not None]
         has_annotations = any(r.had_real_ann for r in ordered)
 
         # enforce unique ids across the shards
@@ -662,22 +538,10 @@ def _extract_sharded(
         dropped = _enforce_unique_ids(key, ledger, [(r.text_path, r.ann_path, r.count) for r in ordered])
         total = len(ledger) - dropped
 
-        # merge the text shards in order
-        text_partial = text_file.parent / f"{text_file.name}.partial"
-        with open(text_partial, "wb") as out:
-            for r in ordered:
-                with open(r.text_path, "rb") as src:
-                    shutil.copyfileobj(src, out)
-        os.replace(text_partial, text_file)
-
-        # merge the annotation shards in order
+        # merge the shards in order, the annotations only when one is real
+        _merge_shards([r.text_path for r in ordered], text_file)
         if has_annotations:
-            ann_partial = ann_file.parent / f"{ann_file.name}.partial"
-            with open(ann_partial, "wb") as out:
-                for r in ordered:
-                    with open(r.ann_path, "rb") as src:
-                        shutil.copyfileobj(src, out)
-            os.replace(ann_partial, ann_file)
+            _merge_shards([r.ann_path for r in ordered], ann_file)
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
@@ -690,6 +554,24 @@ def _extract_sharded(
         f" + {ann_file}" if has_annotations else "",
     )
     return total
+
+
+def _merge_shards(parts: list[Path], destination: Path) -> None:
+    """Concatenate shard files in order into *destination*, atomically.
+
+    Args:
+        parts: Shard files in output order.
+        destination: Final file; a single shard is renamed into place.
+    """
+    if len(parts) == 1:
+        os.replace(parts[0], destination)
+        return
+    partial = destination.parent / f"{destination.name}.partial"
+    with open(partial, "wb") as out:
+        for part in parts:
+            with open(part, "rb") as src:
+                shutil.copyfileobj(src, out)
+    os.replace(partial, destination)
 
 
 # ===============================
@@ -718,10 +600,10 @@ def _extract_one(
         requested_workers: Shard-worker count for intra-dataset
             parallelism. `0` means auto (by cores, files and memory); an
             explicit count is capped at the cores and the files. Sharding
-            only engages for `FileBasedExtractor`s with at least
-            `_SHARD_MIN_FILES` input files and more than one worker.
-        worker_settings: Memory per worker and items per worker of the shard
-            pool, from the extraction registry.
+            only engages with at least `_SHARD_MIN_FILES` input files and
+            more than one worker.
+        worker_settings: Memory per worker of the shard pool, from the
+            dataset catalog.
 
     Returns:
         Document count written, or None when the input
@@ -773,64 +655,30 @@ def _extract_one(
         shutil.rmtree(stale_shards, ignore_errors=True)
 
     # decompress any archives
-    for archive in sorted(input_dir.iterdir()):
-        if archive.name.endswith((".gz", ".xz", ".zip", ".tgz", ".tar.gz", ".tar.zst", ".tar.zstd")):
-            extract_archive(archive, input_dir)
+    unpack_archives(input_dir)
 
     logger.info("Extracting '%s' with %s extractor", key, extractor_name)
 
-    # pick the extractor and worker count
-    extractor = get_extractor(extractor_name)
-
     # select the input files
-    include = ds_cfg.get("include")
-    if isinstance(extractor, FileBasedExtractor):
-        files = _select_files(extractor.iter_input_files(input_dir), input_dir, include)
-    elif include:
-        raise ValueError(f"'{key}': `include:` needs a file-based extractor, and '{extractor_name}' is not one")
-    else:
-        files = None
+    extractor = get_extractor(extractor_name)
+    files = _select_files(extractor.iter_input_files(input_dir), input_dir, ds_cfg.get("include"))
 
-    # run serially when there are too few files to shard
-    if files is None or len(files) < _SHARD_MIN_FILES:
-        n_files = "no input files" if files is None else f"{len(files)} files"
-        logger.info("extract %s: 1 worker, not sharded (%s, sharding needs %d)", key, n_files, _SHARD_MIN_FILES)
-        return _extract_serial(key, extractor, domain, metadata_cfg, input_dir, text_file, ann_file, files=files)
-
-    # size the shard pool; an explicit count stays capped at the cores
-    cores = os.process_cpu_count() or 1
-    shard_workers = choose_workers(
-        min(requested_workers, cores),
-        len(files),
-        worker_settings.memory_per_worker_gb,
-        label=f"extract {key}",
-    )
-
-    # extract sharded or serial
-    if shard_workers > 1:
-        return _extract_sharded(
-            key,
-            extractor_name,
-            domain,
-            metadata_cfg,
-            input_dir,
-            files,
-            text_file,
-            ann_file,
-            shard_workers,
-            worker_settings.max_items_per_worker,
+    # parse in this process when there are too few files to shard
+    if len(files) < _SHARD_MIN_FILES:
+        logger.info(
+            "extract %s: 1 worker, not sharded (%d files, sharding needs %d)", key, len(files), _SHARD_MIN_FILES
         )
-
-    return _extract_serial(
-        key,
-        extractor,
-        domain,
-        metadata_cfg,
-        input_dir,
-        text_file,
-        ann_file,
-        files=files,
-    )
+        workers = 1
+    else:
+        # size the shard pool; an explicit count stays capped at the cores
+        cores = os.process_cpu_count() or 1
+        workers = choose_workers(
+            min(requested_workers, cores),
+            len(files),
+            worker_settings.memory_per_worker_gb,
+            label=f"extract {key}",
+        )
+    return _extract_files(key, extractor_name, domain, metadata_cfg, input_dir, files, text_file, ann_file, workers)
 
 
 def extract_datasets(
@@ -839,14 +687,12 @@ def extract_datasets(
     force: bool = False,
     max_workers: int = 0,
     log_dir: Path | None = None,
-    input_dir_override: str | None = None,
-    output_dir_override: str | None = None,
     mlflow_enabled: bool | None = None,
 ) -> None:
     """Extract and convert datasets to unified JSONL.
 
     Args:
-        config_path: Path to extraction YAML config.
+        config_path: Path to the dataset catalog YAML.
         dataset_keys: Specific dataset keys to extract. If None, extracts all configured datasets.
         force: When True, re-extract datasets whose output already
             exists. Defaults to False (skip already-extracted datasets).
@@ -854,20 +700,14 @@ def extract_datasets(
         max_workers: Shard-worker count used *within* each dataset for
             intra-dataset parallelism. Datasets themselves are always
             processed sequentially. `0` (default) means auto (all
-            cores); `1` forces the single-pass serial writer; `N > 1`
+            cores); `1` parses every file in this process; `N > 1`
             parses each dataset's files across `N` worker processes
-            (only for file-based extractors with enough input files).
+            (only for datasets with enough input files).
         log_dir: When set, per-dataset logs are written to
             `<log_dir>/<key>.log`. The directory is created if it
             does not exist. When extractions fail, the failed dataset
             keys are also written to `<log_dir>/failures.txt`, one per
             line, sorted alphabetically.
-        input_dir_override: Override the `input_dir` from the YAML
-            config. When truthy, this path is used as the base
-            directory under which `<key>/` lives.
-        output_dir_override: Override the `output_dir` from the YAML
-            config. When truthy, processed outputs are written here
-            instead of the configured location.
         mlflow_enabled: Tri-state override for MLflow extraction tracking.
             None defers to the config's `mlflow.enabled`; True/False force it
             on/off regardless of config.
@@ -876,20 +716,21 @@ def extract_datasets(
         ValueError: If any requested key is unknown.
         RuntimeError: If one or more dataset extractions failed.
     """
-    # load the config and select the datasets
-    cfg = load_extract_config(config_path)
+    # load the catalog and select the datasets
+    catalog = load_dataset_catalog(config_path)
+    extractions = catalog.extractions
 
     if dataset_keys:
-        unknown = set(dataset_keys) - set(cfg.datasets.keys())
+        unknown = set(dataset_keys) - set(extractions)
         if unknown:
             raise ValueError(f"Unknown dataset keys: {', '.join(sorted(unknown))}")
-        selected = {k: v for k, v in cfg.datasets.items() if k in dataset_keys}
+        selected = {k: v for k, v in extractions.items() if k in dataset_keys}
     else:
-        selected = cfg.datasets
+        selected = extractions
 
     # resolve the directories
-    input_base = Path(input_dir_override) if input_dir_override else resolve_project_path(cfg.input_dir)
-    output_base = Path(output_dir_override) if output_dir_override else resolve_project_path(cfg.output_dir)
+    input_base = resolve_project_path(catalog.raw_dir)
+    output_base = resolve_project_path(catalog.extracted_dir)
     output_base.mkdir(parents=True, exist_ok=True)
 
     # extract the datasets
@@ -902,7 +743,7 @@ def extract_datasets(
             "output_base": output_base,
             "force": force,
             "requested_workers": max_workers,
-            "worker_settings": cfg.workers,
+            "worker_settings": catalog.workers,
         }
 
     # datasets run sequentially and shard inside `_extract_one`: one process pool at a time
@@ -929,16 +770,16 @@ def extract_datasets(
         raise RuntimeError(f"Extraction failed for {len(failures)} dataset(s): {failed_keys}")
 
     # log the extraction build to MLflow
-    enabled = bool(cfg.mlflow.get("enabled", False)) if mlflow_enabled is None else mlflow_enabled
+    enabled = bool(catalog.mlflow.get("enabled", False)) if mlflow_enabled is None else mlflow_enabled
     if enabled:
         from slm4ie.data.extract.tracking import DEFAULT_EXPERIMENT, log_extract_run
 
         log_extract_run(
             output_base,
-            cfg.datasets,
+            extractions,
             enabled=True,
-            experiment=cfg.mlflow.get("experiment", DEFAULT_EXPERIMENT),
-            tracking_uri=cfg.mlflow.get("tracking_uri"),
+            experiment=catalog.mlflow.get("experiment", DEFAULT_EXPERIMENT),
+            tracking_uri=catalog.mlflow.get("tracking_uri"),
             force=force,
             artifact_dir=log_dir,
         )

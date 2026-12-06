@@ -13,7 +13,6 @@ Example:
           metadata:
             path: OSS.CoNLL-U/OSS-metadata.tsv
             key_column: id
-            key_from: filename_stem
             key_pattern: '^oss-(\d+)$'    # filenames look like oss-10000.conllu
             fields:
               cerif: cerif                # tsv column -> metadata field
@@ -53,9 +52,6 @@ logger = logging.getLogger(__name__)
 #: strings and the conventional `"-"` marker used by OSS/KAS TSVs.
 _NA_VALUES = frozenset({"", "-"})
 
-#: Supported strategies for deriving the lookup key from a source file.
-_KEY_FROM_VALID = frozenset({"filename_stem"})
-
 # ===============================
 # Metadata table class
 # ===============================
@@ -73,9 +69,7 @@ class MetadataTable:
             name (allows renaming on the way in).
         splits: Optional mapping of source column to separator string;
             matched columns are split into lists.
-        key_from: Strategy used to derive a lookup key from a file path.
-            Currently only `"filename_stem"` is supported.
-        key_pattern: Optional compiled regex applied to the derived key
+        key_pattern: Optional compiled regex applied to the file's stem
             before lookup; the first capture group becomes the actual
             lookup key. Used by OSS where filename stems look like
             `oss-10000` but the TSV `id` column holds just `10000`.
@@ -84,7 +78,6 @@ class MetadataTable:
     key_column: str
     fields: dict[str, str]
     splits: dict[str, str]
-    key_from: str
     key_pattern: Pattern[str] | None
 
     def __init__(
@@ -93,7 +86,6 @@ class MetadataTable:
         key_column: str,
         fields: dict[str, str],
         splits: dict[str, str] | None = None,
-        key_from: str = "filename_stem",
         key_pattern: str | None = None,
     ) -> None:
         """Load and index a metadata TSV.
@@ -107,28 +99,23 @@ class MetadataTable:
                 columns appear in `get()` results, renamed as needed.
             splits: Optional `{tsv_column: separator}` for list-typed
                 columns (e.g. pipe-separated keyword lists).
-            key_from: Strategy for deriving the lookup key from a file
-                path. Currently only `"filename_stem"`.
-            key_pattern: Optional regex applied to the derived key; the
-                first capture group becomes the lookup key.
+            key_pattern: Optional regex applied to a file's stem; the
+                first capture group becomes the lookup key. Without it the
+                stem is the key.
 
         Raises:
             FileNotFoundError: If `path` does not exist.
-            ValueError: If `key_from` is unsupported, `key_pattern`
-                lacks a capture group, or `key_column` is missing
+            ValueError: If `key_pattern` lacks a capture group, or `key_column` is missing
                 from the TSV header.
         """
-        # guard the path and the key strategy
+        # guard the path
         if not path.exists():
             raise FileNotFoundError(f"Metadata table not found: {path}")
-        if key_from not in _KEY_FROM_VALID:
-            raise ValueError(f"Unsupported key_from={key_from!r}; expected one of {sorted(_KEY_FROM_VALID)}")
 
         # store the settings
         self.key_column = key_column
         self.fields = dict(fields)
         self.splits = dict(splits or {})
-        self.key_from = key_from
         self.key_pattern = re.compile(key_pattern) if key_pattern else None
         if self.key_pattern is not None and self.key_pattern.groups < 1:
             raise ValueError(f"key_pattern {key_pattern!r} must contain at least one capture group")
@@ -149,8 +136,7 @@ class MetadataTable:
             input_dir: Per-dataset input directory (the TSV `path`
                 in `cfg` is resolved relative to this).
             cfg: Parsed YAML block with keys `path`, `key_column`,
-                `fields`, and optionally `splits`, `key_from`,
-                `key_pattern`.
+                `fields`, and optionally `splits` and `key_pattern`.
 
         Returns:
             A loaded, ready-to-query instance.
@@ -163,7 +149,6 @@ class MetadataTable:
             key_column=cfg["key_column"],
             fields=cfg["fields"],
             splits=cfg.get("splits"),
-            key_from=cfg.get("key_from", "filename_stem"),
             key_pattern=cfg.get("key_pattern"),
         )
 
@@ -230,7 +215,7 @@ class MetadataTable:
         )
 
     def _derive_key(self, filepath: Path) -> str | None:
-        """Compute the lookup key for `filepath` per configured strategy.
+        """Compute the lookup key for `filepath` from its stem.
 
         Args:
             filepath: Source file currently being extracted.
@@ -239,7 +224,6 @@ class MetadataTable:
             The lookup key, or None when `key_pattern`
             does not match the derived stem.
         """
-        # "filename_stem" is the only strategy, validated in __init__
         derived = filepath.stem
         if self.key_pattern is None:
             return derived

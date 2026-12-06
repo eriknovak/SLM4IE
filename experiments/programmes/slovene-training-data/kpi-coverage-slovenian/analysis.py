@@ -19,28 +19,39 @@ the builds, as the full run does once its tables are written.
 import argparse
 import csv
 import hashlib
+import io
+import gzip
 import json
 import logging
 import math
+import pickle
 import random
 import re
 import statistics
 import sys
 from collections import Counter, defaultdict
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, NamedTuple
 
+import numpy as np
 import sklearn
 import yaml
+from sklearn.base import BaseEstimator, TransformerMixin, clone
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import f1_score
+from sklearn.model_selection import StratifiedGroupKFold, cross_val_predict
+from sklearn.pipeline import FeatureUnion, Pipeline
+from tqdm import tqdm
 from datachart.charts import BarChart, DumbbellChart
 from datachart.config import config as chart_theme
 from datachart.constants import AXIS_SCALE, BAR_MODE, LEGEND_LOCATION, LINE_STYLE, ORIENTATION, SORT
 from datachart.utils import Grid
 
-from slm4ie.data.curate.inspect.domains import DecisionRule, DomainLexicons, assign_domain, load_lexicons, score_text
-from slm4ie.data.curate.inspect.judge import DOMAINS
-from slm4ie.data.curate.inspect.profile import cached_source_counts, iter_stage_sentinels
-from slm4ie.data.curate.inspect.supervised import DomainClassifier, fit_classifier, load_candidate
 from slm4ie.data.curate.lineage import read_sentinel
 from slm4ie.utils.config import load_yaml
 
@@ -54,11 +65,50 @@ from create_assets import ONE_COLUMN, Claim, save_figure, save_table  # noqa: E4
 # Defaults
 # ===============================
 
+#: Domain vocabulary, matching the dataset catalog's `domain` tags so a judged
+#: label can be compared against the source's declared domain.
+DOMAINS: tuple[str, ...] = (
+    "medical",
+    "scientific",
+    "legal",
+    "news",
+    "parliamentary",
+    "academic",
+    "wiki",
+    "forum",
+    "blog",
+    "student",
+    "web",
+    "finance",
+    "other",
+)
+
+#: A word, for scoring: a run of letters and digits, lowercased before matching.
+_WORD = re.compile(r"[^\W_]+", re.UNICODE)
+
+#: Scores are hits per this many words.
+PER_WORDS: float = 1000.0
+
+#: Entry marker that makes an entry a prefix.
+PREFIX_MARK: str = "*"
+
+#: Distinct words whose lookups are kept; a corpus repeats its vocabulary, so most lookups are hits.
+_CACHE_SIZE: int = 1 << 20
+
+DomainWeights = tuple[tuple[str, float], ...]
+
+#: Turns a batch of texts into one vector per text.
+Encoder = Callable[[Sequence[str]], np.ndarray]
+
+#: The pickled classes of a saved fit, found in this script whatever module pickled them.
+PICKLED_CLASSES: frozenset[str] = frozenset({"DomainClassifier", "EmbeddingFeatures"})
+
+
 HERE = Path(__file__).resolve().parent
 ROOT = EXPERIMENTS.parent
 TABLES_DIR = HERE / "tables"
 FIGURES_DIR = HERE / "figures"
-EXTRACT_CONFIG = ROOT / "configs" / "data" / "extract.yaml"
+DATASETS_CONFIG = ROOT / "configs" / "data" / "datasets.yaml"
 
 # The validated build (D1) and the shared build tabled beside it, with the commit each was built at.
 BUILDS: dict[str, Path] = {
@@ -69,7 +119,7 @@ BUILDS: dict[str, Path] = {
     / "curation-thresholds-slovenian"
     / "interim"
     / "pretrain-loosened",
-    "baseline": ROOT / "data" / "pretrain",
+    "baseline": ROOT / "data" / "curated",
 }
 BUILD_COMMITS = {"loosened": "8e21f67", "baseline": "2ece205"}
 
@@ -176,6 +226,642 @@ SPLIT_NOTE = "Gold halved per judge domain, copies together (D3): tune picks the
 LEXICON_FREEZE_NOTE = "The lexicons the test side was first read with (M3); a changed lexicon reads it again."
 
 # ===============================
+# Domain lexicons
+# ===============================
+
+
+@dataclass(frozen=True)
+class DecisionRule:
+    """When the leading domain is assigned rather than the source's label.
+
+    Attributes:
+        threshold: Lowest leading score that assigns a domain.
+        margin: Smallest lead over the runner-up that assigns a domain.
+        min_words: Shortest text the rule is read on; a shorter one keeps its source label.
+    """
+
+    threshold: float
+    margin: float
+    min_words: int
+
+
+@dataclass(frozen=True, eq=False)
+class DomainLexicons:
+    """The compiled lexicons and the decision rule they are read with.
+
+    Attributes:
+        domains: The domain labels, in config order; ties break towards the first.
+        exact: Whole-word entries to the (domain, weight) pairs they score.
+        prefixes: Prefix entries, without the `*`, to the pairs they score.
+        prefix_lengths: Every prefix length present, shortest first.
+        fallback: Source labels outside the label set to the label they count as.
+        rule: The decision rule.
+    """
+
+    domains: tuple[str, ...]
+    exact: Mapping[str, DomainWeights]
+    prefixes: Mapping[str, DomainWeights]
+    prefix_lengths: tuple[int, ...]
+    fallback: Mapping[str, str]
+    rule: DecisionRule
+
+    def word_weights(self, word: str) -> DomainWeights:
+        """Return each domain the word scores for, at its strongest matching entry.
+
+        Args:
+            word: One lowercased word.
+
+        Returns:
+            (domain, weight) pairs, empty when no entry matches.
+        """
+        return _match_word(word, self)
+
+    def fallback_label(self, source_domain: str) -> str:
+        """Return the label a document keeps when no domain clears the rule.
+
+        Args:
+            source_domain: The domain label of the document's source.
+
+        Returns:
+            The source label, mapped through the fallback table when it is not a domain.
+        """
+        return self.fallback.get(source_domain, source_domain)
+
+
+def _lexicon_key(config: Mapping[str, Any], key: str) -> Any:
+    """Return `config[key]` of the lexicon config, naming the key when it is missing."""
+    if key not in config:
+        raise ValueError(f"classifier config key '{key}' missing")
+    return config[key]
+
+
+def _domain_entries(domain: str, tiers: Mapping[str, list[str]], weights: Mapping[str, float]) -> dict[str, float]:
+    """Read one domain's entries with their weights, rejecting repeats and entries a shorter prefix covers."""
+    # read the entries of each tier
+    entries: dict[str, float] = {}
+    for tier, tier_entries in tiers.items():
+        if tier not in weights:
+            raise ValueError(f"domain '{domain}' uses tier '{tier}', which has no weight")
+        for entry in tier_entries:
+            entry = str(entry).lower()
+            if entry in entries:
+                raise ValueError(f"domain '{domain}' lists '{entry}' twice")
+            entries[entry] = weights[tier]
+
+    # reject entries a shorter prefix covers
+    prefixes = {entry.rstrip(PREFIX_MARK): weight for entry, weight in entries.items() if entry.endswith(PREFIX_MARK)}
+    for entry, weight in entries.items():
+        stem = entry.rstrip(PREFIX_MARK)
+        for length in range(1, len(stem)):
+            if prefixes.get(stem[:length], 0.0) >= weight:
+                raise ValueError(f"domain '{domain}' entry '{entry}' is covered by its prefix '{stem[:length]}*'")
+    return entries
+
+
+def load_lexicons(config: str | Path | Mapping[str, Any]) -> DomainLexicons:
+    """Compile the per-domain lexicons from the classifier config.
+
+    The config has four keys: `weights` (tier name to weight), `lexicons`
+    (domain to tier to list of entries), `fallback` (source label to domain)
+    and `rule` (`threshold`, `margin`, `min_words`).
+
+    Args:
+        config: The config mapping, or the path of its YAML file.
+
+    Returns:
+        The compiled lexicons.
+
+    Raises:
+        ValueError: If a key is missing, a domain or fallback target is not one
+            of the judge's labels, a tier has no weight, an entry repeats within
+            a domain, or a shorter prefix of the same domain already covers it.
+    """
+    # load the config file
+    if isinstance(config, (str, Path)):
+        config = load_yaml(Path(config))
+
+    # compile the domain lexicons
+    weights: dict[str, float] = {tier: float(weight) for tier, weight in _lexicon_key(config, "weights").items()}
+    exact: dict[str, list[tuple[str, float]]] = {}
+    prefixes: dict[str, list[tuple[str, float]]] = {}
+    domains = tuple(_lexicon_key(config, "lexicons"))
+    for domain, tiers in config["lexicons"].items():
+        if domain not in DOMAINS:
+            raise ValueError(f"lexicon domain '{domain}' is not a judge label: {DOMAINS}")
+        for entry, weight in _domain_entries(domain, tiers, weights).items():
+            table = prefixes if entry.endswith(PREFIX_MARK) else exact
+            table.setdefault(entry.rstrip(PREFIX_MARK), []).append((domain, weight))
+
+    # read the fallback table
+    fallback: dict[str, str] = dict(config.get("fallback") or {})
+    for source_label, target in fallback.items():
+        if target not in DOMAINS:
+            raise ValueError(f"fallback '{source_label}' -> '{target}' is not a judge label: {DOMAINS}")
+
+    # build the compiled lexicons
+    rule = _lexicon_key(config, "rule")
+    return DomainLexicons(
+        domains=domains,
+        exact={entry: tuple(pairs) for entry, pairs in exact.items()},
+        prefixes={entry: tuple(pairs) for entry, pairs in prefixes.items()},
+        prefix_lengths=tuple(sorted({len(entry) for entry in prefixes})),
+        fallback=fallback,
+        rule=DecisionRule(
+            threshold=float(_lexicon_key(rule, "threshold")),
+            margin=float(_lexicon_key(rule, "margin")),
+            min_words=int(_lexicon_key(rule, "min_words")),
+        ),
+    )
+
+
+@lru_cache(maxsize=_CACHE_SIZE)
+def _match_word(word: str, lexicons: DomainLexicons) -> DomainWeights:
+    """Look a word up in the exact and prefix tables, strongest entry per domain."""
+    # collect the exact and prefix matches
+    matches: list[DomainWeights] = []
+    if word in lexicons.exact:
+        matches.append(lexicons.exact[word])
+    for length in lexicons.prefix_lengths:
+        if length > len(word):
+            break
+        pairs = lexicons.prefixes.get(word[:length])
+        if pairs:
+            matches.append(pairs)
+
+    # keep the strongest weight per domain
+    best: dict[str, float] = {}
+    for pairs in matches:
+        for domain, weight in pairs:
+            if weight > best.get(domain, 0.0):
+                best[domain] = weight
+    return tuple(best.items())
+
+
+def score_text(text: str, lexicons: DomainLexicons) -> tuple[dict[str, float], int]:
+    """Score a text per domain as weighted lexicon hits per thousand words.
+
+    Args:
+        text: The document text.
+        lexicons: The compiled lexicons.
+
+    Returns:
+        One score per domain, zero for a domain with no hit or an empty text,
+        and the number of words scored.
+    """
+    # sum the weighted hits per domain
+    hits: dict[str, float] = dict.fromkeys(lexicons.domains, 0.0)
+    words = 0
+    for match in _WORD.finditer(text):
+        words += 1
+        for domain, weight in lexicons.word_weights(match.group(0).lower()):
+            hits[domain] += weight
+
+    # scale to hits per thousand words
+    if words == 0:
+        return hits, 0
+    return {domain: hit * PER_WORDS / words for domain, hit in hits.items()}, words
+
+
+def assign_domain(scores: Mapping[str, float], words: int, rule: DecisionRule, fallback: str) -> str:
+    """Pick the leading domain, or fall back to the source's label.
+
+    Args:
+        scores: One score per domain; ties break towards the earlier key.
+        words: How many words the scores were read over.
+        rule: The decision rule.
+        fallback: The label the document keeps when the rule does not assign one.
+
+    Returns:
+        The assigned domain label.
+    """
+    if words < rule.min_words:
+        return fallback
+
+    # rank the domains
+    ranked = sorted(scores.items(), key=lambda item: -item[1])
+    leader, lead_score = ranked[0]
+    runner_up = ranked[1][1] if len(ranked) > 1 else 0.0
+    if lead_score >= rule.threshold and lead_score - runner_up >= rule.margin:
+        return leader
+    return fallback
+
+
+# ===============================
+# Supervised classifier
+# ===============================
+
+
+class _FitUnpickler(pickle.Unpickler):
+    """Unpickle a saved fit whose classes were pickled from a module that no longer holds them."""
+
+    def find_class(self, module: str, name: str) -> Any:
+        """Return this script's class for a pickled fit class, else the class at its pickled path."""
+        if name in PICKLED_CLASSES:
+            return globals()[name]
+        return super().find_class(module, name)
+
+
+def tfidf_features(
+    word_ngrams: tuple[int, int], char_ngrams: tuple[int, int], min_df: int, max_features: int
+) -> FeatureUnion:
+    """Build the TF-IDF backend: word and character n-grams side by side.
+
+    Args:
+        word_ngrams: Shortest and longest word n-gram.
+        char_ngrams: Shortest and longest character n-gram, kept inside word boundaries.
+        min_df: Documents an n-gram must occur in to be kept.
+        max_features: Most frequent n-grams kept, per n-gram kind.
+
+    Returns:
+        An unfitted transformer from texts to sparse TF-IDF rows.
+    """
+    return FeatureUnion(
+        [
+            (
+                "word",
+                TfidfVectorizer(ngram_range=word_ngrams, min_df=min_df, max_features=max_features, sublinear_tf=True),
+            ),
+            (
+                "char",
+                TfidfVectorizer(
+                    analyzer="char_wb",
+                    ngram_range=char_ngrams,
+                    min_df=min_df,
+                    max_features=max_features,
+                    sublinear_tf=True,
+                ),
+            ),
+        ]
+    )
+
+
+class EmbeddingFeatures(BaseEstimator, TransformerMixin):
+    """The embeddings backend: one vector per text from a pretrained encoder, loaded on first use.
+
+    Args:
+        model: The encoder's name on the Hugging Face hub.
+        revision: The commit of the encoder to load, so the vectors stay the same across hub updates.
+        prefix: Text put before every document, as the encoder was trained with.
+        batch_size: Documents encoded at once.
+        max_length: Tokens read per document; the rest is cut.
+        encoder: A ready encoder in place of the named model, for tests and reuse.
+    """
+
+    def __init__(
+        self,
+        model: str,
+        revision: str,
+        prefix: str,
+        batch_size: int,
+        max_length: int,
+        encoder: Encoder | None = None,
+    ) -> None:
+        """Keep the settings; the encoder is loaded on the first transform unless one is passed."""
+        self.model = model
+        self.revision = revision
+        self.prefix = prefix
+        self.batch_size = batch_size
+        self.max_length = max_length
+        self.encoder = encoder
+
+    def fit(self, texts: Sequence[str], labels: Any = None) -> "EmbeddingFeatures":
+        """Nothing to learn: the encoder is pretrained."""
+        return self
+
+    def transform(self, texts: Sequence[str]) -> np.ndarray:
+        """Return one unit-length embedding per text."""
+        if self.encoder is None:
+            self.encoder = self._load_encoder()
+        return self.encoder([self.prefix + text for text in texts])
+
+    def __getstate__(self) -> dict[str, Any]:
+        """Pickle the settings only; the encoder is reloaded from its name."""
+        return {key: value for key, value in self.__dict__.items() if key != "encoder"}
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        """Restore the settings with no encoder loaded."""
+        self.__dict__.update(state)
+        self.encoder = None
+
+    # =================================
+    # Private methods
+    # =================================
+
+    def _load_encoder(self) -> Encoder:
+        """Load the named sentence-embedding model; the import is deferred to keep the TF-IDF path light."""
+        from sentence_transformers import SentenceTransformer
+
+        encoder = SentenceTransformer(self.model, revision=self.revision)
+        encoder.max_seq_length = self.max_length
+        return lambda texts: encoder.encode(list(texts), batch_size=self.batch_size, normalize_embeddings=True)
+
+
+def _require(config: Mapping[str, Any], key: str, where: str) -> Any:
+    """Return `config[key]`, naming the key and where it was expected when missing."""
+    if key not in config:
+        raise ValueError(f"classifier config key '{key}' missing in {where}")
+    return config[key]
+
+
+@dataclass(frozen=True)
+class Candidate:
+    """One classifier to fit: its feature backend and the fitting procedure's settings.
+
+    Attributes:
+        name: The candidate's key in the config.
+        features: Its feature backend, an unfitted transformer from texts to rows.
+        max_chars: Characters read per text, fitting and labelling alike.
+        regularisation: The inverse regularisation strengths tried, in order.
+        folds: Cross-validation folds that pick among them.
+        workers: Folds fitted at once.
+        seed: The fold assignment's seed.
+        max_iterations: Solver iterations before a fit is declared not converged.
+    """
+
+    name: str
+    features: Any
+    max_chars: int
+    regularisation: tuple[float, ...]
+    folds: int
+    workers: int
+    seed: int
+    max_iterations: int
+
+
+def _build_features(name: str, settings: Mapping[str, Any], encoder: Encoder | None) -> Any:
+    """Build the feature backend a candidate names."""
+    where = f"candidate '{name}'"
+    kind = _require(settings, "features", where)
+    if kind == "tfidf":
+        return tfidf_features(
+            word_ngrams=tuple(_require(settings, "word_ngrams", where)),
+            char_ngrams=tuple(_require(settings, "char_ngrams", where)),
+            min_df=int(_require(settings, "min_df", where)),
+            max_features=int(_require(settings, "max_features", where)),
+        )
+    if kind == "embeddings":
+        return EmbeddingFeatures(
+            model=str(_require(settings, "model", where)),
+            revision=str(_require(settings, "revision", where)),
+            prefix=str(_require(settings, "prefix", where)),
+            batch_size=int(_require(settings, "batch_size", where)),
+            max_length=int(_require(settings, "max_length", where)),
+            encoder=encoder,
+        )
+    raise ValueError(f"{where} names features '{kind}', not one of tfidf, embeddings")
+
+
+def load_candidate(config: str | Path | Mapping[str, Any], name: str, encoder: Encoder | None = None) -> Candidate:
+    """Read one candidate from the classifier config.
+
+    The config has `max_chars`, `folds`, `workers`, `seed`, `regularisation`
+    (a list of C values), `max_iterations` and `candidates`, a mapping from
+    name to settings with a `features` key of `tfidf` (`word_ngrams`,
+    `char_ngrams`, `min_df`, `max_features`) or `embeddings` (`model`,
+    `revision`, `prefix`, `batch_size`, `max_length`).
+
+    Args:
+        config: The config mapping, or the path of its YAML file.
+        name: The candidate's key under `candidates`.
+        encoder: A ready encoder for an embeddings candidate, in place of the named model.
+
+    Returns:
+        The candidate, unfitted.
+
+    Raises:
+        ValueError: If a key is missing, the candidate is unknown, or its feature kind is.
+    """
+    if isinstance(config, (str, Path)):
+        config = load_yaml(Path(config))
+    candidates = _require(config, "candidates", "the config")
+    if name not in candidates:
+        raise ValueError(f"candidate '{name}' is not one of {sorted(candidates)}")
+    return Candidate(
+        name=name,
+        features=_build_features(name, candidates[name], encoder),
+        max_chars=int(_require(config, "max_chars", "the config")),
+        regularisation=tuple(float(value) for value in _require(config, "regularisation", "the config")),
+        folds=int(_require(config, "folds", "the config")),
+        workers=int(_require(config, "workers", "the config")),
+        seed=int(_require(config, "seed", "the config")),
+        max_iterations=int(_require(config, "max_iterations", "the config")),
+    )
+
+
+@dataclass
+class DomainClassifier:
+    """A fitted classifier: the features and the logistic regression over them, as one pipeline.
+
+    Attributes:
+        pipeline: The fitted features followed by the fitted regression.
+        regularisation: The inverse regularisation strength the fit used.
+        max_chars: Characters read per text before labelling.
+    """
+
+    pipeline: Pipeline
+    regularisation: float
+    max_chars: int
+
+    def predict(self, texts: Sequence[str]) -> list[str]:
+        """Label texts, each cut to `max_chars` first.
+
+        Args:
+            texts: The documents.
+
+        Returns:
+            One judge label per text.
+        """
+        return [str(label) for label in self.pipeline.predict(cut_texts(texts, self.max_chars))]
+
+    def save(self, path: Path) -> None:
+        """Pickle the classifier to `path`, creating its folder."""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(pickle.dumps(self))
+
+    @staticmethod
+    def load(path: Path) -> "DomainClassifier":
+        """Unpickle a classifier `save` wrote; an embeddings backend reloads its encoder on first use."""
+        return _FitUnpickler(io.BytesIO(path.read_bytes())).load()
+
+
+def cut_texts(texts: Sequence[str], max_chars: int) -> list[str]:
+    """Return the first `max_chars` characters of every text."""
+    return [text[:max_chars] for text in texts]
+
+
+def _pipeline(features: Any, regularisation: float, max_iterations: int) -> Pipeline:
+    """Fresh features followed by a logistic regression weighting every class the same whatever its size."""
+    regression = LogisticRegression(C=regularisation, class_weight="balanced", max_iter=max_iterations)
+    return Pipeline([("features", clone(features)), ("regression", regression)])
+
+
+def fit_classifier(
+    texts: Sequence[str],
+    labels: Sequence[str],
+    groups: Sequence[str],
+    label_set: Sequence[str],
+    candidate: Candidate,
+) -> tuple[DomainClassifier, list[dict[str, Any]]]:
+    """Fit a candidate, picking its regularisation by cross-validation on the fitting documents.
+
+    Each regularisation strength is scored by the macro-F1 over the label
+    set of its out-of-fold predictions, the features refitted inside each
+    fold and every group kept in one fold; the highest wins, ties to the
+    stronger regularisation, and the winner is refitted on every document.
+
+    Args:
+        texts: The fitting documents.
+        labels: Their judge labels, in the same order.
+        groups: A group key per document; copies of one text share one and stay in one fold.
+        label_set: The labels macro-F1 averages over, each counting once whether or not it occurs.
+        candidate: What to fit.
+
+    Returns:
+        The fitted classifier, and one row per regularisation strength with
+        its cross-validated macro-F1 and whether it was picked.
+
+    Raises:
+        ValueError: If a training label is not in `label_set`, where macro-F1 would silently drop it.
+    """
+    outside = sorted(set(labels) - set(label_set))
+    if outside:
+        raise ValueError(f"training labels {outside} are not in the scored label set {list(label_set)}")
+
+    # score every regularisation strength by cross-validation
+    cut = cut_texts(texts, candidate.max_chars)
+    truth = np.asarray(labels)
+    folds = StratifiedGroupKFold(n_splits=candidate.folds, shuffle=True, random_state=candidate.seed)
+    rows = []
+    for regularisation in tqdm(candidate.regularisation, desc=f"{candidate.name} regularisation", unit="C"):
+        pipeline = _pipeline(candidate.features, regularisation, candidate.max_iterations)
+        predicted = cross_val_predict(pipeline, cut, truth, groups=groups, cv=folds, n_jobs=candidate.workers)
+        macro = f1_score(truth, predicted, labels=list(label_set), average="macro", zero_division=0)
+        rows.append({"regularisation": regularisation, "macro_f1": float(macro)})
+
+    # refit the winner on every document
+    picked = max(rows, key=lambda row: (row["macro_f1"], -row["regularisation"]))
+    pipeline = _pipeline(candidate.features, picked["regularisation"], candidate.max_iterations).fit(cut, truth)
+    classifier = DomainClassifier(
+        pipeline=pipeline, regularisation=picked["regularisation"], max_chars=candidate.max_chars
+    )
+    return classifier, [{**row, "picked": row is picked} for row in rows]
+
+
+# ===============================
+# Corpus counts
+# ===============================
+
+
+def iter_stage_sentinels(pretrain_dir: Path, stages: Sequence[str]) -> Iterator[tuple[str, str, int, int]]:
+    """Yield the per-source document counts each scoped stage recorded.
+
+    The stages stamp `records_in` and `records_out` into a `.complete` sentinel
+    beside their output, so the survival funnel needs no corpus read.
+
+    Args:
+        pretrain_dir: The curation `output_dir`.
+        stages: Stage folder names, in pipeline order.
+
+    Yields:
+        Stage, source, documents read, documents written.
+    """
+    for stage in stages:
+        for path in sorted((pretrain_dir / stage).glob("*/.complete")):
+            sentinel = json.loads(path.read_text(encoding="utf-8"))
+            yield stage, path.parent.name, sentinel["records_in"], sentinel["records_out"]
+
+
+def count_jsonl_rows(path: Path) -> int:
+    """Count newline-delimited records in a `.jsonl` or `.jsonl.gz` file.
+
+    Counts newline bytes over the raw (decompressed) stream in megabyte
+    chunks, skipping per-line UTF-8 decoding — far faster at corpus scale,
+    where a full backfill reads tens of millions of rows. Every JSONL
+    record is newline-terminated, so a trailing newline is added when the
+    final byte is not one (a file with no trailing newline still counts
+    its last record).
+
+    Args:
+        path: Path to a plain or gzipped JSONL file.
+
+    Returns:
+        The number of rows (documents) in the file.
+    """
+    # count newline bytes chunk by chunk
+    opener = gzip.open if path.suffix == ".gz" else open
+    count = 0
+    last = b"\n"
+    with opener(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            count += chunk.count(b"\n")
+            last = chunk[-1:]
+    # a final record without a trailing newline still counts
+    if last not in (b"\n", b""):
+        count += 1
+    return count
+
+
+def count_source_documents(stage_dir: Path, workers: int = 10) -> dict[str, int]:
+    """Count the documents each source holds in a stage's output.
+
+    The corpus-wide dedup stages keep no per-source sentinel, so the funnel
+    counts their output instead.
+
+    Args:
+        stage_dir: A stage folder holding one directory per source.
+        workers: Shards counted at once.
+
+    Returns:
+        Documents per source.
+    """
+    # list the shards of every source
+    folders = [folder for folder in sorted(stage_dir.iterdir()) if folder.is_dir()]
+    shards = [(folder.name, shard) for folder in folders for shard in sorted(folder.glob("*.jsonl.gz"))]
+
+    # count the rows of the shards in parallel
+    counts: dict[str, int] = {folder.name: 0 for folder in folders}
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        for (source, _), rows in zip(shards, pool.map(count_jsonl_rows, [shard for _, shard in shards])):
+            counts[source] += rows
+    return counts
+
+
+def cached_source_counts(stage_dir: Path, cache: Path, workers: int = 10) -> dict[str, int]:
+    """Count the documents each source holds in a stage's output, once per state of the stage.
+
+    The count reads every shard, so it is written to `cache` with the stage's
+    document digest and reused while the digest is unchanged.
+
+    Args:
+        stage_dir: A corpus-wide stage folder with a completed sentinel.
+        cache: JSON file holding the counts and the digest they were taken at.
+        workers: Shards counted at once.
+
+    Returns:
+        Documents per source.
+
+    Raises:
+        FileNotFoundError: If the stage has no completed sentinel with a document digest.
+    """
+    sentinel = read_sentinel(stage_dir)
+    if sentinel is None or sentinel.document_digest is None:
+        raise FileNotFoundError(f"no completed sentinel with a document digest at {stage_dir}")
+
+    # reuse the cache while the digest is unchanged
+    if cache.is_file():
+        cached = json.loads(cache.read_text(encoding="utf-8"))
+        if cached.get("document_digest") == sentinel.document_digest:
+            return cached["counts"]
+
+    # recount and rewrite the cache
+    print(f"counting {stage_dir} per source; this reads every shard")
+    counts = count_source_documents(stage_dir, workers=workers)
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps({"document_digest": sentinel.document_digest, "counts": counts}, indent=1))
+    return counts
+
+
+# ===============================
 # Helper functions
 # ===============================
 
@@ -242,21 +928,20 @@ def read_jsonl(path: Path) -> list[dict[str, Any]]:
         return [json.loads(line) for line in handle if line.strip()]
 
 
-def read_sources(extract_config: Path) -> dict[str, dict[str, str]]:
+def read_sources(datasets_config: Path) -> dict[str, dict[str, str]]:
     """Read each source's domain label and whether it may be redistributed.
 
     Args:
-        extract_config: `configs/data/extract.yaml`.
+        datasets_config: `configs/data/datasets.yaml`.
 
     Returns:
         `domain` and `access` (`open` or `gated`) per source.
     """
-    catalog = yaml.safe_load(extract_config.read_text(encoding="utf-8")) or {}
-    entries = catalog.get("datasets", catalog)
+    catalog = yaml.safe_load(datasets_config.read_text(encoding="utf-8"))
     return {
-        key: {"domain": entry["domain"], "access": entry.get("access", "open")}
-        for key, entry in entries.items()
-        if isinstance(entry, dict)
+        key: {"domain": entry["extract"]["domain"], "access": entry.get("access", "open")}
+        for key, entry in catalog["datasets"].items()
+        if "extract" in entry
     }
 
 
@@ -1829,7 +2514,7 @@ def main() -> None:
         return
 
     # tabulate the final size of every source in each build
-    sources = read_sources(EXTRACT_CONFIG)
+    sources = read_sources(DATASETS_CONFIG)
     builds = build_rows(BUILDS, sources)
     write_csv(TABLES_DIR / "dataset-builds-statistics.csv", builds)
     for build in BUILDS:

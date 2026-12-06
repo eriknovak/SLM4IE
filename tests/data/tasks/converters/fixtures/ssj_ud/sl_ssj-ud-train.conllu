@@ -1,0 +1,12 @@
+# sent_id = ssj1.1.1
+# text = Ana bere.
+1	Ana	Ana	PROPN	Npfsn	_	2	nsubj	_	_
+2	bere	brati	VERB	Vmpr3s	_	0	root	_	SpaceAfter=No
+3	.	.	PUNCT	Z	_	2	punct	_	_
+
+# sent_id = ssj1.1.2
+# text = Pa ja.
+1	Pa	pa	XX	Q	_	2	cc	_	_
+2	ja	ja	PART	Q	_	0	root	_	SpaceAfter=No
+3	.	.	PUNCT	Z	_	2	punct	_	_
+

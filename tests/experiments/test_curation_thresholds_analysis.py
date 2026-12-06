@@ -4,6 +4,7 @@ import gzip
 import importlib.util
 import json
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import ModuleType
 from typing import Any, Dict, List, Optional
@@ -11,7 +12,6 @@ from typing import Any, Dict, List, Optional
 import pytest
 import yaml
 
-pytestmark = pytest.mark.dependency_groups("corpus", "analysis")
 
 _SCRIPT = (
     Path(__file__).resolve().parents[2]
@@ -31,9 +31,10 @@ def _load() -> ModuleType:
     """
     spec = importlib.util.spec_from_file_location("curation_thresholds_analysis", _SCRIPT)
     module = importlib.util.module_from_spec(spec)
-    # Registered so a process pool can pickle the script's worker functions by name.
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
+    # threads: a worker process could not import the script by this name
+    module.ProcessPoolExecutor = ThreadPoolExecutor
     return module
 
 

@@ -1,15 +1,12 @@
-"""Tests for slm4ie/data/pretokenize/formats/mds.py (the two MDS layouts)."""
+"""Tests for slm4ie/data/pretokenize/formats/mds.py (the MDS layout)."""
 
 import json
 from pathlib import Path
 
 import numpy as np
 
-import pytest
 
 from slm4ie.data.pretokenize.formats import Sample, get_format
-
-pytestmark = pytest.mark.dependency_groups("pretokenize")
 
 
 def _write_one_part(name: str, split_dir: Path, vocab_size: int) -> None:
@@ -55,13 +52,3 @@ def test_non_streaming_layout_reads_as_a_numpy_array(tmp_path: Path):
     _write_one_part("mds", tmp_path, vocab_size=32_000)
     row = LocalDataset(local=str(tmp_path))[0]
     assert isinstance(row["input_ids"], np.ndarray) and row["input_ids"].tolist() == [2, 40, 3]
-
-
-def test_streaming_layout_stores_int64_bytes_and_len(tmp_path: Path):
-    """The mds-streaming layout stores input_ids as int64 bytes, as ModernBERT's streaming loader reads them."""
-    from streaming import LocalDataset
-
-    _write_one_part("mds-streaming", tmp_path, vocab_size=32_000)
-    row = LocalDataset(local=str(tmp_path))[0]
-    assert _columns(tmp_path)["input_ids"] == "bytes"
-    assert np.frombuffer(row["input_ids"], dtype=np.int64).tolist() == [2, 40, 3] and row["len"] == 3

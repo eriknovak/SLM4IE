@@ -3,7 +3,7 @@
 Model training runs in other projects, starting with
 [ModernSloBERT](https://github.com/eriknovak/ModernSloBERT). Each training
 project reads the pretraining corpus in its own layout, tokenized in advance.
-`scripts/pretokenize_corpus.py` tokenizes a stage of the curated corpus once
+`scripts/prepare_datasets.py pretokenize` tokenizes a stage of the curated corpus once
 with an exported tokenizer and writes every layout an entry asks for from the
 same samples, split and chunking. Install its dependencies with
 `uv sync --group pretokenize`, which also installs alongside the `tokenizers`
@@ -18,7 +18,7 @@ is one output. Its key is the output path under the `pretokenized/` tier,
 ```yaml
 entries:
   sentence-dedup/bpe-32000-modernbert-1024:
-    corpus: 06_sentence_dedup          # pretrain/<stage>/<dataset>/*.jsonl.gz
+    corpus: 06_sentence_dedup          # curated/<stage>/<dataset>/*.jsonl.gz
     tokenizer: bpe-32000/hf-modernbert # tokenizers/<run>/hf-<target>/
     max_seq_len: 1024                  # special tokens included
 ```
@@ -55,7 +55,6 @@ Each sample holds `input_ids` (the wrapped ids), `len` (their count) and `id`
 | Format          | Reader                                                      | `input_ids` column                          |
 | --------------- | ----------------------------------------------------------- | ------------------------------------------- |
 | `mds`           | ModernBERT's non-streaming loader (`streaming: false`), the one with sequence packing | numpy array, uint16 (uint32 above 65,536 tokens) |
-| `mds-streaming` | ModernBERT's streaming loader (`streaming: true`)           | bytes of an int64 array, with `len`         |
 | `parquet`       | HuggingFace `datasets.load_dataset("parquet", ...)`         | list of uint16 (uint32 above 65,536 tokens) |
 
 MDS shards are written uncompressed by mosaicml-streaming 0.10, whose format the
@@ -71,7 +70,7 @@ pretokenized/<corpus>/<tokenizer>-<length>/
   mds/{train,validation}/          index.json + one folder of MDS shards per input shard
   parquet/{train,validation}/      one <part>.parquet per input shard
   _parts/<part>.json               a finished input shard and its counts
-  _settings.json  _inputs.json     the settings and input listing, for resume
+  _settings.json                   the settings and input digest, for resume
 ```
 
 Parts are numbered in input-shard order (`00000`, `00001`, ...), and every
@@ -79,24 +78,25 @@ format holds the same samples in the same order. The manifest records the
 tokenizer path and digest, the lengths, seed and formats, the validation share
 used, the input shards with their digest and document counts, and per source
 and split the counts of documents, samples, tokens and dropped chunks and
-tokens. `last_run` holds the latest run's time and throughput, which the run also
-writes to `logs/pretokenize/<timestamp>/summary.log` beside the per-shard logs,
-with the number of chunks dropped.
+tokens. The run's closing line, with the parts converted and resumed and the
+chunks dropped, goes to `logs/pretokenize/<timestamp>/summary.log` beside the
+per-shard logs.
 
 ## Commands
 
 ```bash
-uv run --group pretokenize python scripts/pretokenize_corpus.py run   sentence-dedup/bpe-32000-modernbert-1024
-uv run --group pretokenize python scripts/pretokenize_corpus.py check sentence-dedup/bpe-32000-modernbert-1024
+uv run --group pretokenize python scripts/prepare_datasets.py pretokenize sentence-dedup/bpe-32000-modernbert-1024
+uv run --group pretokenize python scripts/prepare_datasets.py pretokenize sentence-dedup/bpe-32000-modernbert-1024 --check
 ```
 
-`run` converts input shards in parallel (`--max-workers`, default sized by
+The command converts input shards in parallel (`--max-workers`, default sized by
 cores and memory, see
 [Worker count by memory](data-pipeline.md#worker-count-by-memory)) and writes
 each through `_partial/`, so an interrupted run resumes
 without rewriting finished shards. It refuses to resume parts built from other
 settings or another corpus. An output whose manifest matches its settings and
-inputs is skipped; `--force` converts from scratch. Each written or skipped
+inputs is skipped; the corpus and the tokenizer are compared by content, so
+moving either folder triggers no rebuild. `--force` converts from scratch. Each written or skipped
 output is logged to MLflow under `slm4ie/data/pretokenize` with the manifest as
 artifact, keyed by its content digest, and linked to the curation run of the
 corpus stage it read.
@@ -112,10 +112,10 @@ cap), so an overrun stops only the run, not every process on the machine:
 ```bash
 systemd-run --user --scope --unit=pretokenize -p MemoryMax=90G -p MemorySwapMax=0 \
   -p CollectMode=inactive-or-failed \
-  uv run --group pretokenize python scripts/pretokenize_corpus.py run <entry> --max-workers 10
+  uv run --group pretokenize python scripts/prepare_datasets.py pretokenize <entry> --max-workers 10
 ```
 
-`check` reads every sample of every format back and fails when a format's token
+`--check` reads every sample of every format back and fails when a format's token
 or sample totals differ from the manifest, a stored `len` differs from its ids,
 the formats differ, or a document has samples in both splits. A validation
 split below `min_validation_docs` is a warning.
@@ -124,12 +124,9 @@ split below `min_validation_docs` is a warning.
 
 - **ModernBERT (ModernSloBERT)**: copy or link one output's `mds/` folder as the
   data root, with `streaming: false` and the `train` and `validation` splits.
-  Set the special-token ids from the tokenizer export's summary
-  (`tokenizers/_reports/export-summary.json`). A MorphPiece tokenizer needs
+  Set the special-token ids from the tokenizer export's
+  `tokenizer_config.json`. A MorphPiece tokenizer needs
   `trust_remote_code=True` where the trainer loads it.
-- **ModernBERT, streaming loader**: add `mds-streaming` to the entry's
-  `formats`, then point the loader at the output's `mds-streaming/` folder with
-  `streaming: true`. Sequence packing is not available in this mode.
 - **HuggingFace**: `datasets.load_dataset("parquet", data_files={"train":
   "<output>/parquet/train/*.parquet", "validation":
   "<output>/parquet/validation/*.parquet"})`. Sort the files by name to keep

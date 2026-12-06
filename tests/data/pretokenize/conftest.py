@@ -118,7 +118,7 @@ def make_entry(tmp_path: Path, tokenizer_dir: Path, **overrides) -> PretokenizeE
         "output_dir": tmp_path / "out",
         "max_seq_len": 16,
         "min_chunk_tokens": 4,
-        "formats": ("mds", "mds-streaming", "parquet"),
+        "formats": ("mds", "parquet"),
         "validation_share": 0.4,
         "min_validation_docs": 1,
         "seed": 13,

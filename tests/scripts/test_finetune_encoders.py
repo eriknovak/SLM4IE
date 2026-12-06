@@ -7,7 +7,6 @@ import pytest
 
 import scripts.finetune_encoders as finetune_encoders
 
-pytestmark = pytest.mark.dependency_groups("evaluation")
 
 # ===============================
 # Test Data
@@ -24,7 +23,6 @@ entries:
     source: {{ kind: extracted, keys: [tiny_ner] }}
     splits: {{ train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }}
     labels: [PER, LOC]
-    suite: null
     language: sl
     license: cc-by-4.0
   pos/unbuilt:
@@ -32,7 +30,6 @@ entries:
     source: {{ kind: extracted, keys: [tiny_pos] }}
     splits: {{ train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }}
     labels: [NOUN, VERB]
-    suite: null
     language: sl
     license: cc-by-4.0
 """

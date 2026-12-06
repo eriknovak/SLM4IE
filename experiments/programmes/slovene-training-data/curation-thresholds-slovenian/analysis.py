@@ -61,7 +61,7 @@ from slm4ie.data.curate.config import (  # noqa: E402
     lock_path_for,
     resolve_profiles,
 )
-from slm4ie.data.curate.inspect.profile import cached_source_counts  # noqa: E402
+from slm4ie.data.curate.lineage import read_sentinel  # noqa: E402
 from slm4ie.data.curate.resources.stopwords import load_stopwords  # noqa: E402
 from slm4ie.data.curate.stages.quality import LetterShareGopherQualityFilter, _build_quality_config  # noqa: E402
 from slm4ie.data.curate.stages.repetition import _build_repetition_config  # noqa: E402
@@ -291,18 +291,17 @@ def read_csv(path: Path) -> list[dict[str, str]]:
         return list(csv.DictReader(handle))
 
 
-def read_access(extract_config: Path) -> dict[str, str]:
+def read_access(datasets_config: Path) -> dict[str, str]:
     """Read whether each source may be redistributed.
 
     Args:
-        extract_config: `configs/data/extract.yaml`.
+        datasets_config: `configs/data/datasets.yaml`.
 
     Returns:
         `open` or `gated` per source.
     """
-    catalog = yaml.safe_load(extract_config.read_text(encoding="utf-8")) or {}
-    entries = catalog.get("datasets", catalog)
-    return {key: (entry or {}).get("access", "open") for key, entry in entries.items() if isinstance(entry, dict)}
+    catalog = yaml.safe_load(datasets_config.read_text(encoding="utf-8"))
+    return {key: entry.get("access", "open") for key, entry in catalog["datasets"].items() if "extract" in entry}
 
 
 def scoped_counts(pretrain_dir: Path) -> tuple[dict[str, dict[str, int]], set[str]]:
@@ -652,7 +651,7 @@ def check_lock(pretrain_dir: Path, config: Path) -> None:
     """
     # load the lock and the config's expected hashes
     lock = yaml.safe_load(lock_path_for(config).read_text(encoding="utf-8"))
-    curate = load_curate_config(None, None, config, None)
+    curate = load_curate_config(config)
     folders = {folder[3:]: folder for folder in (*SCOPED_STAGES, COUNTED_STAGE, *CORPUS_STAGES)}
 
     # compare every unit on disk with its lock entry
@@ -2276,6 +2275,101 @@ def draw_figures(
 
 
 # ===============================
+# Corpus helpers
+# ===============================
+
+
+def count_jsonl_rows(path: Path) -> int:
+    """Count newline-delimited records in a `.jsonl` or `.jsonl.gz` file.
+
+    Counts newline bytes over the raw (decompressed) stream in megabyte
+    chunks, skipping per-line UTF-8 decoding — far faster at corpus scale,
+    where a full backfill reads tens of millions of rows. Every JSONL
+    record is newline-terminated, so a trailing newline is added when the
+    final byte is not one (a file with no trailing newline still counts
+    its last record).
+
+    Args:
+        path: Path to a plain or gzipped JSONL file.
+
+    Returns:
+        The number of rows (documents) in the file.
+    """
+    # count newline bytes chunk by chunk
+    opener = gzip.open if path.suffix == ".gz" else open
+    count = 0
+    last = b"\n"
+    with opener(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            count += chunk.count(b"\n")
+            last = chunk[-1:]
+    # a final record without a trailing newline still counts
+    if last not in (b"\n", b""):
+        count += 1
+    return count
+
+
+def count_source_documents(stage_dir: Path, workers: int = 10) -> dict[str, int]:
+    """Count the documents each source holds in a stage's output.
+
+    The corpus-wide dedup stages keep no per-source sentinel, so the funnel
+    counts their output instead.
+
+    Args:
+        stage_dir: A stage folder holding one directory per source.
+        workers: Shards counted at once.
+
+    Returns:
+        Documents per source.
+    """
+    # list the shards of every source
+    folders = [folder for folder in sorted(stage_dir.iterdir()) if folder.is_dir()]
+    shards = [(folder.name, shard) for folder in folders for shard in sorted(folder.glob("*.jsonl.gz"))]
+
+    # count the rows of the shards in parallel
+    counts: dict[str, int] = {folder.name: 0 for folder in folders}
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        for (source, _), rows in zip(shards, pool.map(count_jsonl_rows, [shard for _, shard in shards])):
+            counts[source] += rows
+    return counts
+
+
+def cached_source_counts(stage_dir: Path, cache: Path, workers: int = 10) -> dict[str, int]:
+    """Count the documents each source holds in a stage's output, once per state of the stage.
+
+    The count reads every shard, so it is written to `cache` with the stage's
+    document digest and reused while the digest is unchanged.
+
+    Args:
+        stage_dir: A corpus-wide stage folder with a completed sentinel.
+        cache: JSON file holding the counts and the digest they were taken at.
+        workers: Shards counted at once.
+
+    Returns:
+        Documents per source.
+
+    Raises:
+        FileNotFoundError: If the stage has no completed sentinel with a document digest.
+    """
+    sentinel = read_sentinel(stage_dir)
+    if sentinel is None or sentinel.document_digest is None:
+        raise FileNotFoundError(f"no completed sentinel with a document digest at {stage_dir}")
+
+    # reuse the cache while the digest is unchanged
+    if cache.is_file():
+        cached = json.loads(cache.read_text(encoding="utf-8"))
+        if cached.get("document_digest") == sentinel.document_digest:
+            return cached["counts"]
+
+    # recount and rewrite the cache
+    print(f"counting {stage_dir} per source; this reads every shard")
+    counts = count_source_documents(stage_dir, workers=workers)
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps({"document_digest": sentinel.document_digest, "counts": counts}, indent=1))
+    return counts
+
+
+# ===============================
 # Main function
 # ===============================
 
@@ -2291,7 +2385,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """
     parser = argparse.ArgumentParser(description="Write the curation-thresholds record's tables and figures.")
     parser.add_argument("--data-root", type=Path, default=DATA_ROOT, help="This experiment's derived-data folder.")
-    parser.add_argument("--pretrain-dir", type=Path, default=Path("data/pretrain"), help="The baseline corpus.")
+    parser.add_argument("--pretrain-dir", type=Path, default=Path("data/curated"), help="The baseline corpus.")
     parser.add_argument(
         "--candidate-dir",
         type=Path,
@@ -2302,7 +2396,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--setting-changes", type=Path, default=SETTING_CHANGES, help="Setting changes tried on each route."
     )
-    parser.add_argument("--extract-config", type=Path, default=Path("configs/data/extract.yaml"))
+    parser.add_argument("--datasets-config", type=Path, default=Path("configs/data/datasets.yaml"))
     parser.add_argument("--tables", type=Path, default=TABLES_DIR, help="Where the CSV tables are written.")
     parser.add_argument("--figures", type=Path, default=FIGURES_DIR, help="Where the SVG figures are written.")
     parser.add_argument(
@@ -2365,7 +2459,7 @@ def main() -> None:
     _, commits = scoped_counts(args.pretrain_dir)
     print(f"baseline corpus built at {', '.join(sorted(commits))}")
 
-    access = read_access(args.extract_config)
+    access = read_access(args.datasets_config)
     exact_counts = cached_source_counts(
         args.pretrain_dir / COUNTED_STAGE, args.data_root / "interim" / "stage-counts.json", args.workers
     )

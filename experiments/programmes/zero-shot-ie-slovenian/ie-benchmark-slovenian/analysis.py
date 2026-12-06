@@ -444,7 +444,7 @@ def model_index(config_path: Path) -> dict[tuple[str, str], tuple[str, str]]:
     """
     index = {}
     for key, spec in load_yaml(config_path)["models"].items():
-        for backend in ("claude", "vllm", "transformers"):
+        for backend in ("claude", "vllm"):
             if backend in spec:
                 index[(backend, str(spec[backend]["model"]))] = (key, spec["arm"])
     return index

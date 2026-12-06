@@ -2,6 +2,7 @@
 
 import dataclasses
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -12,8 +13,6 @@ from slm4ie.data.pretokenize.formats import get_format
 from slm4ie.data.pretokenize.run import convert_entry, convert_shard, load_tokenizer, part_marker, run_pretokenize
 from slm4ie.data.pretokenize.splits import SPLITS, split_of
 from tests.data.pretokenize.conftest import CORPUS, make_entry, write_corpus
-
-pytestmark = pytest.mark.dependency_groups("pretokenize")
 
 
 def _read_all(entry, name: str) -> dict[str, list]:
@@ -63,7 +62,7 @@ class TestConvertShard:
         """Every sample is at most max_seq_len long and starts with <s> and ends with </s>."""
         shard = write_corpus(tmp_path / "corpus")[0]
         entry = make_entry(tmp_path, tokenizer_dir)
-        convert_shard(shard, "00000", entry, share=0.4)
+        convert_shard("00000", shard, entry, share=0.4)
         tokenizer = load_tokenizer(str(tokenizer_dir))
         samples = [sample for split in _read_all(entry, "mds").values() for sample in split]
         assert samples and all(sample.len <= entry.max_seq_len for sample in samples)
@@ -74,7 +73,7 @@ class TestConvertShard:
         """Each document's chunk bodies, with dropped chunks counted, add up to its tokenization."""
         shard = write_corpus(tmp_path / "corpus")[0]
         entry = make_entry(tmp_path, tokenizer_dir, min_chunk_tokens=1)
-        result = convert_shard(shard, "00000", entry, share=0.4)
+        result = convert_shard("00000", shard, entry, share=0.4)
         tokenizer = load_tokenizer(str(tokenizer_dir))
         expected = sum(len(tokenizer(text, add_special_tokens=False)["input_ids"]) for _, text in CORPUS["c4"])
         bodies = sum(sample.len - 2 for split in _read_all(entry, "mds").values() for sample in split)
@@ -85,7 +84,7 @@ class TestConvertShard:
         """All samples of a document land in the split its id hashes to."""
         shard = write_corpus(tmp_path / "corpus")[0]
         entry = make_entry(tmp_path, tokenizer_dir)
-        convert_shard(shard, "00000", entry, share=0.4)
+        convert_shard("00000", shard, entry, share=0.4)
         for split, samples in _read_all(entry, "parquet").items():
             assert all(split_of(sample.id.split("#")[0], entry.seed, 0.4) == split for sample in samples)
 
@@ -95,25 +94,25 @@ class TestConvertShard:
         """Tokenizing one document per batch writes the same samples as the default batches."""
         shard = write_corpus(tmp_path / "corpus")[0]
         default_entry = make_entry(tmp_path / "default", tokenizer_dir)
-        convert_shard(shard, "00000", default_entry, share=0.4)
+        convert_shard("00000", shard, default_entry, share=0.4)
         monkeypatch.setattr(run, "BATCH_CHARS", 1)
         small_entry = make_entry(tmp_path / "small", tokenizer_dir)
-        convert_shard(shard, "00000", small_entry, share=0.4)
+        convert_shard("00000", shard, small_entry, share=0.4)
         assert _read_all(small_entry, "mds") == _read_all(default_entry, "mds")
 
     def test_every_format_holds_the_same_samples(self, tmp_path: Path, tokenizer_dir: Path):
-        """The mds, mds-streaming and parquet parts hold identical samples in the same order."""
+        """The mds and parquet parts hold identical samples in the same order."""
         shard = write_corpus(tmp_path / "corpus")[0]
         entry = make_entry(tmp_path, tokenizer_dir)
-        convert_shard(shard, "00000", entry, share=0.4)
+        convert_shard("00000", shard, entry, share=0.4)
         reads = [_read_all(entry, name) for name in entry.formats]
-        assert reads[0] == reads[1] == reads[2]
+        assert reads[0] == reads[1]
 
     def test_short_chunks_are_dropped_and_counted(self, tmp_path: Path, tokenizer_dir: Path):
         """A chunk shorter than min_chunk_tokens is not written and is counted as dropped."""
         shard = write_corpus(tmp_path / "corpus")[0]
         entry = make_entry(tmp_path, tokenizer_dir, min_chunk_tokens=6)
-        result = convert_shard(shard, "00000", entry, share=0.4)
+        result = convert_shard("00000", shard, entry, share=0.4)
         samples = [sample for split in _read_all(entry, "mds").values() for sample in split]
         assert all(sample.len >= 6 for sample in samples)
         assert sum(counts["dropped_chunks"] for counts in result["counts"]["c4"].values()) >= 1
@@ -122,7 +121,7 @@ class TestConvertShard:
         """The part's counts give the documents, samples and tokens written per split."""
         shard = write_corpus(tmp_path / "corpus")[0]
         entry = make_entry(tmp_path, tokenizer_dir)
-        result = convert_shard(shard, "00000", entry, share=0.4)
+        result = convert_shard("00000", shard, entry, share=0.4)
         written = _read_all(entry, "mds")
         for split in SPLITS:
             counts = result["counts"]["c4"][split]
@@ -134,20 +133,20 @@ class TestConvertShard:
         """A part with a completion marker is not converted again."""
         shard = write_corpus(tmp_path / "corpus")[0]
         entry = make_entry(tmp_path, tokenizer_dir)
-        first = convert_shard(shard, "00000", entry, share=0.4)
+        first = convert_shard("00000", shard, entry, share=0.4)
         part_path = get_format("parquet").part_path(entry.output_dir / "parquet" / "train", "00000")
         stamp = part_path.stat().st_mtime_ns
-        assert convert_shard(shard, "00000", entry, share=0.4) == first
+        assert convert_shard("00000", shard, entry, share=0.4) == first
         assert part_path.stat().st_mtime_ns == stamp
 
     def test_interrupted_part_leaves_no_marker_and_is_redone(self, tmp_path: Path, tokenizer_dir: Path):
         """A part interrupted before its marker is written is converted again on the next run."""
         shard = write_corpus(tmp_path / "corpus")[0]
         entry = make_entry(tmp_path, tokenizer_dir)
-        convert_shard(shard, "00000", entry, share=0.4)
+        convert_shard("00000", shard, entry, share=0.4)
         part_marker(entry.output_dir, "00000").unlink()
         (entry.output_dir / "_partial" / "00000" / "mds").mkdir(parents=True)
-        result = convert_shard(shard, "00000", entry, share=0.4)
+        result = convert_shard("00000", shard, entry, share=0.4)
         assert part_marker(entry.output_dir, "00000").exists()
         assert not (entry.output_dir / "_partial" / "00000").exists()
         assert result["counts"]["c4"]
@@ -170,7 +169,7 @@ class TestConvertEntry:
         """
         write_corpus(tmp_path / "corpus")
         entry = make_entry(tmp_path, tokenizer_dir, **overrides)
-        assert convert_entry(entry) == ("written", [])
+        assert convert_entry(entry, max_workers=1) == ("written", [])
         return entry, json.loads((entry.output_dir / "manifest.json").read_text())
 
     @staticmethod
@@ -195,11 +194,11 @@ class TestConvertEntry:
                 assert manifest["totals"][split]["tokens"] == sum(s.len for s in self._samples(entry, name, split))
 
     def test_formats_hold_identical_samples_after_merge(self, tmp_path: Path, tokenizer_dir: Path):
-        """The merged mds, mds-streaming and parquet splits hold the same samples in the same order."""
+        """The merged mds and parquet splits hold the same samples in the same order."""
         entry, _ = self._converted(tmp_path, tokenizer_dir)
         for split in SPLITS:
             reads = [self._samples(entry, name, split) for name in entry.formats]
-            assert reads[0] == reads[1] == reads[2]
+            assert reads[0] == reads[1]
 
     def test_no_document_spans_both_splits(self, tmp_path: Path, tokenizer_dir: Path):
         """The documents behind the train and validation samples are disjoint."""
@@ -225,8 +224,16 @@ class TestConvertEntry:
     def test_complete_output_is_skipped_unless_forced(self, tmp_path: Path, tokenizer_dir: Path):
         """A second run skips a complete output; `force` converts it again."""
         entry, _ = self._converted(tmp_path, tokenizer_dir)
-        assert convert_entry(entry) == ("skipped", [])
-        assert convert_entry(entry, force=True) == ("written", [])
+        assert convert_entry(entry, max_workers=1) == ("skipped", [])
+        assert convert_entry(entry, force=True, max_workers=1) == ("written", [])
+
+    def test_complete_output_is_skipped_when_only_the_folders_moved(self, tmp_path: Path, tokenizer_dir: Path):
+        """The same corpus and tokenizer under other paths leave a complete output finished."""
+        entry, _ = self._converted(tmp_path, tokenizer_dir)
+        corpus = (tmp_path / "corpus").rename(tmp_path / "moved-corpus")
+        tokenizer = shutil.copytree(tokenizer_dir, tmp_path / "moved-tokenizer")
+        moved = dataclasses.replace(entry, corpus_dir=corpus, tokenizer_dir=tokenizer)
+        assert convert_entry(moved, max_workers=1) == ("skipped", [])
 
     def test_interrupted_run_resumes_without_rewriting_finished_parts(self, tmp_path: Path, tokenizer_dir: Path):
         """With the manifest and one part's marker gone, a rerun converts only that part."""
@@ -235,7 +242,7 @@ class TestConvertEntry:
         stamp = finished.stat().st_mtime_ns
         (entry.output_dir / "manifest.json").unlink()
         part_marker(entry.output_dir, "00001").unlink()
-        assert convert_entry(entry) == ("written", [])
+        assert convert_entry(entry, max_workers=1) == ("written", [])
         assert finished.stat().st_mtime_ns == stamp
         assert part_marker(entry.output_dir, "00001").exists()
 
@@ -244,7 +251,7 @@ class TestConvertEntry:
         entry, _ = self._converted(tmp_path, tokenizer_dir)
         (entry.output_dir / "manifest.json").unlink()
         with pytest.raises(ValueError, match="force"):
-            convert_entry(dataclasses.replace(entry, max_seq_len=32))
+            convert_entry(dataclasses.replace(entry, max_seq_len=32), max_workers=1)
 
     def test_parts_from_another_corpus_are_refused(self, tmp_path: Path, tokenizer_dir: Path):
         """Unfinished parts built before the corpus changed are not mixed in without `force`."""
@@ -252,24 +259,22 @@ class TestConvertEntry:
         (entry.output_dir / "manifest.json").unlink()
         write_corpus(tmp_path / "corpus", {"c4": [*CORPUS["c4"], ("c4:doc-3", "nova hiša ob cesti")]})
         with pytest.raises(ValueError, match="force"):
-            convert_entry(entry)
+            convert_entry(entry, max_workers=1)
 
-    def test_resumed_run_reports_throughput_of_its_own_parts(self, tmp_path: Path, tokenizer_dir: Path):
-        """After a resume, the run's token count covers only the parts it converted."""
-        entry, first = self._converted(tmp_path, tokenizer_dir)
+    def test_resumed_run_reports_its_converted_and_resumed_parts(self, tmp_path: Path, tokenizer_dir: Path):
+        """After a resume, the run's closing line counts the parts it converted and the parts it reused."""
+        entry, _ = self._converted(tmp_path, tokenizer_dir)
         (entry.output_dir / "manifest.json").unlink()
         part_marker(entry.output_dir, "00001").unlink()
-        convert_entry(entry)
-        last_run = json.loads((entry.output_dir / "manifest.json").read_text())["last_run"]
-        kas_tokens = sum(first["counts"]["kas"][split]["tokens"] for split in SPLITS)
-        assert (last_run["parts_converted"], last_run["parts_resumed"]) == (1, 1)
-        assert last_run["tokens_converted"] == kas_tokens
+        convert_entry(entry, max_workers=1)
+        lines = (tmp_path / "logs" / "pretokenize" / "summary.log").read_text().splitlines()
+        assert "1 parts converted, 1 resumed" in lines[-1]
 
-    def test_run_log_records_throughput_and_dropped_chunks(self, tmp_path: Path, tokenizer_dir: Path):
-        """The run writes its tokens per second, time and dropped-chunk count to its log folder."""
+    def test_run_log_records_parts_and_dropped_chunks(self, tmp_path: Path, tokenizer_dir: Path):
+        """The run writes its part counts and dropped-chunk count to its log folder."""
         self._converted(tmp_path, tokenizer_dir)
         line = (tmp_path / "logs" / "pretokenize" / "summary.log").read_text()
-        assert "tokens/s" in line and " s (" in line and "chunks dropped" in line
+        assert "parts converted" in line and "chunks dropped" in line
 
     def test_parallel_run_gives_the_serial_output(self, tmp_path: Path, tokenizer_dir: Path):
         """Two workers write the same samples as one."""
@@ -293,7 +298,7 @@ class TestConvertEntry:
         monkeypatch.setattr(run, "run_parallel", reversed_run_parallel)
         write_corpus(tmp_path / "corpus")
         entry = make_entry(tmp_path, tokenizer_dir)
-        assert convert_entry(entry) == ("written", [])
+        assert convert_entry(entry, max_workers=1) == ("written", [])
         manifest = json.loads((entry.output_dir / "manifest.json").read_text(encoding="utf-8"))
         shards = manifest["inputs"]["shards"]
         expected_paths = sorted(f"{source}/00000.jsonl.gz" for source in CORPUS)
@@ -313,5 +318,5 @@ def test_run_pretokenize_reports_written_entries(tmp_path: Path, tokenizer_dir: 
     """A converted entry is listed as written."""
     write_corpus(tmp_path / "corpus")
     entry = make_entry(tmp_path, tokenizer_dir)
-    summary = run_pretokenize(PretokenizeConfig(entries={entry.key: entry}), [entry.key])
+    summary = run_pretokenize(PretokenizeConfig(entries={entry.key: entry}), [entry.key], max_workers=1)
     assert (summary.written, summary.skipped, summary.failed) == ([entry.key], [], {})

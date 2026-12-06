@@ -5,12 +5,9 @@ from unittest.mock import MagicMock, patch
 
 import requests
 
-import pytest
 
-from slm4ie.data.download.config import DatasetConfig
+from slm4ie.data.datasets import DatasetConfig
 from slm4ie.data.download.sources import http as http_source
-
-pytestmark = pytest.mark.dependency_groups("data", "tracking")
 
 
 class TestHttpSource:

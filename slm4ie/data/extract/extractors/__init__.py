@@ -22,57 +22,23 @@ _REGISTRY: dict[str, type["BaseExtractor"]] = {}
 class BaseExtractor(ABC):
     """Abstract base class for dataset extractors.
 
-    Subclasses must implement extract() to yield Document instances
-    from a given input directory.
-    """
-
-    @abstractmethod
-    def extract(
-        self,
-        input_dir: Path,
-        source: str,
-        domain: str,
-        metadata: dict[str, Any] | None = None,
-    ) -> Iterator[Document]:
-        """Extract documents from input_dir and yield them.
-
-        Args:
-            input_dir: Directory containing the raw source data.
-            source: Dataset key (e.g. "ssj500k").
-            domain: Text domain (e.g. "web").
-            metadata: Optional parsed
-                `metadata:` config block from extract.yaml. When given,
-                extractors that support it merge per-document fields
-                from an external TSV into `Document.metadata`.
-                Extractors that ignore the kwarg simply pass through.
-
-        Yields:
-            Extracted documents in unified schema format.
-        """
-
-
-class FileBasedExtractor(BaseExtractor):
-    """Base class for extractors that read a directory of files.
-
-    Splits extraction into file enumeration (`iter_input_files`) and
-    per-file-list parsing (`extract_files`) so an orchestrator can
-    shard the file list across worker processes. The default
-    `extract` parses every discovered file, preserving the
-    single-pass `BaseExtractor` API.
+    Splits extraction into input enumeration (`iter_input_files`) and
+    parsing an explicit input list (`extract_files`), so the writer can
+    shard the list across worker processes. `extract` parses every
+    discovered input in one pass.
     """
 
     @abstractmethod
     def iter_input_files(self, input_dir: Path) -> list[Path]:
-        """Return the sorted input files this extractor will read.
+        """Return the sorted inputs this extractor will read.
 
         Args:
             input_dir: Directory containing the raw source data.
 
         Returns:
-            Input files in deterministic (sorted) order.
-                The full list is materialized (not a generator) so the
-                orchestrator can take `len(files)` and split it into
-                shards; for very large corpora this is O(n_files) memory.
+            Input files (or dataset folders) in deterministic, sorted
+                order. The full list is materialized so the writer can
+                take its length and split it into shards.
         """
 
     @abstractmethod
@@ -84,16 +50,16 @@ class FileBasedExtractor(BaseExtractor):
         input_dir: Path,
         metadata: dict[str, Any] | None = None,
     ) -> Iterator[Document]:
-        """Yield Documents parsed from an explicit list of files.
+        """Yield Documents parsed from an explicit list of inputs.
 
         Args:
-            files: Files to parse, in order.
+            files: Inputs to parse, in order.
             source: Dataset key assigned to every Document.
             domain: Domain label assigned to every Document.
             input_dir: Dataset root, used to resolve a metadata
                 table that lives alongside the input files.
-            metadata: Optional `metadata:`
-                config block; consumed by extractors that support it.
+            metadata: Optional `metadata:` config block from
+                datasets.yaml; consumed by extractors that support it.
 
         Yields:
             Extracted documents in unified schema format.
@@ -106,25 +72,19 @@ class FileBasedExtractor(BaseExtractor):
         domain: str,
         metadata: dict[str, Any] | None = None,
     ) -> Iterator[Document]:
-        """Yield Documents from every file under input_dir.
+        """Yield Documents from every input under input_dir.
 
         Args:
             input_dir: Directory containing the raw source data.
             source: Dataset key assigned to every Document.
             domain: Domain label assigned to every Document.
-            metadata: Optional `metadata:`
-                config block; consumed by extractors that support it.
+            metadata: Optional `metadata:` config block; consumed by
+                extractors that support it.
 
         Yields:
             Extracted documents in unified schema format.
         """
-        yield from self.extract_files(
-            self.iter_input_files(input_dir),
-            source,
-            domain,
-            input_dir,
-            metadata,
-        )
+        yield from self.extract_files(self.iter_input_files(input_dir), source, domain, input_dir, metadata)
 
 
 # ===============================

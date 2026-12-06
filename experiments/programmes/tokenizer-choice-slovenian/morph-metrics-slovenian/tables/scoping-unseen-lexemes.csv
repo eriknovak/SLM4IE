@@ -1,0 +1,17 @@
+word_class,status,in_training_sample,lexemes,forms
+G,automatic,seen,636,11347
+G,automatic,unseen,306,5458
+G,manual,seen,1633,28781
+G,manual,unseen,132,2243
+P,automatic,seen,3104,34809
+P,automatic,unseen,554,5962
+P,manual,seen,4806,55133
+P,manual,unseen,447,4777
+R,automatic,seen,238,238
+R,automatic,unseen,232,232
+R,manual,seen,139,139
+R,manual,unseen,1,1
+S,automatic,seen,26845,220859
+S,automatic,unseen,12484,91470
+S,manual,seen,8717,67460
+S,manual,unseen,1045,8248

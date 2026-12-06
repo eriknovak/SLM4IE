@@ -24,7 +24,6 @@ from typing import Any
 
 from slm4ie.tokenizers.base import BaseTokenizer, TrainContext, split_words
 from slm4ie.tokenizers.hf_morph_piece import ARTIFACT_FILES, compose_pieces, read_morpheme_table
-from slm4ie.tokenizers.registry import register_tokenizer
 
 # ===============================
 # Defaults
@@ -39,7 +38,6 @@ _MORPHEME_BUDGET_FRACTION = 0.5
 # ===============================
 
 
-@register_tokenizer("morphpiece")
 class MorphPieceTokenizer(BaseTokenizer):
     """Two-path morphological tokenizer over a byte-level BPE statistical path.
 

@@ -1,0 +1,61 @@
+# analysis.yaml — the data files analysis.py reads and writes, and its bootstrap
+# settings. Every input comes from morph-gold-slovenian and is read, never
+# rebuilt (D1, D2).
+#
+# Notes:
+#   paths.gold          the Sloleks 3.2 gold cut to the held-out forms, with the
+#     lexeme each form is resampled under and its manual flag.
+#   paths.form_counts   each held-out form's count in the evaluation sample, the
+#     weight of H4 (count plus one).
+#   paths.tokenizers    the parent's 24 tokenizer folders, `<algorithm>-<size>`.
+#   paths.train_sample  the 2 GB training sample the tokenizers trained on (M1).
+#   paths.lexeme_presence  each held-out lexeme's seen or unseen flag, written
+#     by `analysis.py data` (M1).
+#   paths.scores_cache  one file pair of per-form scores per tokenizer;
+#     regenerable, so it sits under interim/.
+#   tokenizers / vocab_sizes  the population ranked (D1).
+#   stats.*             2,000 lexeme resamples at 95%, seeded, as the parent drew.
+#   ties.margin         boundary F1 ties two tokenizers when the paired 95%
+#     interval of their difference lies inside plus or minus this (D3).
+#   ties.alike_share    tokenizers whose cuts agree on at least this share of
+#     the manual forms are compared as one (D7).
+#   clauses.separated_share  share of the tied comparisons, rounded up, a
+#     candidate must separate (D4).
+#   clauses.tau_bar     Kendall's tau-b a candidate's interval must stay below,
+#     against boundary F1 and, in absolute value, tokens per form (D4, D8).
+#   paths.inflection, heldout_lexeme_share  the parent's lexeme split, rebuilt
+#     only to audit that no held-out form sits in the morpheme table.
+#   scoring.max_workers processes at once: tokenizers scored, and chunks of the
+#     training sample searched by `data`.
+#
+# Run: uv run --group analysis python experiments/programmes/tokenizer-choice-slovenian/morph-metrics-slovenian/analysis.py {data,scores,figures}
+
+paths:
+  gold: /vault/data/SLM4IE/experiments/validation/morph-gold-slovenian/final/morph-golds-heldout-forms/sloleks.jsonl.gz
+  form_counts: /vault/data/SLM4IE/experiments/validation/morph-gold-slovenian/final/heldout-form-counts/eval-sample.jsonl.gz
+  inflection: /vault/data/SLM4IE/lexicons/sloleks_inflection.jsonl.gz
+  tokenizers: /vault/data/SLM4IE/experiments/validation/morph-gold-slovenian/final/sweep-vocab-size
+  train_sample: /vault/data/SLM4IE/experiments/validation/morph-gold-slovenian/final/sweep-vocab-size/corpus_sample.txt.gz
+  lexeme_presence: /vault/data/SLM4IE/experiments/morph-metrics-slovenian/final/heldout-lexeme-presence/train-sample.jsonl.gz
+  scores_cache: /vault/data/SLM4IE/experiments/morph-metrics-slovenian/interim/tokenizer-form-scores
+
+tokenizers: [bpe, charbpe, wordpiece, unigram, morphbpe, morphpiece]
+vocab_sizes: [16000, 32000, 64000, 128000]
+
+stats:
+  n_resamples: 2000
+  ci_level: 0.95
+  seed: 12345
+
+ties:
+  margin: 0.005
+  alike_share: 0.999
+
+clauses:
+  separated_share: 0.25
+  tau_bar: 0.9
+
+heldout_lexeme_share: 0.2
+
+scoring:
+  max_workers: 4

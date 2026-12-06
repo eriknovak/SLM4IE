@@ -1,0 +1,6 @@
+statistic,value,note
+forms,537157,held-out Sloleks 3.2 forms
+lexemes,61319,
+manual forms,166782,the slice every clause reads
+manual lexemes,16978,the unit each bootstrap resamples
+unseen manual lexemes,1635,no form in the training sample

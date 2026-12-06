@@ -2,12 +2,12 @@
 
 The pipeline is driven by a single curation config (`configs/data/curate.yaml`
 or an experiment's own variant). `load_curate_config` reads it once into a `CurateConfig`
-holding everything a run, a status check or an adoption derives from it: the
+holding everything a run or a status check derives from it: the
 resolved paths, the dataset roster, the stopword and spam assets, the lock
 file's location, and each unit's expected config hash.
 
-The roster is the pretraining keys `extract.yaml` declares, narrowed by the
-download catalog's selection (`resolve_selection`): a disabled entry, or one
+The roster is the pretraining keys the dataset catalog extracts, narrowed by
+the catalog's selection (`resolve_selection`): a disabled entry, or one
 contained in another selected entry, is left out, so each source document
 enters the corpus once.
 
@@ -36,13 +36,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-import yaml
-
 from slm4ie.data.curate.paths import CuratePaths
 from slm4ie.data.curate.resources.stopwords import load_stopwords
 from slm4ie.data.curate.stages import SCOPED_STAGES, is_scoped
-from slm4ie.data.download.config import SELECTED, DatasetConfig, Selection, load_download_config, resolve_selection
-from slm4ie.utils.config import deep_merge
+from slm4ie.data.datasets import SELECTED, Selection, load_dataset_catalog, resolve_selection
+from slm4ie.utils.config import deep_merge, load_yaml
 from slm4ie.utils.io import find_project_root as _find_project_root
 from slm4ie.utils.io import resolve_project_path
 from slm4ie.utils.versioning import config_hash
@@ -63,6 +61,9 @@ logger = logging.getLogger(__name__)
 
 #: Knob that switches a content stage off for a dataset (a pass-through unit).
 ENABLED_KNOB: str = "enabled"
+
+#: Why a dataset key is outside the pretraining datasets `datasets.yaml` extracts.
+NOT_IN_CORPUS = "not a pretraining dataset with `extract:` settings in datasets.yaml"
 
 #: Knobs each scoped stage accepts as an override. Bar `enabled`, which the
 #: driver consumes, the quality, spam and repetition sets mirror their stage
@@ -264,7 +265,7 @@ def validate_overrides(overrides: dict[str, Any] | None, roster: list[str]) -> N
     Args:
         overrides: The parsed `overrides:` mapping (dataset to stage to
             knobs), or None/empty when absent.
-        roster: Every dataset key declared in extract.yaml.
+        roster: Every pretraining dataset key declared in datasets.yaml.
 
     Raises:
         OverrideConfigError: If a dataset key is not in `roster`, a
@@ -278,7 +279,7 @@ def validate_overrides(overrides: dict[str, Any] | None, roster: list[str]) -> N
     roster_set = set(roster)
     for dataset, sections in overrides.items():
         if dataset not in roster_set:
-            raise OverrideConfigError(f"overrides: unknown dataset '{dataset}' (not declared in extract.yaml)")
+            raise OverrideConfigError(f"overrides: unknown dataset '{dataset}' ({NOT_IN_CORPUS})")
         _validate_sections(sections, f"overrides.{dataset}")
 
 
@@ -345,7 +346,7 @@ def effective_stage_config(
     dataset that never set the knob.
 
     Args:
-        cfg: The parsed pretrain config.
+        cfg: The parsed curation config.
         overrides: The `overrides:` mapping, or None/empty.
         dataset: Dataset key.
         stage: Scoped stage name.
@@ -363,68 +364,6 @@ def effective_stage_config(
     return effective
 
 
-def _load_yaml(path: Path) -> dict[str, Any]:
-    """Read a YAML file, returning an empty dict when the path does not exist.
-
-    Args:
-        path: Path to a YAML file.
-
-    Returns:
-        Parsed mapping, or `{}` when the file is missing.
-    """
-    if not path.exists():
-        return {}
-    with path.open() as fh:
-        return yaml.safe_load(fh) or {}
-
-
-def _list_datasets(extract_config: Path) -> list[str]:
-    """Return the pretraining dataset keys declared in `extract.yaml`.
-
-    Entries with `role: benchmark` are evaluation gold and never enter the
-    corpus on an `--all` build; they can still be passed positionally.
-
-    Args:
-        extract_config: Path to the extraction config.
-
-    Returns:
-        Dataset keys with `role: pretrain` (the default), in declaration order.
-    """
-    cfg = _load_yaml(extract_config)
-    datasets = cfg.get("datasets") or {}
-    return [key for key, spec in datasets.items() if (spec or {}).get("role", "pretrain") == "pretrain"]
-
-
-def _resolve_dirs(input_dir: Path | None, output_dir: Path | None, cfg: dict[str, Any]) -> tuple[Path, Path]:
-    """Resolve input/output dirs from overrides or the pretrain config.
-
-    Args:
-        input_dir: Override for the pretrain config's `input_dir`, or None.
-        output_dir: Override for the pretrain config's `output_dir`, or None.
-        cfg: The parsed pretrain config.
-
-    Returns:
-        Tuple `(input_dir, output_dir)`.
-
-    Raises:
-        FileNotFoundError: If neither the override nor the YAML key is
-            set on either side.
-    """
-    # use the override, else the config value
-    raw_input = input_dir if input_dir is not None else cfg.get("input_dir")
-    raw_output = output_dir if output_dir is not None else cfg.get("output_dir")
-    if raw_input is None or raw_output is None:
-        raise FileNotFoundError(
-            "Curation paths not set. Provide --input-dir/--output-dir or set "
-            "the pretrain config's input_dir / output_dir."
-        )
-
-    # resolve relative config paths against the project root
-    resolved_input = Path(raw_input) if input_dir is not None else resolve_project_path(raw_input)
-    resolved_output = Path(raw_output) if output_dir is not None else resolve_project_path(raw_output)
-    return resolved_input, resolved_output
-
-
 def _load_stopwords(cfg: dict[str, Any]) -> tuple[set[str], bytes]:
     """Load the stopword set and return (set, raw_bytes_for_hashing).
 
@@ -435,7 +374,7 @@ def _load_stopwords(cfg: dict[str, Any]) -> tuple[set[str], bytes]:
     so a config typo fails the run.
 
     Args:
-        cfg: The parsed pretrain config.
+        cfg: The parsed curation config.
 
     Returns:
         Tuple of `(stopword set, raw file bytes)`. The bytes are folded
@@ -461,7 +400,7 @@ def _load_spam_assets(cfg: dict[str, Any]) -> SpamAssets:
     sentinel hash so editing any list invalidates the stage.
 
     Args:
-        cfg: The parsed pretrain config.
+        cfg: The parsed curation config.
 
     Returns:
         A `SpamAssets` bundle (empty lexicons when no languages are
@@ -485,7 +424,7 @@ def stage_slice(stage: str, cfg: dict[str, Any]) -> dict[str, Any]:
 
     Args:
         stage: Stage name.
-        cfg: The parsed pretrain config.
+        cfg: The parsed curation config.
 
     Returns:
         The mapping under the stage's top-level YAML key, or `{}` if
@@ -511,7 +450,7 @@ def bucket_keys_by_effective_hash(
     Args:
         keys: Dataset keys to bucket, in run order.
         stage: Scoped stage name.
-        cfg: The parsed pretrain config.
+        cfg: The parsed curation config.
         overrides: The `overrides:` mapping.
         extra: Stage-level extra bytes folded into the hash (stopwords /
             spam lexicon / roster); identical across keys of a stage.
@@ -580,22 +519,22 @@ def _stage_extra(stage: str, stopwords_bytes: bytes, spam_bytes: bytes, dataset_
 
 @dataclass
 class CurateConfig:
-    """Everything a run, a status check or an adoption derives from the config.
+    """Everything a run or a status check derives from the config.
 
     Attributes:
-        cfg: The parsed pretrain config.
+        cfg: The parsed curation config.
         overrides: The config's per-dataset `overrides:` mapping.
         paths: Resolved curation paths.
         project_root: Repository root.
-        lock_path: The lock file beside the pretrain config.
+        lock_path: The lock file beside the curation config.
         roster: The pretraining keys an `--all` run curates: those
-            `extract.yaml` declares that the selection keeps.
-        declared: Every pretraining dataset key in `extract.yaml`, selected or not.
-        selection: The download catalog's resolved pretraining selection.
+            `datasets.yaml` extracts that the selection keeps.
+        declared: Every pretraining dataset key `datasets.yaml` extracts, selected or not.
+        selection: The dataset catalog's resolved pretraining selection.
         stopwords: Loaded stopword set.
         stopwords_raw: Raw stopword bytes folded into config hashes.
         spam_assets: Loaded spam lexicons and domain blocklist.
-        workers: Memory per worker and items per worker of the convert pool; no stage hashes it.
+        workers: Memory per worker of the convert pool; no stage hashes it.
     """
 
     cfg: dict[str, Any]
@@ -664,101 +603,74 @@ class CurateConfig:
 # ===============================
 
 
-def load_selection(download_config: Path, declared: list[str]) -> Selection:
-    """Resolve the pretraining selection over the download catalog.
-
-    Keys `extract.yaml` declares that the catalog lacks carry no relation and
-    are selected; without a catalog file every declared key is.
-
-    Args:
-        download_config: Path to `download.yaml`; it may be absent.
-        declared: Pretraining keys `extract.yaml` declares.
-
-    Returns:
-        The catalog's selection, followed by the declared keys it lacks.
-    """
-    # read the catalog, when present
-    datasets: dict[str, DatasetConfig] = {}
-    if download_config.is_file():
-        datasets = load_download_config(download_config).datasets
-
-    # select the declared keys the catalog lacks
-    selection = resolve_selection(datasets)
-    for key in declared:
-        selection.status.setdefault(key, SELECTED)
-    return selection
-
-
-def lock_path_for(pretrain_config: Path) -> Path:
+def lock_path_for(curate_config: Path) -> Path:
     """Return the lock file that sits beside a curation config.
 
     Args:
-        pretrain_config: Path to the curation config, e.g. `configs/data/curate.yaml`.
+        curate_config: Path to the curation config, e.g. `configs/data/curate.yaml`.
 
     Returns:
         `<stem>.lock.yaml` in the same folder, e.g. `configs/data/curate.lock.yaml`.
     """
-    return pretrain_config.with_name(f"{pretrain_config.stem}.lock.yaml")
+    return curate_config.with_name(f"{curate_config.stem}.lock.yaml")
 
 
 def load_curate_config(
-    input_dir: Path | None,
-    output_dir: Path | None,
-    pretrain_config: Path,
-    extract_config: Path | None,
-    download_config: Path | None = None,
+    curate_config: Path,
+    datasets_config: Path | None = None,
 ) -> CurateConfig:
     """Load the config and everything derived from it.
 
     Args:
-        input_dir: Override for the pretrain config's input_dir, or None.
-        output_dir: Override for the pretrain config's output_dir, or None.
-        pretrain_config: Path to the curation config.
-        extract_config: Path to extract.yaml, or None for the default.
-        download_config: Path to download.yaml, whose relations resolve the
-            selection, or None for the default.
+        curate_config: Path to the curation config.
+        datasets_config: Path to the dataset catalog, or None for the default.
 
     Returns:
         The loaded `CurateConfig`.
 
     Raises:
+        FileNotFoundError: If `curate_config` or the dataset catalog does not exist.
         OverrideConfigError: If the global `spam:` slice is out of bounds,
             a dedup block holds an unknown key or an out-of-range
             `min_kept_fraction`, or a profile is invalid or unknown.
-        ValueError: If the `workers` section is malformed or sets `max_items_per_worker`.
-        ConfigError: If the download catalog's relations are invalid.
+        ValueError: If `input_dir` or `output_dir` is missing, or the
+            `workers` section is malformed.
+        ConfigError: If the dataset catalog is invalid.
     """
     # resolve the paths
     project_root = _find_project_root()
-    extract_path = extract_config or (project_root / "configs" / "data" / "extract.yaml")
+    datasets_path = datasets_config or (project_root / "configs" / "data" / "datasets.yaml")
 
     # load and validate the config
-    cfg = _load_yaml(pretrain_config)
+    cfg = load_yaml(curate_config)
     validate_spam_knobs(cfg.get("spam") or {}, "spam")
     validate_dedup_knobs(cfg)
     overrides = resolve_profiles(cfg.get("profiles"), cfg.get("overrides"))
 
-    # load the directories, stopwords and roster
-    resolved_input, resolved_output = _resolve_dirs(input_dir, output_dir, cfg)
+    # resolve the folders and load the stopwords
+    missing = [key for key in ("input_dir", "output_dir") if not cfg.get(key)]
+    if missing:
+        raise ValueError(f"Curate config {curate_config} is missing {', '.join(missing)}")
+    paths = CuratePaths(
+        input_folder=resolve_project_path(cfg["input_dir"]), output_dir=resolve_project_path(cfg["output_dir"])
+    )
     stopwords, stopwords_raw = _load_stopwords(cfg)
-    declared = _list_datasets(extract_path)
-    selection = load_selection(download_config or (project_root / "configs" / "data" / "download.yaml"), declared)
+
+    # select the datasets
+    catalog = load_dataset_catalog(datasets_path)
+    selection = resolve_selection(catalog.datasets)
+    declared = [key for key in catalog.extractions if catalog.datasets[key].role == "pretrain"]
 
     # read the convert pool settings
-    workers = parse_worker_settings(cfg.get("workers"), f"Curate config {pretrain_config}")
-    if workers.max_items_per_worker is not None:
-        raise ValueError(
-            f"Curate config {pretrain_config}: workers.max_items_per_worker is not supported; "
-            "the convert stage cannot be edited without rebuilding the corpus"
-        )
+    workers = parse_worker_settings(cfg.get("workers"), f"Curate config {curate_config}")
 
     # assemble the config
     return CurateConfig(
         cfg=cfg,
         overrides=overrides,
-        paths=CuratePaths(input_folder=resolved_input, output_dir=resolved_output),
+        paths=paths,
         project_root=project_root,
-        lock_path=lock_path_for(pretrain_config),
+        lock_path=lock_path_for(curate_config),
         roster=[key for key in declared if selection.status[key] == SELECTED],
         declared=declared,
         selection=selection,

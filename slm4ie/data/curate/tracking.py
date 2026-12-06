@@ -22,7 +22,7 @@ What is logged:
 * Final-corpus scalars from `aggregate.json`: `final_docs`, `final_words`, and
   per-dataset `final_words__<key>` / `share_of_total_words__<key>` (the mixture
   shares that drive source-weighted sampling).
-* The flattened resolved pretrain config as params, and `aggregate.json`,
+* The flattened resolved curation config as params, and `aggregate.json`,
   `per_dataset/`, `_logs/`, plus a `funnel.json` as artifacts.
 * The final corpus as a `produced` dataset input (name + digest) for lineage.
 
@@ -81,7 +81,7 @@ def build_curate_funnel(output_dir: Path, dataset_keys: list[str]) -> list[dict[
     null counts. Unit folders of other datasets are ignored.
 
     Args:
-        output_dir: The pretrain output root (holding `00_convert/` .. ).
+        output_dir: The curation output root (holding `00_convert/` .. ).
         dataset_keys: The datasets the build selected (its roster).
 
     Returns:
@@ -131,7 +131,7 @@ def read_aggregate_stats(output_dir: Path) -> dict[str, Any] | None:
     """Load the final-corpus aggregate stats, if present.
 
     Args:
-        output_dir: The pretrain output root.
+        output_dir: The curation output root.
 
     Returns:
         The parsed `07_statistics/aggregate.json`, or None when it is absent.
@@ -148,7 +148,7 @@ def flatten_config(config: Any, prefix: str = "") -> dict[str, str]:
 
     Nested dicts are flattened with dotted keys; lists and other leaves are
     serialized to a (length-capped) string. Used to record the resolved
-    the pretrain config as run params.
+    the curation config as run params.
 
     Args:
         config: The config value to flatten (dict, list, or scalar).
@@ -228,7 +228,7 @@ def log_curate_run(
     force: bool = False,
     artifact_dir: Path | None = None,
 ) -> str | None:
-    """Upsert a single MLflow run describing the current pretrain build.
+    """Upsert a single MLflow run describing the current curation build.
 
     Computes the digest of the final corpus and -- unless `force` is set --
     skips logging when a run already exists for that digest. Otherwise logs the
@@ -236,8 +236,8 @@ def log_curate_run(
     stats/log artifacts, and the final corpus as a `produced` dataset input.
 
     Args:
-        output_dir: The pretrain output root.
-        config: The resolved pretrain config as a dict (logged as params).
+        output_dir: The curation output root.
+        config: The resolved curation config as a dict (logged as params).
         dataset_keys: The datasets the build selected; the funnel counts only these.
         enabled: When False, does nothing and returns None.
         experiment: MLflow experiment name.
@@ -256,17 +256,17 @@ def log_curate_run(
 
     final_corpus = output_dir / FINAL_CORPUS_DIR
     if not final_corpus.is_dir():
-        logger.warning("Final corpus %s missing; skipping pretrain tracking.", final_corpus)
+        logger.warning("Final corpus %s missing; skipping curation tracking.", final_corpus)
         return None
     if not ml.ensure_experiment(experiment, tracking_uri=tracking_uri):
-        logger.warning("MLflow unavailable; skipping pretrain tracking.")
+        logger.warning("MLflow unavailable; skipping curation tracking.")
         return None
 
     # skip or replace an existing run for the same digest
     digest = corpus_digest(final_corpus)
     existing = ml.find_run_by_tag(experiment, "corpus_digest", digest, tracking_uri=tracking_uri)
     if existing is not None and not force:
-        logger.info("Pretrain build %s already tracked; pass --force to re-log.", digest)
+        logger.info("Curation build %s already tracked; pass --force --stage statistics to re-log.", digest)
         return digest
     if existing is not None:
         ml.delete_run(existing, tracking_uri=tracking_uri)
@@ -306,7 +306,7 @@ def log_curate_run(
             ml.log_artifact(stats_dir / "aggregate.json")
         ml.log_artifacts(stats_dir / "per_dataset", artifact_path="per_dataset")
         ml.log_artifacts(output_dir / "_logs", artifact_path="_logs")
-        ml.log_dataset_input("pretrain/06_sentence_dedup", digest, str(final_corpus), context="produced")
+        ml.log_dataset_input("curated/06_sentence_dedup", digest, str(final_corpus), context="produced")
 
-    logger.info("Logged pretrain build %s to %s.", digest, experiment)
+    logger.info("Logged curation build %s to %s.", digest, experiment)
     return digest

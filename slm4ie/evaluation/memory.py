@@ -14,7 +14,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from slm4ie.evaluation.backends import get_backend
+from slm4ie.evaluation.backends.vllm import VllmBackend
 from slm4ie.evaluation.run import load_model_spec
 from slm4ie.utils import mlflow as ml
 
@@ -135,7 +135,7 @@ def measure_vllm_memory(
     """
     # start the container with one request, then read its startup log
     model, options = load_model_spec(models_config, model_key, "vllm")
-    get_backend("vllm", model, **options).chat(LOAD_MESSAGES, LOAD_SCHEMA)
+    VllmBackend(model, **options).chat(LOAD_MESSAGES, LOAD_SCHEMA)
     container = CONTAINER_NAME.format(model=model)
     memory = parse_vllm_memory(read_container_log(container))
 

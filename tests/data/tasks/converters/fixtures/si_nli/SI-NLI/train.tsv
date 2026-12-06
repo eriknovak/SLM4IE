@@ -1,0 +1,3 @@
+pair_id	premise	hypothesis	annotation_1	comment_1	annotator1_id	annotation_2	comment_2	annotator2_id	annotation_3	comment_3	annotator3_id	annotation_FINAL	label
+P0	Vlak zamuja.	Vlak ne pride pravočasno.	E		annotator_A	E		annotator_B				E	entailment
+P1	Vlak zamuja.	Vlak je točen.	C		annotator_A	C		annotator_B				C	contradiction

@@ -10,14 +10,12 @@ import yaml
 
 from unittest.mock import MagicMock, patch
 
-from slm4ie.data.download.config import ConfigError
+from slm4ie.data.datasets import ConfigError
 from slm4ie.data.download.run import (
     DatasetDownloadError,
     DownloaderResult,
     download_datasets,
 )
-
-pytestmark = pytest.mark.dependency_groups("data", "tracking")
 
 
 class TestDownloadDatasets:
@@ -25,10 +23,10 @@ class TestDownloadDatasets:
 
     def _make_config_file(self, tmp_path: Path, datasets: dict) -> Path:
         config_data = {
-            "output_dir": str(tmp_path / "raw"),
+            "roots": {"raw": str(tmp_path / "raw")},
             "datasets": datasets,
         }
-        config_file = tmp_path / "download.yaml"
+        config_file = tmp_path / "datasets.yaml"
         config_file.write_text(yaml.dump(config_data))
         return config_file
 
@@ -172,7 +170,6 @@ class TestDownloadDatasets:
                     "name": "Bench",
                     "urls": ["https://example.com/b.gz"],
                     "output_dir": "bench_ds",
-                    "tasks": ["NER"],
                 },
                 "lexicon_ds": {
                     "enabled": True,
@@ -181,7 +178,6 @@ class TestDownloadDatasets:
                     "name": "Lexicon",
                     "urls": ["https://example.com/l.gz"],
                     "output_dir": "lexicon_ds",
-                    "tasks": ["TOKENIZER"],
                 },
             },
         )
@@ -283,10 +279,10 @@ class TestFailFastValidation:
 
     def _make_config_file(self, tmp_path: Path, datasets: dict) -> Path:
         config_data = {
-            "output_dir": str(tmp_path / "raw"),
+            "roots": {"raw": str(tmp_path / "raw")},
             "datasets": datasets,
         }
-        config_file = tmp_path / "download.yaml"
+        config_file = tmp_path / "datasets.yaml"
         config_file.write_text(yaml.dump(config_data))
         return config_file
 
@@ -469,10 +465,10 @@ class TestIntraDatasetFailureSurfacing:
 
     def _make_config_file(self, tmp_path: Path, datasets: dict) -> Path:
         config_data = {
-            "output_dir": str(tmp_path / "raw"),
+            "roots": {"raw": str(tmp_path / "raw")},
             "datasets": datasets,
         }
-        config_file = tmp_path / "download.yaml"
+        config_file = tmp_path / "datasets.yaml"
         config_file.write_text(yaml.dump(config_data))
         return config_file
 
@@ -559,7 +555,7 @@ class TestCLI:
     def test_cli_unknown_dataset(self, tmp_path: Path):
         """The CLI exits non-zero when a positional names an unknown key."""
         config_data = {
-            "output_dir": str(tmp_path / "raw"),
+            "roots": {"raw": str(tmp_path / "raw")},
             "datasets": {
                 "ds1": {
                     "enabled": True,
@@ -570,7 +566,7 @@ class TestCLI:
                 },
             },
         }
-        config_file = tmp_path / "download.yaml"
+        config_file = tmp_path / "datasets.yaml"
         config_file.write_text(yaml.dump(config_data))
 
         result = subprocess.run(

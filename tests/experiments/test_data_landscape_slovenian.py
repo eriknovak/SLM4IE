@@ -16,7 +16,6 @@ from typing import Dict, List
 import pytest
 import yaml
 
-pytestmark = pytest.mark.dependency_groups("analysis")
 
 pytest.importorskip("datachart")
 
@@ -105,7 +104,7 @@ def fixture_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, analysis: Mod
     (raw / "publisher.json").write_text(json.dumps(publisher), encoding="utf-8")
     (raw / "mirror.json").write_text(json.dumps(mirror), encoding="utf-8")
 
-    registry = tmp_path / "download.yaml"
+    registry = tmp_path / "datasets.yaml"
     registry.write_text(
         yaml.safe_dump(
             {

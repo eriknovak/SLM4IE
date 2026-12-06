@@ -8,12 +8,11 @@ import pytest
 from slm4ie.data.pretokenize.config import load_pretokenize_config
 from slm4ie.utils.parallel import WorkerSettings
 
-pytestmark = pytest.mark.dependency_groups("pretokenize")
 
 _CONFIG = dedent(
     """\
     roots:
-      corpus: /data/pretrain
+      corpus: /data/curated
       tokenizers: /data/tokenizers
       output: /data/pretokenized
     defaults:
@@ -45,7 +44,7 @@ def _write(tmp_path: Path, text: str) -> Path:
 def test_entry_resolves_paths_from_roots_and_key(tmp_path: Path):
     """An entry's corpus, tokenizer and output paths join the roots with its fields and key."""
     entry = load_pretokenize_config(_write(tmp_path, _CONFIG)).entries["sentence-dedup/bpe-32000-modernbert-1024"]
-    assert entry.corpus_dir == Path("/data/pretrain/06_sentence_dedup")
+    assert entry.corpus_dir == Path("/data/curated/06_sentence_dedup")
     assert entry.tokenizer_dir == Path("/data/tokenizers/bpe-32000/hf-modernbert")
     assert entry.output_dir == Path("/data/pretokenized/sentence-dedup/bpe-32000-modernbert-1024")
 
@@ -61,9 +60,9 @@ def test_entry_takes_defaults_with_registry_overrides(tmp_path: Path):
 
 def test_entry_setting_overrides_defaults(tmp_path: Path):
     """A setting on the entry wins over the defaults."""
-    text = _CONFIG + "    formats: [mds-streaming]\n    min_chunk_tokens: 16\n"
+    text = _CONFIG + "    formats: [parquet]\n    min_chunk_tokens: 16\n"
     entry = load_pretokenize_config(_write(tmp_path, text)).entries["sentence-dedup/bpe-32000-modernbert-1024"]
-    assert (entry.formats, entry.min_chunk_tokens) == (("mds-streaming",), 16)
+    assert (entry.formats, entry.min_chunk_tokens) == (("parquet",), 16)
 
 
 def test_entry_without_tokenizer_rejected(tmp_path: Path):
@@ -82,7 +81,7 @@ def test_key_not_naming_tokenizer_and_length_rejected(tmp_path: Path):
 
 def test_misspelled_entry_field_rejected(tmp_path: Path):
     """A misspelled entry field fails, naming it, instead of falling back to the default."""
-    text = _CONFIG + "    fromats: [mds-streaming]\n"
+    text = _CONFIG + "    fromats: [parquet]\n"
     with pytest.raises(ValueError, match="fromats"):
         load_pretokenize_config(_write(tmp_path, text))
 
@@ -129,18 +128,18 @@ def test_committed_registry_loads():
     assert "sentence-dedup/bpe-32000-modernbert-1024" in config.entries
 
 
-def test_workers_absent_leave_memory_and_item_limit_unset(tmp_path: Path):
-    """An entry with no workers section declares no memory and no item limit."""
+def test_workers_absent_leave_memory_unset(tmp_path: Path):
+    """An entry with no workers section declares no memory."""
     entry = load_pretokenize_config(_write(tmp_path, _CONFIG)).entries["sentence-dedup/bpe-32000-modernbert-1024"]
-    assert entry.workers == WorkerSettings(memory_per_worker_gb=None, max_items_per_worker=None)
+    assert entry.workers == WorkerSettings(memory_per_worker_gb=None)
 
 
 def test_entry_workers_override_the_defaults(tmp_path: Path):
     """An entry's workers section replaces the one in the defaults."""
     text = _CONFIG.replace("  seed: 7\n", "  workers: {memory_per_worker_gb: 4}\n")
-    text += "    workers: {memory_per_worker_gb: 6.5, max_items_per_worker: 20}\n"
+    text += "    workers: {memory_per_worker_gb: 6.5}\n"
     entry = load_pretokenize_config(_write(tmp_path, text)).entries["sentence-dedup/bpe-32000-modernbert-1024"]
-    assert entry.workers == WorkerSettings(memory_per_worker_gb=6.5, max_items_per_worker=20)
+    assert entry.workers == WorkerSettings(memory_per_worker_gb=6.5)
 
 
 @pytest.mark.parametrize(
@@ -150,14 +149,6 @@ def test_non_positive_memory_per_worker_rejected(tmp_path: Path, workers: str):
     """A memory per worker that is not a positive number is rejected, naming the value."""
     text = _CONFIG + f"    workers: {workers}\n"
     with pytest.raises(ValueError, match="memory_per_worker_gb"):
-        load_pretokenize_config(_write(tmp_path, text))
-
-
-@pytest.mark.parametrize("workers", ["{max_items_per_worker: 0}", "{max_items_per_worker: 2.5}"])
-def test_non_positive_item_limit_rejected(tmp_path: Path, workers: str):
-    """An item limit that is not a positive integer is rejected, naming the value."""
-    text = _CONFIG + f"    workers: {workers}\n"
-    with pytest.raises(ValueError, match="max_items_per_worker"):
         load_pretokenize_config(_write(tmp_path, text))
 
 

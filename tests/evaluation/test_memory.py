@@ -4,7 +4,6 @@ import pytest
 
 from slm4ie.evaluation.memory import VllmMemory, parse_vllm_memory
 
-pytestmark = pytest.mark.dependency_groups("evaluation")
 
 # ===============================
 # Test Data

@@ -31,8 +31,8 @@ group, not an extra, so you install only what you are about to run:
 | ------------ | ---------------------------- | --------------------------------------------------------------------------------- |
 | `dev`        | (default)                    | `pytest`, `ruff`                                                                   |
 | `tracking`   | (included by the four below) | MLflow — experiment runs and data-pipeline lineage                                 |
-| `data`       | `uv sync --group data`       | download → extract → task conversion (`prepare_datasets.py`)                       |
-| `corpus`     | `uv sync --group corpus`     | building the pretraining corpus (`curate_pretraining_corpus.py`, datatrove stack)  |
+| `data`       | `uv sync --group data`       | download, extract, task and lexicon conversion (`prepare_datasets.py`)             |
+| `corpus`     | `uv sync --group corpus`     | building the pretraining corpus (`prepare_datasets.py curate`, datatrove stack)    |
 | `tokenizers` | `uv sync --group tokenizers` | training and scoring tokenizers (`sweep_tokenizers.py`)                            |
 | `analysis`   | `uv sync --group analysis`   | an experiment's `analysis.py` — MLflow tables + datachart figures; pulls the private `datachart-themes` repo over HTTPS |
 
@@ -104,9 +104,22 @@ hf auth whoami
 
 ## Tests
 
+The `evaluation` group conflicts with `data`, `corpus`, `tokenizers`,
+`embeddings` and `pretokenize`, so the suite runs as two commands, the same
+two the CI jobs run. The evaluation tests get an environment of their own:
+
 ```bash
-uv run python scripts/run_test_suite.py run          # full suite, one pass per group set
-uv run python scripts/run_test_suite.py run --slow   # include end-to-end pipeline runs
-uv run python scripts/run_test_suite.py plan         # list the passes
-uv run python scripts/run_test_suite.py run tests/data  # only the passes holding a subset
+# every test but the evaluation ones; tests/experiments needs the analysis group
+uv run --group corpus --group data --group pretokenize --group tokenizers --group tracking --group analysis \
+    pytest -m "not slow" --ignore=tests/evaluation --ignore=tests/finetune \
+    --ignore=tests/scripts/test_evaluate_llms.py --ignore=tests/scripts/test_finetune_encoders.py
+
+# the evaluation tests
+UV_PROJECT_ENVIRONMENT=.venv-tests/evaluation uv run --group evaluation \
+    pytest -m "not slow" tests/evaluation tests/finetune \
+    tests/scripts/test_evaluate_llms.py tests/scripts/test_finetune_encoders.py
 ```
+
+Without access to the private theme repo, drop `--group analysis` and add
+`--ignore=tests/experiments`. Drop `-m "not slow"` to include the end-to-end
+pipeline runs. `uv run --group <g> pytest <path>` runs a subset.

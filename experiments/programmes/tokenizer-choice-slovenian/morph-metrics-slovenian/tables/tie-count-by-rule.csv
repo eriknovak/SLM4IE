@@ -1,0 +1,4 @@
+rule,comparisons,tied
+paired interval inside ±0.005 F1 (the tie rule),210,10
+paired interval contains zero,210,4
+separate intervals overlap,210,24

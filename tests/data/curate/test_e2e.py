@@ -13,8 +13,6 @@ pytest.importorskip("lingua")
 import slm4ie.data.curate.config as curate_config  # noqa: E402
 from slm4ie.data.curate.run import curate  # noqa: E402
 
-pytestmark = pytest.mark.dependency_groups("corpus")
-
 
 @pytest.fixture(autouse=True)
 def _project_root_in_tmp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -90,34 +88,32 @@ def _dataset_dirs(stage_dir: Path) -> Set[str]:
     return {p.name for p in stage_dir.iterdir() if p.is_dir() and any(p.glob("*.jsonl.gz"))}
 
 
-def _write_extract_config(path: Path) -> None:
-    """Write an extract.yaml whose roster is exactly {alfa, beta}.
+def _write_catalog(path: Path) -> None:
+    """Write a datasets.yaml whose roster is exactly {alfa, beta}.
 
     Args:
-        path: Destination path for the extract config.
+        path: Destination path for the dataset catalog.
     """
     cfg = {
-        "input_dir": "unused",
-        "output_dir": "unused",
         "datasets": {
-            "alfa": {"extractor": "jsonl", "domain": "web"},
-            "beta": {"extractor": "jsonl", "domain": "web"},
+            "alfa": {"output_dir": "alfa", "extract": {"extractor": "jsonl", "domain": "web"}},
+            "beta": {"output_dir": "beta", "extract": {"extractor": "jsonl", "domain": "web"}},
         },
     }
     path.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
 
 
-def _write_pretrain_config(path: Path, input_dir: Path, output_dir: Path) -> None:
-    """Write a permissive pretrain.yaml pointed at the test dirs.
+def _write_curate_config(path: Path, input_dir: Path, output_dir: Path) -> None:
+    """Write a permissive curate.yaml pointed at the test dirs.
 
     The thresholds are loosened so the tiny fixture docs survive language
     detection and the Gopher quality filter; the structure mirrors the
     repo's real `configs/data/curate.yaml`.
 
     Args:
-        path: Destination path for the pretrain config.
+        path: Destination path for the curation config.
         input_dir: Extraction-tier root the convert stage reads.
-        output_dir: Pretrain-owned stage tree root.
+        output_dir: Root of the curated tier.
     """
     cfg = {
         "input_dir": str(input_dir),
@@ -186,26 +182,24 @@ def test_subset_run_then_all_is_incremental(tmp_path: Path) -> None:
     across both datasets.
     """
     in_dir = tmp_path / "extracted"
-    out_dir = tmp_path / "pretrain"
+    out_dir = tmp_path / "curated"
     _write_extracted(in_dir, "alfa", ALFA_DOCS)
     _write_extracted(in_dir, "beta", BETA_DOCS)
 
-    extract_cfg = tmp_path / "extract.yaml"
-    pretrain_cfg = tmp_path / "pretrain.yaml"
-    _write_extract_config(extract_cfg)
-    _write_pretrain_config(pretrain_cfg, in_dir, out_dir)
+    datasets_cfg = tmp_path / "datasets.yaml"
+    curate_cfg = tmp_path / "curate.yaml"
+    _write_catalog(datasets_cfg)
+    _write_curate_config(curate_cfg, in_dir, out_dir)
 
     # 1) Subset run for alfa: scoped stages only.
     curate(
         datasets=["alfa"],
         run_all=False,
         stage="all",
-        input_dir=in_dir,
-        output_dir=out_dir,
         force=False,
         workers=1,
-        pretrain_config=pretrain_cfg,
-        extract_config=extract_cfg,
+        curate_config=curate_cfg,
+        datasets_config=datasets_cfg,
     )
     assert _dataset_dirs(out_dir / "01_language") == {"alfa"}
     assert _dataset_dirs(out_dir / "04_repetition") == {"alfa"}
@@ -232,12 +226,10 @@ def test_subset_run_then_all_is_incremental(tmp_path: Path) -> None:
         datasets=[],
         run_all=True,
         stage="all",
-        input_dir=in_dir,
-        output_dir=out_dir,
         force=False,
         workers=1,
-        pretrain_config=pretrain_cfg,
-        extract_config=extract_cfg,
+        curate_config=curate_cfg,
+        datasets_config=datasets_cfg,
     )
     assert _dataset_dirs(out_dir / "04_repetition") == {"alfa", "beta"}
     assert (out_dir / "05_exact_dedup" / ".complete").exists()
@@ -251,23 +243,21 @@ def test_subset_run_then_all_is_incremental(tmp_path: Path) -> None:
     assert (out_dir / "04_repetition" / "beta" / ".complete").exists()
 
 
-def _write_extract_config_with_ghost(path: Path) -> None:
-    """Write an extract.yaml whose roster is {alfa, beta, ghost}.
+def _write_catalog_with_ghost(path: Path) -> None:
+    """Write a datasets.yaml whose roster is {alfa, beta, ghost}.
 
     `ghost` is declared but the test writes no `extracted/ghost.jsonl`, so
     it produces no convert shards — mirroring a roster dataset that was
     never downloaded.
 
     Args:
-        path: Destination path for the extract config.
+        path: Destination path for the dataset catalog.
     """
     cfg = {
-        "input_dir": "unused",
-        "output_dir": "unused",
         "datasets": {
-            "alfa": {"extractor": "jsonl", "domain": "web"},
-            "beta": {"extractor": "jsonl", "domain": "web"},
-            "ghost": {"extractor": "jsonl", "domain": "web"},
+            "alfa": {"output_dir": "alfa", "extract": {"extractor": "jsonl", "domain": "web"}},
+            "beta": {"output_dir": "beta", "extract": {"extractor": "jsonl", "domain": "web"}},
+            "ghost": {"output_dir": "ghost", "extract": {"extractor": "jsonl", "domain": "web"}},
         },
     }
     path.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
@@ -293,26 +283,24 @@ def test_override_reruns_only_target_dataset(tmp_path: Path) -> None:
         return s
 
     in_dir = tmp_path / "extracted"
-    out_dir = tmp_path / "pretrain"
+    out_dir = tmp_path / "curated"
     _write_extracted(in_dir, "alfa", ALFA_DOCS)
     _write_extracted(in_dir, "beta", BETA_DOCS)
 
-    extract_cfg = tmp_path / "extract.yaml"
-    pretrain_cfg = tmp_path / "pretrain.yaml"
-    _write_extract_config(extract_cfg)
-    _write_pretrain_config(pretrain_cfg, in_dir, out_dir)
+    datasets_cfg = tmp_path / "datasets.yaml"
+    curate_cfg = tmp_path / "curate.yaml"
+    _write_catalog(datasets_cfg)
+    _write_curate_config(curate_cfg, in_dir, out_dir)
 
     def run() -> None:
         curate(
             datasets=[],
             run_all=True,
             stage="all",
-            input_dir=in_dir,
-            output_dir=out_dir,
             force=False,
             workers=1,
-            pretrain_config=pretrain_cfg,
-            extract_config=extract_cfg,
+            curate_config=curate_cfg,
+            datasets_config=datasets_cfg,
         )
 
     # 1) Full run, no overrides.
@@ -325,9 +313,9 @@ def test_override_reruns_only_target_dataset(tmp_path: Path) -> None:
     beta_mtime0 = beta_q.stat().st_mtime_ns
 
     # 2) Add a beta-only quality override (changes the hash, keeps docs).
-    cfg = yaml.safe_load(pretrain_cfg.read_text())
+    cfg = yaml.safe_load(curate_cfg.read_text())
     cfg["overrides"] = {"beta": {"quality": {"max_ellipsis_lines_ratio": 0.8}}}
-    pretrain_cfg.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
+    curate_cfg.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
     run()
 
     alfa_hash1 = sentinel(alfa_q.parent).config_hash
@@ -347,33 +335,31 @@ def test_override_reruns_only_target_dataset(tmp_path: Path) -> None:
 def test_all_skips_roster_dataset_with_no_input(tmp_path: Path) -> None:
     """--all tolerates a roster dataset that was never extracted.
 
-    Regression: a dataset declared in extract.yaml but with no
+    Regression: a dataset declared in datasets.yaml but with no
     `extracted/<key>.jsonl` (e.g. not downloaded) produces no convert
     shards. The scoped stages must drop it instead of raising
     FileNotFoundError when building the per-dataset input view.
     """
     in_dir = tmp_path / "extracted"
-    out_dir = tmp_path / "pretrain"
+    out_dir = tmp_path / "curated"
     _write_extracted(in_dir, "alfa", ALFA_DOCS)
     _write_extracted(in_dir, "beta", BETA_DOCS)
     # 'ghost' is in the roster but has NO extracted/<key>.jsonl.
 
-    extract_cfg = tmp_path / "extract.yaml"
-    pretrain_cfg = tmp_path / "pretrain.yaml"
-    _write_extract_config_with_ghost(extract_cfg)
-    _write_pretrain_config(pretrain_cfg, in_dir, out_dir)
+    datasets_cfg = tmp_path / "datasets.yaml"
+    curate_cfg = tmp_path / "curate.yaml"
+    _write_catalog_with_ghost(datasets_cfg)
+    _write_curate_config(curate_cfg, in_dir, out_dir)
 
     # Must complete without FileNotFoundError on 'ghost'.
     curate(
         datasets=[],
         run_all=True,
         stage="all",
-        input_dir=in_dir,
-        output_dir=out_dir,
         force=False,
         workers=1,
-        pretrain_config=pretrain_cfg,
-        extract_config=extract_cfg,
+        curate_config=curate_cfg,
+        datasets_config=datasets_cfg,
     )
     # alfa + beta are processed; ghost has no shards at any scoped stage.
     assert _dataset_dirs(out_dir / "01_language") == {"alfa", "beta"}
@@ -406,11 +392,11 @@ def test_bucketmates_get_distinct_per_source_counts(tmp_path: Path) -> None:
     from slm4ie.data.curate.lineage import read_sentinel
 
     in_dir = tmp_path / "extracted"
-    out_dir = tmp_path / "pretrain"
-    extract_cfg = tmp_path / "extract.yaml"
-    pretrain_cfg = tmp_path / "pretrain.yaml"
-    _write_extract_config(extract_cfg)
-    _write_pretrain_config(pretrain_cfg, in_dir, out_dir)
+    out_dir = tmp_path / "curated"
+    datasets_cfg = tmp_path / "datasets.yaml"
+    curate_cfg = tmp_path / "curate.yaml"
+    _write_catalog(datasets_cfg)
+    _write_curate_config(curate_cfg, in_dir, out_dir)
     _write_extracted(in_dir, "alfa", ALFA_DOCS)  # 3 docs
     _write_extracted(in_dir, "beta", BETA_DOCS[:2])  # 2 docs
 
@@ -418,12 +404,10 @@ def test_bucketmates_get_distinct_per_source_counts(tmp_path: Path) -> None:
         datasets=["alfa", "beta"],
         run_all=False,
         stage="all",
-        input_dir=in_dir,
-        output_dir=out_dir,
         force=False,
         workers=1,
-        pretrain_config=pretrain_cfg,
-        extract_config=extract_cfg,
+        curate_config=curate_cfg,
+        datasets_config=datasets_cfg,
     )
 
     alfa_q = read_sentinel(out_dir / "03_quality" / "alfa")
@@ -477,22 +461,20 @@ def test_crashed_corpus_stage_resumes_and_matches_clean_run(tmp_path: Path, monk
     in_dir = tmp_path / "extracted"
     _write_extracted(in_dir, "alfa", ALFA_DOCS)
     _write_extracted(in_dir, "beta", BETA_DOCS)
-    extract_cfg = tmp_path / "extract.yaml"
-    _write_extract_config(extract_cfg)
+    datasets_cfg = tmp_path / "datasets.yaml"
+    _write_catalog(datasets_cfg)
 
     def run_all(out_dir: Path) -> None:
-        pretrain_cfg = tmp_path / f"{out_dir.name}.yaml"
-        _write_pretrain_config(pretrain_cfg, in_dir, out_dir)
+        curate_cfg = tmp_path / f"{out_dir.name}.yaml"
+        _write_curate_config(curate_cfg, in_dir, out_dir)
         curate(
             datasets=[],
             run_all=True,
             stage="all",
-            input_dir=in_dir,
-            output_dir=out_dir,
             force=False,
             workers=1,
-            pretrain_config=pretrain_cfg,
-            extract_config=extract_cfg,
+            curate_config=curate_cfg,
+            datasets_config=datasets_cfg,
         )
 
     clean_dir = tmp_path / "clean"
@@ -543,25 +525,23 @@ def test_real_stages_rebuild_only_what_changed(tmp_path: Path, monkeypatch: pyte
     import slm4ie.data.curate.run as curate_runner
 
     in_dir = tmp_path / "extracted"
-    out_dir = tmp_path / "pretrain"
+    out_dir = tmp_path / "curated"
     _write_extracted(in_dir, "alfa", ALFA_DOCS)
     _write_extracted(in_dir, "beta", BETA_DOCS)
-    extract_cfg = tmp_path / "extract.yaml"
-    pretrain_cfg = tmp_path / "pretrain.yaml"
-    _write_extract_config(extract_cfg)
-    _write_pretrain_config(pretrain_cfg, in_dir, out_dir)
+    datasets_cfg = tmp_path / "datasets.yaml"
+    curate_cfg = tmp_path / "curate.yaml"
+    _write_catalog(datasets_cfg)
+    _write_curate_config(curate_cfg, in_dir, out_dir)
 
     def run_all(workers: int) -> None:
         curate(
             datasets=[],
             run_all=True,
             stage="all",
-            input_dir=in_dir,
-            output_dir=out_dir,
             force=False,
             workers=workers,
-            pretrain_config=pretrain_cfg,
-            extract_config=extract_cfg,
+            curate_config=curate_cfg,
+            datasets_config=datasets_cfg,
         )
 
     def sentinel_mtimes() -> dict:
@@ -577,7 +557,7 @@ def test_real_stages_rebuild_only_what_changed(tmp_path: Path, monkeypatch: pyte
     after = sentinel_mtimes()
     rewritten = {p.relative_to(out_dir).parts[0] for p in after if after[p] != before[p]}
     assert rewritten == {"01_language"}
-    assert (tmp_path / "pretrain.lock.yaml").is_file()
+    assert (tmp_path / "curate.lock.yaml").is_file()
 
 
 @pytest.mark.slow
@@ -590,26 +570,24 @@ def test_pass_through_unit_dedups_like_a_stage_that_drops_nothing(tmp_path: Path
     in_dir = tmp_path / "extracted"
     _write_extracted(in_dir, "alfa", ALFA_DOCS)
     _write_extracted(in_dir, "beta", BETA_DOCS)
-    extract_cfg = tmp_path / "extract.yaml"
-    _write_extract_config(extract_cfg)
+    datasets_cfg = tmp_path / "datasets.yaml"
+    _write_catalog(datasets_cfg)
 
     def build(name: str, beta_spam: Dict[str, Any]) -> Path:
         out_dir = tmp_path / name
-        pretrain_cfg = tmp_path / f"{name}.yaml"
-        _write_pretrain_config(pretrain_cfg, in_dir, out_dir)
-        cfg = yaml.safe_load(pretrain_cfg.read_text())
+        curate_cfg = tmp_path / f"{name}.yaml"
+        _write_curate_config(curate_cfg, in_dir, out_dir)
+        cfg = yaml.safe_load(curate_cfg.read_text())
         cfg["overrides"] = {"beta": {"spam": beta_spam}}
-        pretrain_cfg.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
+        curate_cfg.write_text(yaml.safe_dump(cfg, sort_keys=False), encoding="utf-8")
         curate(
             datasets=[],
             run_all=True,
             stage="all",
-            input_dir=in_dir,
-            output_dir=out_dir,
             force=False,
             workers=1,
-            pretrain_config=pretrain_cfg,
-            extract_config=extract_cfg,
+            curate_config=curate_cfg,
+            datasets_config=datasets_cfg,
         )
         return out_dir
 

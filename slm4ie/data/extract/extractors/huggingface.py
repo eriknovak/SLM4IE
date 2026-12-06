@@ -129,37 +129,48 @@ class HuggingFaceExtractor(BaseExtractor):
     stored in metadata.
     """
 
-    def extract(
-        self,
-        input_dir: Path,
-        source: str,
-        domain: str,
-        metadata: dict[str, Any] | None = None,
-    ) -> Iterator[Document]:
-        """Yield Documents from all Arrow config dirs in input_dir.
+    def iter_input_files(self, input_dir: Path) -> list[Path]:
+        """Return the Arrow config dirs in input_dir.
 
-        Each immediate subdirectory of input_dir is treated as a
-        separate dataset config (e.g. a language shard). If loading
-        a config dir fails, a warning is logged and that dir is
-        skipped.
+        Each immediate subdirectory of input_dir is a separate dataset
+        config (e.g. a language shard) saved with save_to_disk().
 
         Args:
-            input_dir: Directory whose subdirectories are
-                Arrow datasets saved with save_to_disk().
+            input_dir: Directory whose subdirectories are Arrow datasets.
+
+        Returns:
+            The config dirs in sorted order.
+        """
+        return sorted(p for p in input_dir.iterdir() if p.is_dir())
+
+    def extract_files(
+        self,
+        files: list[Path],
+        source: str,
+        domain: str,
+        input_dir: Path,
+        metadata: dict[str, Any] | None = None,
+    ) -> Iterator[Document]:
+        """Yield Documents from the given Arrow config dirs.
+
+        If loading a config dir fails, a warning is logged and that dir
+        is skipped.
+
+        Args:
+            files: Arrow config dirs to read, in order.
             source: Dataset key assigned to every Document.
             domain: Domain label assigned to every Document.
-            metadata: Ignored; this
-                extractor sources metadata from each row's columns.
+            input_dir: Dataset root; unused, the dirs are given whole.
+            metadata: Ignored; this extractor sources metadata from each
+                row's columns.
 
         Yields:
             One document per non-empty row.
         """
-        del metadata
+        del input_dir, metadata
 
         # load and extract each config directory
-        config_dirs: list[Path] = sorted(p for p in input_dir.iterdir() if p.is_dir())
-
-        for config_dir in config_dirs:
+        for config_dir in files:
             try:
                 ds = load_from_disk(str(config_dir))
             except Exception as exc:  # noqa: BLE001
