@@ -167,7 +167,7 @@ The repository's own vocabulary — tier, stage, entry, slug, backend and the re
 - **Janes-Tag** (Janes-Tag 3.0): a CLARIN.SI corpus of Slovene tweets, forum posts and comments with named entities marked, the project's non-standard, user-written NER test set.
 - **SlavicNER** (BSNLP): the named-entity corpus of the BSNLP 2017–2023 shared tasks, news articles grouped by topic in several Slavic languages; its Slovene part has been public on GitHub since 2017.
 - **Download-gated** (gated test set): a test set served from a repository behind a download page rather than as plain files on the open web, which lowers the chance a model saw it in training. Not the licence sense of gated source.
-- **GaMS** (GaMS 9B, GaMS3 12B): open LLMs trained further on Slovene text from Gemma base models by the University of Ljubljana.
+- **GaMS** (GaMS 9B, GaMS3 12B, GaMS-1B): open LLMs trained further on Slovene text by the University of Ljubljana, the larger ones from Gemma base models and GaMS-1B from OPT.
 - **Silver labels** (silver annotation, silver data): labels assigned by a model rather than a person, used to train a smaller model where human labels are too few.
 - **SUK** (SUK 1.1): the Slovene training corpus SUK 1.1 from CLARIN.SI, which joins ssj500k, Ambiga, ElexisWSD and SentiCoref under one annotation scheme; `ner/suk` holds its documents outside ssj500k.
 - **Zero-shot** (zero-shot prompting): asking a model to do a task from instructions alone, with no labelled example of the task in the prompt and no training on it.
@@ -213,10 +213,14 @@ The repository's own vocabulary — tier, stage, entry, slug, backend and the re
 - **Encoder** (encoder backbone): a transformer that reads a whole text in both directions at once, such as BERT or XLM-R; GLiNER's original backbone family.
 - **Decoder** (decoder backbone, decoder LLM): a transformer that reads text left to right to predict the next token, as generative LLMs do.
 - **Streaming span model** (GLiNER decoder head, streaming span): the GLiNER library's architecture for a decoder backbone: label names and text go through the decoder in one pass, and a second small encoder reads the label names.
+- **Negative label types** (negatives): label names prompted for a record that have no span in it, which teach GLiNER to predict none; the library draws them from the labels of the other records in the same forward pass.
+- **Subtoken pooling** (first-subtoken pooling, last-subtoken pooling): how GLiNER turns a word's subword tokens into one word vector, here by taking the first or the last subtoken's hidden state.
+- **Context layer** (word-context layer): an extra bidirectional layer, such as an LSTM or a transformer layer, over the word vectors before spans are scored, so each word sees the words after it.
 - **Pile-NER** (pile-mistral-v0.1): an English training set of about 20,000 web passages with entity spans whose free-form label names a language model wrote; the training data of the public GLiNER models.
 - **XLM-R** (XLM-RoBERTa, XLM-R base): a multilingual RoBERTa encoder pretrained by Meta on text in about 100 languages, Slovene among them.
 - **mDeBERTa-v3** (mDeBERTa-v3-base): a multilingual DeBERTa encoder from Microsoft, the backbone of the public multilingual GLiNER.
 - **mmBERT** (mmBERT-base): a multilingual ModernBERT-style encoder from Johns Hopkins University, pretrained on text in over 1,800 languages.
+- **OPT** (Open Pre-trained Transformer): Meta's family of open decoder LLMs from 2022; GaMS-1B is an OPT model trained further on Slovene text.
 - **Qwen3** (Qwen3-0.6B, Qwen3.5-0.8B): Alibaba's open decoder LLMs; the 0.6B and 0.8B models are the smallest, and Qwen3.5 mixes linear-attention layers into its stack.
 - **Optuna** (TPE, median pruning): a hyperparameter search library; its TPE sampler proposes settings near those that scored well, and median pruning stops a trial whose score falls below the median of earlier trials at the same step.
 - **Training seed** (seed): the number that fixes a run's random choices, such as weight initialisation and data order; reruns with other seeds show how much a score moves by chance.

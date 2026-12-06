@@ -1,6 +1,6 @@
 check,count,expected,note
 rows shared between splits,0,0,
-fewest rows per cell,88,,"documents: ssj500k test, read beside C2; C1 reads 530 pooled, C2 442 SUK"
+fewest rows per cell,88,,"documents: ssj500k test, read beside C2; C1 reads 530 pooled, C2 442 suk"
 fewest seeds per configuration,3,3,
 tracked runs,33,33,
-scratch runs,0,,
+scratch runs,0,,the run search reads tracked runs only

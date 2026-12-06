@@ -133,6 +133,11 @@ evaluation:
   entries: [ner/ssj500k, ner/suk, ner/janes_tag, ner/slavicner]
   pooled: [ner/ssj500k, ner/suk]
 
+# the size gate of the pick: fewer parameters with the head, and less peak inference memory (D3)
+pick:
+  max_parameters: 1000000000
+  max_memory_gb: 8.0
+
 # the public multilingual GLiNER, scored as released (D10)
 released:
   model: urchade/gliner_multi-v2.1

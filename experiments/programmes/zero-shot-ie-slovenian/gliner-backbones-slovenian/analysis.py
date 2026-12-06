@@ -35,7 +35,6 @@ Run it with:
 """
 
 import argparse
-import csv
 import gzip
 import hashlib
 import json
@@ -74,6 +73,7 @@ from train_gliner import (  # noqa: E402
     POOLED_METRIC,
     RELEASED_VARIANT,
     SPLITS,
+    STREAMING_SPAN,
     SUK_ADDED_VARIANT,
     SUK_TRAIN_ENTRY,
     entry_label_strings,
@@ -102,11 +102,6 @@ TOP_LABELS = 25
 MAX_LISTED_VALUES = 5
 # the margin of both clauses, as a fraction of F1 (D11)
 MARGIN = 0.05
-# the size gate of the pick (D3)
-MAX_PARAMETERS = 1e9
-MAX_MEMORY_GB = 8.0
-# the backbone family each GLiNER architecture stands for
-FAMILY = {"span": "encoder", "streaming span": "decoder"}
 POOLED = "pooled"
 # the figures: the C1 differences of every variant, and the label mix of the test splits
 C1_FIGURE = "train-backbone-pooled-difference-by-variant"
@@ -123,6 +118,7 @@ NAMES = {
     "qwen3-5-0-8b": "Qwen3.5-0.8B",
     "gliner-multi-released": "GLiNER multi v2.1",
 }
+NUMBER_WORDS = {2: "two", 3: "three", 4: "four", 5: "five"}
 TEST_SET_TITLES = {"ssj500k": "ssj500k", "suk": "SUK", "janes_tag": "Janes-Tag", "slavicner": "SlavicNER"}
 # label segments past the palette are hatched; the others are parted by thin gaps in the plate colour
 PLATE_COLOR = "#FFFFFF"
@@ -146,19 +142,6 @@ def write_table(name: str, rows: list[dict[str, Any]]) -> None:
     TABLES_DIR.mkdir(parents=True, exist_ok=True)
     columns = list(dict.fromkeys(key for row in rows for key in row))
     save_table(rows, TABLES_DIR / f"{name}.csv", columns=columns)
-
-
-def read_table(name: str) -> list[dict[str, str]]:
-    """Read a table this script wrote.
-
-    Args:
-        name: The table's name stem.
-
-    Returns:
-        Its rows, values as text.
-    """
-    with (TABLES_DIR / f"{name}.csv").open(encoding="utf-8") as handle:
-        return list(csv.DictReader(handle))
 
 
 def record_fields(records: list[GlinerRecord], with_labels: bool) -> list[dict[str, Any]]:
@@ -245,7 +228,7 @@ def pile_ner_tables(config: dict[str, Any], data_dir: Path) -> None:
             {"statistic": "median_record_words", "value": statistics.median_low(lengths), "note": ""},
             {"statistic": "max_record_words", "value": max(lengths), "note": f"the model reads at most {max_len}"},
             {
-                "statistic": "records_over_max_words",
+                "statistic": f"records_over_{max_len}_words",
                 "value": sum(length > max_len for length in lengths),
                 "note": f"cut at {max_len} words in training",
             },
@@ -274,7 +257,7 @@ def suk_train_tables(config: dict[str, Any]) -> None:
             {
                 "statistic": "refused_spans",
                 "value": conversion.refused_spans,
-                "note": "split a word or cross a window edge",
+                "note": "cross a window edge",
             },
             {
                 "statistic": "windows_without_spans",
@@ -329,11 +312,16 @@ def evaluation_tables(config: dict[str, Any]) -> None:
     write_table(
         "dataset-slovene-ner-summary",
         [
-            {"statistic": "documents", "value": all_documents, "note": "validation and test of every entry"},
+            {
+                "statistic": "documents",
+                "value": all_documents,
+                "note": f"validation and test, {NUMBER_WORDS[len(config['evaluation']['entries'])]} entries",
+            },
             {
                 "statistic": "entries",
                 "value": len(config["evaluation"]["entries"]),
-                "note": "pooled: " + ", ".join(config["evaluation"]["pooled"]),
+                "note": " and ".join(TEST_SET_TITLES[task_entry(e).dataset] for e in config["evaluation"]["pooled"])
+                + " pooled",
             },
             *summary,
         ],
@@ -354,11 +342,35 @@ def evaluation_tables(config: dict[str, Any]) -> None:
         ],
     )
     write_table("dataset-slovene-ner-statistics", rows)
+    FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+    test_rows = [row for row in rows if row["split"] == "test"]
+    save_figure(lambda: dataset_figure(test_rows), FIGURES_DIR / f"{DATASET_FIGURE}.svg")
 
 
 # ===============================
 # Runs and scores
 # ===============================
+
+
+def search_runs(filter_string: str) -> list[Any]:
+    """Find this experiment's runs that match an MLflow filter.
+
+    Args:
+        filter_string: The MLflow search filter.
+
+    Returns:
+        The matching runs.
+
+    Raises:
+        ValueError: If the MLflow experiment does not exist.
+    """
+    from mlflow import MlflowClient
+
+    client = MlflowClient(resolve_tracking_uri(None))
+    experiment = client.get_experiment_by_name(MLFLOW_EXPERIMENT)
+    if experiment is None:
+        raise ValueError(f"MLflow experiment {MLFLOW_EXPERIMENT!r} not found at {resolve_tracking_uri(None)}")
+    return client.search_runs([experiment.experiment_id], filter_string=filter_string, max_results=10_000)
 
 
 def tracked_runs() -> list[dict[str, Any]]:
@@ -367,15 +379,7 @@ def tracked_runs() -> list[dict[str, Any]]:
     Returns:
         One dict per run: `run_id`, `variant`, `backbone`, `seed` and its `metrics`.
     """
-    from mlflow import MlflowClient
-
-    client = MlflowClient(resolve_tracking_uri(None))
-    experiment = client.get_experiment_by_name(MLFLOW_EXPERIMENT)
-    found = client.search_runs(
-        [experiment.experiment_id],
-        filter_string="tags.tier = 'tracked' and tags.type = 'baseline' and attributes.status = 'FINISHED'",
-        max_results=10_000,
-    )
+    found = search_runs("tags.tier = 'tracked' and tags.type = 'baseline' and attributes.status = 'FINISHED'")
     return [
         {
             "run_id": run.info.run_id,
@@ -441,19 +445,6 @@ def strict_counts(scores: Mapping[str, dict[str, DocumentScore]], datasets: list
     return {key: score.strict for dataset in datasets for key, score in scores[dataset].items()}
 
 
-def pooled_strict(scores: Mapping[str, dict[str, DocumentScore]], datasets: list[str]) -> Counts:
-    """Pool one run's strict counts over the documents of some datasets.
-
-    Args:
-        scores: One run's document scores per dataset.
-        datasets: The datasets to pool.
-
-    Returns:
-        The pooled strict counts.
-    """
-    return sum((s.strict for d in datasets for s in scores[d].values()), Counts())
-
-
 def validation_curves() -> list[dict[str, Any]]:
     """Read pooled validation strict span F1 by step from each backbone's best tuning trial.
 
@@ -462,19 +453,16 @@ def validation_curves() -> list[dict[str, Any]]:
     """
     from mlflow import MlflowClient
 
-    client = MlflowClient(resolve_tracking_uri(None))
-    experiment = client.get_experiment_by_name(MLFLOW_EXPERIMENT)
-    trials = client.search_runs(
-        [experiment.experiment_id],
-        filter_string="tags.tier = 'tracked' and tags.type = 'tuning' and attributes.status = 'FINISHED'",
-        max_results=10_000,
-    )
+    # find each backbone's best trial
+    trials = search_runs("tags.tier = 'tracked' and tags.type = 'tuning' and attributes.status = 'FINISHED'")
     best: dict[str, Any] = {}
     for trial in trials:
         backbone = trial.data.tags.get("backbone", trial.data.tags["variant"])
         score = trial.data.metrics.get(POOLED_METRIC)
         if score is not None and (backbone not in best or score > best[backbone].data.metrics[POOLED_METRIC]):
             best[backbone] = trial
+    # read its score at every scored step
+    client = MlflowClient(resolve_tracking_uri(None))
     rows = []
     for backbone, trial in best.items():
         history = client.get_metric_history(trial.info.run_id, POOLED_METRIC)
@@ -484,18 +472,18 @@ def validation_curves() -> list[dict[str, Any]]:
     return sorted(rows, key=lambda row: -row[max(k for k in row if k.startswith("step_"))])
 
 
-def micro_f1(scores: Mapping[str, dict[str, DocumentScore]], datasets: list[str], rule: str = "strict") -> float:
-    """Pool one run's counts over the documents of some datasets and return the F1.
+def pooled_counts(scores: Mapping[str, dict[str, DocumentScore]], datasets: list[str], rule: str = "strict") -> Counts:
+    """Pool one run's counts over the documents of some datasets.
 
     Args:
         scores: One run's document scores per dataset.
         datasets: The datasets to pool.
-        rule: `strict` or `relaxed`.
+        rule: `strict`, `relaxed` or `partial`.
 
     Returns:
-        The micro F1.
+        The pooled counts, whose F1 is the micro F1.
     """
-    return sum((getattr(s, rule) for d in datasets for s in scores[d].values()), Counts()).f1
+    return sum((getattr(s, rule) for d in datasets for s in scores[d].values()), Counts())
 
 
 def mean_sd(values: list[float]) -> tuple[float, float | None]:
@@ -510,6 +498,19 @@ def mean_sd(values: list[float]) -> tuple[float, float | None]:
     return statistics.mean(values), statistics.stdev(values) if len(values) > 1 else None
 
 
+def backbone_family(config: dict[str, Any], backbone: str) -> str:
+    """Name a backbone's family by the GLiNER architecture built on it.
+
+    Args:
+        config: The experiment config.
+        backbone: Key of the backbone.
+
+    Returns:
+        `decoder` for the streaming span model, else `encoder`.
+    """
+    return "decoder" if config["backbones"][backbone]["architecture"] == STREAMING_SPAN else "encoder"
+
+
 def pick_pair(config: dict[str, Any], groups: Mapping[str, list[dict[str, Any]]]) -> dict[str, str]:
     """Pick the encoder and the decoder with the highest mean pooled validation F1 under the size gate (D3).
 
@@ -522,10 +523,10 @@ def pick_pair(config: dict[str, Any], groups: Mapping[str, list[dict[str, Any]]]
     """
     best: dict[str, tuple[float, str]] = {}
     for backbone, runs in groups.items():
-        family = FAMILY[config["backbones"][backbone]["architecture"]]
+        family = backbone_family(config, backbone)
         parameters = statistics.mean(r["metrics"]["parameters"] for r in runs)
         memory = statistics.mean(r["metrics"]["peak_inference_memory_gb"] for r in runs)
-        if parameters >= MAX_PARAMETERS or memory >= MAX_MEMORY_GB:
+        if parameters >= config["pick"]["max_parameters"] or memory >= config["pick"]["max_memory_gb"]:
             continue
         score = statistics.mean(r["metrics"][POOLED_METRIC] for r in runs)
         if family not in best or score > best[family][0]:
@@ -585,6 +586,7 @@ def c1_figure(rows: list[dict[str, Any]], encoder: str, decoder: str) -> Any:
     Returns:
         The datachart figure.
     """
+    # place every variant but the encoder on a row, sorted by its difference
     baseline = next(r["pooled_strict_f1"] for r in rows if r["variant"] == encoder)
     others = sorted((r for r in rows if r["variant"] != encoder), key=lambda r: r["minus_encoder"])
     placed = [(r, float(i)) for i, r in enumerate(others)]
@@ -599,9 +601,12 @@ def c1_figure(rows: list[dict[str, Any]], encoder: str, decoder: str) -> Any:
             for r, y in chosen
         ]
 
+    # split the rows into the picked decoder, the other decoder and the rest
     picked = [(r, y) for r, y in placed if r["variant"] == decoder]
     decoders = [(r, y) for r, y in placed if r["family"] == "decoder" and r["variant"] != decoder]
     rest = [(r, y) for r, y in placed if r["family"] != "decoder"]
+
+    # draw the intervals against the margin band, the picked decoder labelled with its difference
     capsize = {"plot_scatter_error_capsize": 3}
     diamond = {**capsize, "plot_scatter_marker": LINE_MARKER.DIAMOND}
     margin_line = {"plot_vline_style": LINE_STYLE.DASHED, "plot_vline_alpha": 0.6}
@@ -658,6 +663,7 @@ def dataset_figure(rows: list[dict[str, Any]]) -> Any:
     Returns:
         The datachart figure.
     """
+    # group the rows by test set, the first set drawn last so it sits on top
     by_set: dict[str, list[dict[str, Any]]] = {}
     for row in rows:
         by_set.setdefault(row["entry"].split("/")[1], []).append(row)
@@ -665,6 +671,8 @@ def dataset_figure(rows: list[dict[str, Any]]) -> Any:
         name: f"{TEST_SET_TITLES[name]} ({sum(r['spans'] for r in set_rows):,} spans)"
         for name, set_rows in reversed(by_set.items())
     }
+
+    # stack the labels in one order, most spans over the four sets first
     totals: Counter[str] = Counter()
     for set_rows in by_set.values():
         totals.update({r["label"]: r["spans"] for r in set_rows})
@@ -733,8 +741,8 @@ def results_tables(config: dict[str, Any], data_dir: Path) -> None:
     # one row per variant: test F1 per set, pooled, its difference from the picked encoder, memory and speed
     variant_rows = []
     for variant, group in [*pile.items(), (RELEASED_VARIANT, released)]:
-        family = "released" if variant == RELEASED_VARIANT else FAMILY[config["backbones"][variant]["architecture"]]
-        pooled_f1, pooled_sd = mean_sd([micro_f1(r["scores"], pooled) for r in group])
+        family = "released" if variant == RELEASED_VARIANT else backbone_family(config, variant)
+        pooled_f1, pooled_sd = mean_sd([pooled_counts(r["scores"], pooled).f1 for r in group])
         row: dict[str, Any] = {
             "variant": variant,
             "family": family,
@@ -742,12 +750,13 @@ def results_tables(config: dict[str, Any], data_dir: Path) -> None:
             "seeds": len(group),
             "pooled_strict_f1": pooled_f1,
             "pooled_strict_f1_sd": pooled_sd,
-            "pooled_relaxed_f1": statistics.mean(micro_f1(r["scores"], pooled, "relaxed") for r in group),
-            "pooled_strict_precision": statistics.mean(pooled_strict(r["scores"], pooled).precision for r in group),
-            "pooled_strict_recall": statistics.mean(pooled_strict(r["scores"], pooled).recall for r in group),
+            "pooled_relaxed_f1": statistics.mean(pooled_counts(r["scores"], pooled, "relaxed").f1 for r in group),
+            "pooled_partial_f1": statistics.mean(pooled_counts(r["scores"], pooled, "partial").f1 for r in group),
+            "pooled_strict_precision": statistics.mean(pooled_counts(r["scores"], pooled).precision for r in group),
+            "pooled_strict_recall": statistics.mean(pooled_counts(r["scores"], pooled).recall for r in group),
         }
         for dataset in datasets:
-            row[f"{dataset}_strict_f1"] = statistics.mean(micro_f1(r["scores"], [dataset]) for r in group)
+            row[f"{dataset}_strict_f1"] = statistics.mean(pooled_counts(r["scores"], [dataset]).f1 for r in group)
         interval = differences(group, pile[encoder], pooled) if variant != encoder else None
         row |= {
             "minus_encoder": interval.estimate if interval else None,
@@ -759,7 +768,7 @@ def results_tables(config: dict[str, Any], data_dir: Path) -> None:
             "peak_inference_memory_gb": statistics.mean(r["metrics"]["peak_inference_memory_gb"] for r in group),
             "documents_per_second": statistics.mean(r["metrics"]["documents_per_second"] for r in group),
             "test_truncated_windows": sum(
-                r["metrics"].get(f"test_{dataset}_truncated_windows", 0) for r in group for dataset in datasets
+                r["metrics"][f"test_{dataset}_truncated_windows"] for r in group for dataset in datasets
             ),
         }
         variant_rows.append(row)
@@ -773,14 +782,14 @@ def results_tables(config: dict[str, Any], data_dir: Path) -> None:
         suk_rows.append(
             {
                 "test_set": name,
-                "encoder_strict_f1": statistics.mean(micro_f1(r["scores"], sets) for r in suk[encoder]),
-                "decoder_strict_f1": statistics.mean(micro_f1(r["scores"], sets) for r in suk[decoder]),
+                "encoder_strict_f1": statistics.mean(pooled_counts(r["scores"], sets).f1 for r in suk[encoder]),
+                "decoder_strict_f1": statistics.mean(pooled_counts(r["scores"], sets).f1 for r in suk[decoder]),
                 "decoder_minus_encoder": interval.estimate,
                 "difference_low": interval.low,
                 "difference_high": interval.high,
                 "margin": MARGIN,
-                "encoder_pile_ner_only_f1": statistics.mean(micro_f1(r["scores"], sets) for r in pile[encoder]),
-                "decoder_pile_ner_only_f1": statistics.mean(micro_f1(r["scores"], sets) for r in pile[decoder]),
+                "encoder_pile_ner_only_f1": statistics.mean(pooled_counts(r["scores"], sets).f1 for r in pile[encoder]),
+                "decoder_pile_ner_only_f1": statistics.mean(pooled_counts(r["scores"], sets).f1 for r in pile[decoder]),
             }
         )
     write_table("train-backbone-suk-added-f1-by-test-set", suk_rows)
@@ -790,7 +799,7 @@ def results_tables(config: dict[str, Any], data_dir: Path) -> None:
 
     # strict F1 per label on the pooled test documents, per Pile-NER variant and the released model
     labels = sorted({label for d in pooled for e in gold[d] for label in (s["label"] for s in e["spans"])})
-    label_rows_ = []
+    per_label_rows = []
     for label in labels:
         row = {
             "label": label,
@@ -802,9 +811,9 @@ def results_tables(config: dict[str, Any], data_dir: Path) -> None:
                 for r in group
             ]
             row[f"{variant.replace('-', '_')}_f1"] = statistics.mean(per_seed)
-        label_rows_.append(row)
-    label_rows_.sort(key=lambda row: -row["gold_spans"])
-    write_table("train-backbone-test-f1-by-label", label_rows_)
+        per_label_rows.append(row)
+    per_label_rows.sort(key=lambda row: -row["gold_spans"])
+    write_table("train-backbone-test-f1-by-label", per_label_rows)
 
     # the clause readings and the verdict table
     c1 = next(row for row in variant_rows if row["variant"] == decoder)
@@ -838,7 +847,7 @@ def results_tables(config: dict[str, Any], data_dir: Path) -> None:
         [
             {
                 "variant": variant,
-                "clause": "C1",
+                "clause": "C1" if role == "variant" else None,
                 "role": role,
                 "adopted": "yes" if role == "variant" and c1_outcome == "better" else "no",
                 "pooled_strict_f1": row["pooled_strict_f1"],
@@ -876,12 +885,6 @@ def results_tables(config: dict[str, Any], data_dir: Path) -> None:
     # the claim names no variant: the table keys variants as variants.yaml does, the figure by display name
     claim = Claim("C1", f"strict span F1 minus {NAMES[encoder]}", threshold=-MARGIN)
     save_figure(lambda: c1_figure(variant_rows, encoder, decoder), FIGURES_DIR / f"{C1_FIGURE}.svg", claim=claim)
-    statistics_rows = [
-        {**row, "spans": int(row["spans"]), "share_pct": float(row["share_pct"])}
-        for row in read_table("dataset-slovene-ner-statistics")
-        if row["split"] == "test"
-    ]
-    save_figure(lambda: dataset_figure(statistics_rows), FIGURES_DIR / f"{DATASET_FIGURE}.svg")
 
     # the audit counts
     suk_train = {normalised_hash(e["text"]) for e in load_split(SUK_TRAIN_ENTRY, "train")}
@@ -889,7 +892,7 @@ def results_tables(config: dict[str, Any], data_dir: Path) -> None:
     shared = sum(1 for d in datasets for e in gold[d] if normalised_hash(e["text"]) in suk_train | tuning)
     seeds = {
         name: len({r["seed"] for r in group})
-        for name, group in [*pile.items(), *(("suk-added " + b, g) for b, g in suk.items())]
+        for name, group in [*pile.items(), *((f"{SUK_ADDED_VARIANT} {b}", g) for b, g in suk.items())]
     }
     fewest = min(seeds, key=seeds.get)
     write_table(
@@ -905,11 +908,17 @@ def results_tables(config: dict[str, Any], data_dir: Path) -> None:
                 "check": "fewest rows per cell",
                 "count": min(len(gold[suk_set]), len(gold[ssj_set])),
                 "expected": None,
-                "note": "documents: ssj500k test, read beside C2; C1 reads 530 pooled, C2 442 SUK",
+                "note": f"documents: {ssj_set} test, read beside C2; C1 reads "
+                f"{sum(len(gold[d]) for d in pooled)} pooled, C2 {len(gold[suk_set])} {suk_set}",
             },
-            {"check": "fewest seeds per configuration", "count": seeds[fewest], "expected": 3, "note": ""},
+            {
+                "check": "fewest seeds per configuration",
+                "count": seeds[fewest],
+                "expected": len(config["seeds"]["default"]),
+                "note": "",
+            },
             {"check": "tracked runs", "count": len(runs), "expected": LAUNCHED_RUNS, "note": ""},
-            {"check": "scratch runs", "count": 0, "expected": None, "note": ""},
+            {"check": "scratch runs", "count": 0, "expected": None, "note": "the run search reads tracked runs only"},
         ],
     )
 

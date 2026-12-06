@@ -28,9 +28,9 @@ variants:
     changes: {backbone: Qwen/Qwen3-0.6B, architecture: streaming span}
   qwen3-5-0-8b:
     round: R1
-    parent: qwen3-0-6b
-    what: the streaming span model on the Qwen3.5-0.8B decoder
-    changes: {backbone: Qwen/Qwen3.5-0.8B}
+    parent: sloberta
+    what: GLiNER's streaming span model on the Qwen3.5-0.8B decoder, the decoder C1 compares with SloBERTa
+    changes: {backbone: Qwen/Qwen3.5-0.8B, architecture: streaming span}
   gams-1b:
     round: R1
     parent: qwen3-0-6b

@@ -625,7 +625,7 @@ def predict_entries(model: Any, config: Mapping[str, Any], out_dir: Path) -> dic
     Args:
         model: The GLiNER model, on its GPU.
         config: The experiment config.
-        out_dir: Folder that receives `<task>-<dataset>-<split>.jsonl.gz`, one line per document.
+        out_dir: Folder that receives `<split>-<dataset>.jsonl.gz`, one line per document.
 
     Returns:
         Validation strict, relaxed and partial-overlap span F1 per entry and pooled,
@@ -779,18 +779,21 @@ def finished_run_names(tier: str) -> set[str]:
     return {run.info.run_name for run in runs}
 
 
-def log_run_inputs(config: Mapping[str, Any], config_path: Path, params: Mapping[str, Any]) -> None:
+def log_run_inputs(
+    config: Mapping[str, Any], config_path: Path, params: Mapping[str, Any], settings: Mapping[str, Any] | None
+) -> None:
     """Log a run's settings as params and the whole resolved config as an artifact.
 
     Args:
         config: The experiment config.
         config_path: Where the config was read from.
         params: The run's own settings, such as the backbone and the seed.
+        settings: The training settings the run trains with, from `tuned_settings`; none for a run that trains nothing.
     """
     log_params(
         {
             **params,
-            **{f"training.{key}": value for key, value in config["training"].items()},
+            **{f"training.{key}": value for key, value in (settings or {}).items()},
             "window_chars": config["window_chars"],
             "threshold": config["evaluation"]["threshold"],
             "pile_ner_revision": config["pile_ner"]["revision"],
@@ -844,7 +847,12 @@ def smoke(config: Mapping[str, Any], config_path: Path, data_dir: Path, backbone
     ensure_experiment(MLFLOW_EXPERIMENT)
     for backbone in backbones:
         with mlflow_run(f"smoke-{backbone}", tags=run_tags(backbone, "smoke", tier)):
-            log_run_inputs(config, config_path, {"backbone": config["backbones"][backbone]["model"], **settings})
+            log_run_inputs(
+                config,
+                config_path,
+                {"backbone": config["backbones"][backbone]["model"], **settings},
+                tuned_settings(config, backbone, {}),
+            )
             result: dict[str, Any] = {"backbone": backbone}
             model = None
             try:
@@ -936,7 +944,12 @@ def run_trial(
             raise optuna.TrialPruned()
 
     with mlflow_run(f"trial-{backbone}-{trial.number}", tags={**tags, "trial": str(trial.number)}):
-        log_run_inputs(config, config_path, {"backbone": config["backbones"][backbone]["model"], **params, **schedule})
+        log_run_inputs(
+            config,
+            config_path,
+            {"backbone": config["backbones"][backbone]["model"], **params, **schedule},
+            tuned_settings(config, backbone, params),
+        )
         model = build_model(config, backbone, data_dir, config["search"]["seed"])
         callback = make_validation_callback(config, validation, on_score)
         try:
@@ -1050,7 +1063,7 @@ def train(
     Args:
         config: The experiment config.
         config_path: Where the config was read from.
-        data_dir: The experiment's data folder; models go to `final/models/<run name>/`.
+        data_dir: The experiment's data folder; models go to `final/models/<run name>-<tier>/`.
         backbones: Backbone keys to train.
         seeds: Training seeds.
         training_data: `pile-ner`, or `pile-ner+suk` for the second comparison.
@@ -1103,6 +1116,7 @@ def train(
                     **params,
                     **schedule,
                 },
+                tuned_settings(config, backbone, params),
             )
             model = build_model(config, backbone, data_dir, seed)
             log_metrics({"parameters": float(sum(parameter.numel() for parameter in model.parameters()))})
@@ -1138,7 +1152,7 @@ def score_released(config: Mapping[str, Any], config_path: Path, tier: str) -> N
     released = config["released"]
     ensure_experiment(MLFLOW_EXPERIMENT)
     with mlflow_run(f"score-{RELEASED_VARIANT}", tags=run_tags(RELEASED_VARIANT, "baseline", tier)):
-        log_run_inputs(config, config_path, {"model": released["model"], "revision": released["revision"]})
+        log_run_inputs(config, config_path, {"model": released["model"], "revision": released["revision"]}, None)
         model = GLiNER.from_pretrained(released["model"], revision=released["revision"]).to("cuda").eval()
         log_metrics({"parameters": float(sum(parameter.numel() for parameter in model.parameters()))})
         with tempfile.TemporaryDirectory() as out_dir:
@@ -1191,6 +1205,8 @@ def main(args: argparse.Namespace) -> None:
         raise ValueError(f"a tracked run logs to an MLflow server; {TRACKING_URI_ENV} must be an http(s) URL")
     if args.command in {"search", "train"}:
         check_smoke(config, backbones, args.data_dir)
+    if args.command == "score-released" and len((args.gpus or "").split(",")) > 1:
+        raise ValueError(f"score-released scores one model once; give it one GPU, not --gpus {args.gpus}")
 
     # pin one GPU, or start one worker per GPU once the inputs are on disk
     if args.gpus and WORKER_INDEX_ENV not in os.environ:
@@ -1198,7 +1214,7 @@ def main(args: argparse.Namespace) -> None:
         os.environ["CUDA_VISIBLE_DEVICES"] = gpu_ids[0]
         if len(gpu_ids) > 1:
             load_pile_ner(config, args.data_dir)
-            for backbone in backbones if args.command != "score-released" else []:
+            for backbone in backbones:
                 prepare_backbone(config, backbone, args.data_dir)
             workers = [
                 subprocess.Popen(
