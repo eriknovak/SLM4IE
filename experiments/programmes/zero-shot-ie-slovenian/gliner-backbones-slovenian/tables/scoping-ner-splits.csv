@@ -1,0 +1,8 @@
+entry,split,documents,mentions,labels,role_in_this_experiment
+ner/ssj500k,val,91,993,PER LOC ORG MISC DERIV-PER,selection
+ner/ssj500k,test,88,1031,PER LOC ORG MISC DERIV-PER,C1 and C2
+ner/suk,train,1937,21200,PER LOC ORG MISC DERIV-PER,C2 fine-tuning only
+ner/suk,val,401,4349,PER LOC ORG MISC DERIV-PER,selection
+ner/suk,test,442,4304,PER LOC ORG MISC DERIV-PER,C1 and C2
+ner/janes_tag,test,424,641,PER LOC ORG MISC DERIV-PER,read beside
+ner/slavicner,test,138,6823,PER ORG LOC EVT PRO,read beside

@@ -13,6 +13,7 @@ from slm4ie.evaluation.scoring import (
     f1_interval,
     macro_f1,
     paired_difference_interval,
+    seeded_paired_difference_interval,
     score_choices,
     score_document,
     score_extractive_qa,
@@ -642,3 +643,35 @@ def test_prediction_count_unlike_example_count_raises():
     """Predictions align by position, so a missing tail is an error."""
     with pytest.raises(ValueError, match="1 predictions for 2 examples"):
         score_labels([{"id": "a", "label": "x"}, {"id": "b", "label": "x"}], ["x"])
+
+
+# ===============================
+# seeded_paired_difference_interval
+# ===============================
+
+
+def test_seeded_interval_with_one_seed_equals_the_document_paired_interval():
+    """With one seed per system the two-level interval is the document-level one."""
+    a = {f"d{i}": Counts(i % 3, 2, 2) for i in range(40)}
+    b = {f"d{i}": Counts(i % 2, 2, 2) for i in range(40)}
+    expected = paired_difference_interval(a, b, n_resamples=500, seed=3)
+    assert seeded_paired_difference_interval([a], [b], n_resamples=500, seed=3) == expected
+
+
+def test_seeded_interval_averages_seeds_and_widens_with_seed_spread():
+    """The estimate is the difference of seed means, and seed spread widens the interval."""
+    steady = [{f"d{i}": Counts(1, 2, 2) for i in range(40)} for _ in range(3)]
+    noisy = [{f"d{i}": Counts(tp, 2, 2) for i in range(40)} for tp in (0, 1, 2)]
+    reference = [{f"d{i}": Counts(1, 2, 2) for i in range(40)}]
+    narrow = seeded_paired_difference_interval(steady, reference, n_resamples=500, seed=0)
+    wide = seeded_paired_difference_interval(noisy, reference, n_resamples=500, seed=0)
+    assert wide.estimate == pytest.approx(0.0)
+    assert (narrow.low, narrow.high) == (0.0, 0.0)
+    assert wide.high - wide.low > 0.1
+
+
+def test_seeded_interval_rejects_seeds_scored_on_different_documents():
+    """A seed run scored on other documents is refused."""
+    a = [{"d1": Counts(1, 1, 1)}, {"d2": Counts(1, 1, 1)}]
+    with pytest.raises(ValueError, match="seed run 1"):
+        seeded_paired_difference_interval(a, [{"d1": Counts(1, 1, 1)}])

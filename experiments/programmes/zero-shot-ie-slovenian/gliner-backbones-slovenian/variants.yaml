@@ -1,0 +1,43 @@
+variants:
+  sloberta:
+    round: R1
+    what: GLiNER on SloBERTa, an encoder pretrained on Slovene alone, trained on Pile-NER
+    changes: {backbone: EMBEDDIA/sloberta}
+  xlm-r-base:
+    round: R1
+    parent: sloberta
+    what: GLiNER on XLM-R base, a multilingual encoder
+    changes: {backbone: FacebookAI/xlm-roberta-base}
+  mdeberta-v3-base:
+    round: R1
+    parent: sloberta
+    what: GLiNER on mDeBERTa-v3-base, the backbone of the public multilingual GLiNER
+    changes: {backbone: microsoft/mdeberta-v3-base}
+  gliner-multi-released:
+    round: R1
+    what: the public multilingual GLiNER, urchade/gliner_multi-v2.1, scored as released as a pipeline check
+  mmbert-base:
+    round: R1
+    parent: sloberta
+    what: GLiNER on mmBERT-base, a multilingual ModernBERT-style encoder
+    changes: {backbone: jhu-clsp/mmBERT-base}
+  qwen3-0-6b:
+    round: R1
+    parent: sloberta
+    what: GLiNER's streaming span model on the Qwen3-0.6B decoder
+    changes: {backbone: Qwen/Qwen3-0.6B, architecture: streaming span}
+  qwen3-5-0-8b:
+    round: R1
+    parent: sloberta
+    what: GLiNER's streaming span model on the Qwen3.5-0.8B decoder, the decoder C1 compares with SloBERTa
+    changes: {backbone: Qwen/Qwen3.5-0.8B, architecture: streaming span}
+  gams-1b:
+    round: R1
+    parent: qwen3-0-6b
+    what: the streaming span model on GaMS-1B, a Slovene-adapted OPT decoder
+    changes: {backbone: cjvt/GaMS-1B}
+  suk-added:
+    round: R1
+    parent: sloberta
+    what: each backbone retrained with the SUK training split added to Pile-NER, for the second comparison
+    changes: {training data: Pile-NER plus the SUK training split}

@@ -1,0 +1,6 @@
+field,type,distinct,values
+tokenized_text,text,,
+ner.start,numeric,,
+ner.end,numeric,,
+ner.label,categorical,5,organization; person; location; miscellaneous entity; adjective derived from a person's name
+ner_labels,categorical,5,adjective derived from a person's name; location; miscellaneous entity; organization; person

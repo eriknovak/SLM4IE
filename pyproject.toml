@@ -200,6 +200,10 @@ pretokenize = [
 # Resolved apart from the other HuggingFace groups; see [tool.uv] conflicts.
 evaluation = [
     {include-group = "tracking"},
+    "accelerate>=1.0",                # train_gliner.py: GLiNER trains through the transformers Trainer
+    "bitsandbytes>=0.45",             # train_gliner.py 8-bit AdamW, one optimizer for every backbone (D12)
+    "flash-linear-attention>=0.6.0",  # Qwen3.5 linear attention in train_gliner.py: 1.8 s a step, 2.6 without
+    "gliner>=0.2.30",                 # slm4ie/evaluation/gliner_models.py span models on encoders and decoders
     "numpy>=2.4.3",                   # slm4ie/evaluation/scoring.py document bootstrap
     "optuna>=5.1",                    # slm4ie/finetune/search.py hyperparameter search
     "torch>=2.5",                     # slm4ie/finetune/ training loop
