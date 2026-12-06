@@ -8,7 +8,7 @@ base_commit: 258df65
 status: concluded
 kind:
 ticket: "#45"
-pr:
+pr: https://github.com/eriknovak/SLM4IE/pull/99
 mlflow: http://localhost:5555/#/experiments/20
 builds_on: [ie-benchmark-slovenian]
 varies:
