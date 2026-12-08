@@ -214,7 +214,7 @@ default):
 overrides:
   slovenian_news:
     quality:
-      max_ellipsis_lines_ratio: 0.9   # news prose uses "…" mid-article
+      max_ellipsis_lines_ratio: 0   # off: one-line agency teasers end in "…"
 ```
 
 Only scoped stages (`convert`, `language`, `spam`, `quality`, `repetition`) are
@@ -261,16 +261,36 @@ corpus stage or an unknown knob inside a profile fails at load.
 
 ```yaml
 profiles:
-  curated:
+  my_profile:
     spam: {enabled: false}
 
 overrides:
-  coleslaw:
-    profile: curated
-  kas:
-    profile: curated
+  dataset_a:
+    profile: my_profile
+  dataset_b:
+    profile: my_profile
     quality: {min_doc_words: 20}
 ```
+
+The shared registry declares three profiles, one per kind of dataset. Each
+switches off or loosens the filters whose dropped documents were mostly good
+text on that kind of dataset:
+
+| Profile            | Datasets                                                                                              | What changes                                                                                                                                       | Why                                                                                                                                                              |
+| ------------------ | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `drop_noise`       | Web crawls: `c4`, `cc100`, `classla_web_sl`, `culturax`, `fineweb2`, `hplt`, `macocu_sl`              | The ellipsis-line rule and the repeated 5–10-word phrase limits are off.                                                                           | The language and spam filters mostly drop real foreign text and spam here, so they stay on. The two rules dropped mostly good pages.                             |
+| `keep_nearly_all`  | Edited text: `classlawiki_sl`, `coleslaw`, `finepdf`, `gigafida`, `siparl`, `slovenian_news`, `solar` | The language, spam and repetition filters and the stopword rule are off. Documents need 10 words, not 20, and 55% of words with a letter, not 80%. | There is almost no foreign text or spam to remove. The quality rules dropped short texts, results tables and listings that were mostly good.                     |
+| `keep_domain_text` | Medical and academic text: `kas`, `kzb`, `oss`, `povejmo_vemo_med`                                    | The spam and repetition filters are off.                                                                                                           | Leaflets repeat dosage lines by design, and the spam filter dropped clean text. The language filter stays on, because theses and papers carry English abstracts. |
+
+Two datasets add a knob of their own. `finepdf` keeps the language filter,
+because it is a crawl and most of what that filter drops there is not Slovene.
+`slovenian_news` switches off the ellipsis-line rule, because one-line agency
+teasers end in "…". A new dataset takes the profile of its kind.
+
+The reasons come from judged samples of each filter's dropped documents, read in
+the threshold experiment's record,
+[`curation-thresholds-slovenian`](../experiments/programmes/slovene-training-data/curation-thresholds-slovenian/README.md),
+and adopted in issue #95.
 
 ## Output layout
 
@@ -358,6 +378,13 @@ xxhash for exact dedup, 3-sentence windows for sentence dedup, and top-5000
 word / bigram / trigram + top-200 TF-IDF keyword tables for statistics. The slow
 classla-lemmatized keyword pass is toggled in the YAML with
 `statistics.compute_keywords`.
+
+One quality rule departs from datatrove's Gopher filter.
+`alpha_words_skip_punctuation: true` leaves punctuation marks out of the share
+of words that must hold a letter (`max_non_alpha_words_ratio`). Gopher split
+words on whitespace, so a mark joined the word before it. datatrove's word
+tokenizer makes each mark a word of its own, which lowered the share for
+ordinary prose.
 
 The first run of the keyword stage downloads the Slovenian classla model
 (~200 MB) under `~/.classla_resources/`.
