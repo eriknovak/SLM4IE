@@ -163,7 +163,7 @@ docs = [
 analysis = [
     {include-group = "tracking"},
     "pandas>=2.2",                    # report tables from the MLflow store
-    "datachart>=1.0.0",               # publication figures -> figures/*.svg
+    "datachart>=1.2.0",               # publication figures -> figures/*.svg
     "datachart-themes",               # the slm4ie theme (session default via entry point above)
     "marimo>=0.24.2",
     "pypdf>=5",                       # PDF text for the medical sizing pass
