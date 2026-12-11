@@ -1,0 +1,27 @@
+variants:
+  sloberta:
+    round: R1
+    parent: gliner-backbones-slovenian#sloberta
+    what: GLiNER on SloBERTa from the backbone experiment, its five seeded runs read as stored, against which the machine's shift is measured
+  xlm-r-base:
+    round: R1
+    parent: gliner-backbones-slovenian#xlm-r-base
+    what: GLiNER on XLM-R base from the backbone experiment, its three seeded runs read as stored
+  mdeberta-v3-base:
+    round: R1
+    parent: gliner-backbones-slovenian#mdeberta-v3-base
+    what: GLiNER on mDeBERTa-v3-base from the backbone experiment, its three seeded runs read as stored
+  mmbert-base:
+    round: R1
+    parent: gliner-backbones-slovenian#mmbert-base
+    what: GLiNER on mmBERT-base from the backbone experiment, its three seeded runs read as stored, the reference of C2
+  modernbert-pilot:
+    round: R1
+    parent: sloberta-ijs-black
+    what: GLiNER on the project's ModernBERT-base pilot, pretrained on the curated Slovene corpus, tuned and trained over five seeds
+    changes: {backbone: ModernBERT-base pilot from modernbert-pilot-slovenian}
+  sloberta-ijs-black:
+    round: R1
+    parent: sloberta
+    what: SloBERTa retrained over five seeds on ijs-black at its stored settings, the reference of C1
+    changes: {host: ijs-black}

@@ -40,6 +40,7 @@ Slovene already has encoders: SloBERTa, trained on Slovene, and multilingual one
 
 - **Pretraining recipe on Slovene**: does the upstream ModernBERT recipe train stably on the curated Slovene corpus, and how far does it get? — [modernbert-pilot-slovenian:Q1], [modernbert-pilot-slovenian:Q2]
   - **Standing**: answered, [modernbert-pilot-slovenian:F1], [modernbert-pilot-slovenian:F4]
+- **Downstream quality of the pilot**: does the pilot score as well as the existing encoders when it carries a Slovene extraction model? — [modernbert-gliner-slovenian:C1], [modernbert-gliner-slovenian:C2]
 
 ## Open
 
