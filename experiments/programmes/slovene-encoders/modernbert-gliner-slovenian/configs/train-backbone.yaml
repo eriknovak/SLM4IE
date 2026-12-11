@@ -1,0 +1,113 @@
+# Training and scoring GLiNER models on the ModernBERT pilot (modernbert-gliner-slovenian).
+# Read by train_gliner.py in this folder. Every setting but the backbones is the
+# backbone experiment's (gliner-backbones-slovenian/configs/train-backbone.yaml), unchanged (D1).
+
+# English GLiNER training data, pinned to one revision
+pile_ner:
+  repo_id: urchade/pile-mistral-v0.1
+  revision: 7ce9b4f5612e8f451bd45c4a4eb95dbe5b164415
+
+# the prompt string each Slovene tag is scored against
+label_strings:
+  PER: person
+  LOC: location
+  ORG: organization
+  MISC: miscellaneous entity
+  DERIV-PER: adjective derived from a person's name
+  EVT: event
+  PRO: product
+
+# longest sentence window, in characters, that training and prediction read
+window_chars: 1000
+
+# the backbones: the pilot, a checkpoint folder under the experiment's data folder
+# with the sha256 of its weights (D2), and SloBERTa at the settings its earlier five
+# seeded runs trained with, which come from trial 0 of its study (D3)
+backbones:
+  modernbert-pilot:
+    model: ModernBERT-base pilot, modernbert-pilot-slovenian
+    local: raw/modernbert-pilot
+    sha256: bc7b9dc9b42492edd39babcaffca9819201906c948e53c11c478da05317b4bac
+    architecture: span
+  sloberta-ijs-black:
+    model: EMBEDDIA/sloberta
+    architecture: span
+    copy: fast-tokenizer
+    # settings of runs f85181760004430baa80629c2c0d9ccb and four more, slm4ie/gliner-backbones-slovenian
+    settings:
+      lr_encoder: 2.588170214937917e-05
+      lr_others: 0.00016409119617016155
+      warmup_ratio: 0.09041450641074658
+      weight_decay: 0.05448831829968969
+
+# GLiNER model settings of the span architecture, after the library's reference config
+architectures:
+  span:
+    model_type: gliner_uni_encoder_span
+    span_mode: markerV0
+    hidden_size: 768
+    dropout: 0.3
+    fine_tune: true
+    subtoken_pooling: first
+    max_width: 12
+    max_types: 100
+    max_len: 512
+    max_neg_type_ratio: 1
+
+# trainer settings every run shares; the tuned ones are overridden per study
+training:
+  global_batch_size: 8   # records per optimizer step, whatever the GPU count
+  device_batch_size: 2   # records per GPU per forward pass, as every earlier encoder ran
+  optimizer: adamw_bnb_8bit
+  scheduler: cosine
+  warmup_ratio: 0.05
+  lr_encoder: 1.0e-5
+  lr_others: 3.0e-5
+  weight_decay_encoder: 0.01
+  weight_decay_other: 0.01
+  max_grad_norm: 10.0
+  focal_loss_alpha: 0.75
+  focal_loss_gamma: 0
+  loss_reduction: sum
+  negatives: 1.0
+  bf16: true
+
+# the smoke test of the pilot before its study (M1)
+smoke:
+  backbones: [modernbert-pilot]
+  records: 2000
+  steps: 300
+  log_every: 25
+  probe_records: 50
+  seed: 0
+
+# the fixed training schedule of every trial and seeded run
+schedule:
+  steps: 5000        # optimizer steps, two passes over Pile-NER at 8 records a step
+  eval_every: 1000   # steps between two pooled validation scores in a trial; divides steps
+  log_every: 50      # steps between two logged training losses
+
+# the pilot's Optuna study, the backbone experiment's budget and space
+search:
+  trials: 8           # completed or pruned trials per study
+  startup_trials: 3   # random trials before TPE, and trials before the median pruner acts
+  sampler_seed: 0
+  seed: 0             # training seed of every trial
+  space:              # name: [low, high, log scale]
+    lr_encoder: [5.0e-6, 1.0e-4, true]
+    lr_others: [1.0e-5, 5.0e-4, true]
+    warmup_ratio: [0.0, 0.15, false]
+    weight_decay: [0.0, 0.1, false]
+
+# training seeds at the picked settings: five for both compared backbones (D3, D4),
+# and five for the SUK-trained round an undecided C1 opens (D5)
+seeds:
+  default: [0, 1, 2, 3, 4]
+  compared: [0, 1, 2, 3, 4]
+
+# scoring every model on the Slovene splits
+evaluation:
+  threshold: 0.5
+  batch_size: 8
+  entries: [ner/ssj500k, ner/suk, ner/janes_tag, ner/slavicner]
+  pooled: [ner/ssj500k, ner/suk]
