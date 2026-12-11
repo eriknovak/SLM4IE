@@ -1,50 +1,26 @@
-r"""Train and score GLiNER models per backbone for gliner-backbones-slovenian.
+"""Train and score GLiNER models per backbone, for the experiments that compare GLiNER backbones.
 
-One subcommand per step of the pipeline:
+The steps an experiment's `train_gliner.py` dispatches to through `run`:
 
-- `smoke`: train each decoder briefly on GLiNER's streaming span head and
-  report whether the training loss falls and the model predicts spans (D6, M1).
+- `smoke`: train each backbone the config's smoke list names briefly, and
+  record whether the training loss falls and the model predicts spans.
 - `search`: one Optuna study per backbone over its training settings, each
-  trial scored on the pooled ssj500k and SUK validation windows (D7, M2).
-- `train`: train each backbone at its study's best settings once per seed,
-  save the model and its predictions on every validation and test split
-  (D5, M3, M4).
-- `score-released`: score the public multilingual GLiNER as released (D10, M5).
+  trial scored on the pooled validation windows of the config's entries.
+- `train`: train each backbone at its study's best settings, or at the fixed
+  settings its config entry names, once per seed; save the model and its
+  predictions on every validation and test split.
+- `score-released`: score a public GLiNER model as released.
 
 Validation splits are scored inside the runs; test predictions are saved as
-MLflow artifacts and scored only by `analysis.py`, after the pick (D3).
+MLflow artifacts and scored only by the experiment's `analysis.py`.
 
-Every setting comes from `configs/train-backbone.yaml` beside this script. Each
-run sits on one GPU, so its batch is the same on any machine (D12). With `--gpus`
-naming several GPUs the script starts one worker per GPU: workers share a
-study's trials, and split the backbones and seeds of `smoke` and `train`.
-
-Args:
-    smoke --backbones KEY ...           backbones to smoke-test; the config's smoke list when omitted
-    search --backbones KEY ...          backbones to tune; every backbone when omitted
-    train --backbones KEY ...           backbones to train; every backbone when omitted
-    train --seed-set NAME               default (3 seeds) or compared (5 seeds, the pick's pair);
-                                        seeds with a finished run of the tier are skipped
-    train --training-data NAME          pile-ner, or pile-ner+suk for the second comparison (M4)
-    --config PATH                       the experiment config
-    --data-dir PATH                     the experiment's data folder
-    --gpus IDS                          comma-separated GPU ids, e.g. 2,3; one worker per GPU
-    --tier NAME                         scratch for a test run, tracked for a run a conclusion cites
-
-Run it with:
-
-    ~/.claude/skills/exp/scripts/tracking-env.sh --study gliner-backbones-slovenian -- uv run --group evaluation \
-        python experiments/programmes/zero-shot-ie-slovenian/gliner-backbones-slovenian/train_gliner.py \
-        --gpus 0 search --backbones xlm-r-base
-
-and on the two-GPU host, with the MLflow server reachable and a journal file for the shared study:
-
-    MLFLOW_TRACKING_URI=http://<server>:5555 OPTUNA_STORAGE=/abs/path/optuna.journal uv run --group evaluation \
-        python experiments/programmes/zero-shot-ie-slovenian/gliner-backbones-slovenian/train_gliner.py \
-        --gpus 2,3 --tier tracked search --backbones gams-1b
+Each run sits on one GPU, so its batch is the same on any machine. With several
+GPUs named, `run` starts one worker per GPU by rerunning the calling script:
+workers share a study's trials, and split the backbones and seeds of `smoke`
+and `train`. Every setting comes from the experiment's config; the experiment's
+name, round and data folder come from its `GlinerExperiment`.
 """
 
-import argparse
 import functools
 import gzip
 import hashlib
@@ -58,6 +34,7 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -70,7 +47,6 @@ from slm4ie.evaluation.gliner_models import (
     task_examples_to_gliner,
 )
 from slm4ie.evaluation.scoring import score_spans
-from slm4ie.utils.config import load_yaml
 from slm4ie.utils.mlflow import (
     ensure_experiment,
     git_branch,
@@ -91,26 +67,25 @@ from slm4ie.utils.mlflow import (
 # Logging
 # ===============================
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
 
 # ===============================
 # Defaults
 # ===============================
 
-HERE = Path(__file__).resolve().parent
-SLUG = HERE.name
-REPO_ROOT = HERE.parents[3]
-DEFAULT_CONFIG = HERE / "configs" / "train-backbone.yaml"
-DEFAULT_DATA_DIR = REPO_ROOT / "data" / "experiments" / SLUG
+REPO_ROOT = Path(__file__).resolve().parents[2]
 TASKS_CONFIG = REPO_ROOT / "configs" / "data" / "tasks.yaml"
-MLFLOW_EXPERIMENT = f"slm4ie/{SLUG}"
-ROUND = "R1"
+CONFIG_NAME = Path("configs") / "train-backbone.yaml"
 # how many of the first and of the last logged losses a smoke run averages
 LOSS_WINDOW = 3
 PILE_NER = "pile-ner"
 PILE_NER_SUK = "pile-ner+suk"
 TRAINING_DATA = (PILE_NER, PILE_NER_SUK)
+COMMANDS = ("smoke", "search", "train", "score-released")
+# the weights file a local backbone folder holds, which its pinned hash covers
+LOCAL_WEIGHTS = "model.safetensors"
+# the source a backbone trained at fixed settings names in place of a trial number
+FIXED_SETTINGS = "config"
 SUK_TRAIN_ENTRY = "ner/suk"
 SUK_ADDED_VARIANT = "suk-added"
 RELEASED_VARIANT = "gliner-multi-released"
@@ -131,6 +106,50 @@ WARM_UP_TEXT = "Ana živi v Ljubljani."
 # ===============================
 # Helpers
 # ===============================
+
+
+@dataclass(frozen=True)
+class GlinerExperiment:
+    """The experiment a GLiNER run belongs to: its name, round, config and data folder.
+
+    Attributes:
+        slug: The experiment's slug, the name of its folder.
+        folder: The experiment's folder under `experiments/`.
+        round: The record's open round, tagged on every run.
+    """
+
+    slug: str
+    folder: Path
+    round: str = "R1"
+
+    @classmethod
+    def from_script(cls, script: str | Path, round: str = "R1") -> "GlinerExperiment":
+        """Name the experiment after the folder that holds its script.
+
+        Args:
+            script: Path of the experiment's `train_gliner.py`.
+            round: The record's open round.
+
+        Returns:
+            The experiment.
+        """
+        folder = Path(script).resolve().parent
+        return cls(slug=folder.name, folder=folder, round=round)
+
+    @property
+    def mlflow_experiment(self) -> str:
+        """The MLflow experiment its runs log to, `slm4ie/<slug>`."""
+        return f"slm4ie/{self.slug}"
+
+    @property
+    def config_path(self) -> Path:
+        """The experiment's training config, `configs/train-backbone.yaml` in its folder."""
+        return self.folder / CONFIG_NAME
+
+    @property
+    def data_dir(self) -> Path:
+        """The experiment's data folder, `data/experiments/<slug>/` from the repository root."""
+        return REPO_ROOT / "data" / "experiments" / self.slug
 
 
 class SkippedBatches(logging.Handler):
@@ -286,7 +305,7 @@ def load_split(entry_key: str, split: str) -> list[dict[str, Any]]:
 
 
 def entry_label_strings(config: Mapping[str, Any], entry_key: str) -> dict[str, str]:
-    """Map each label of a registry entry to its fixed prompt string (D8).
+    """Map each label of a registry entry to its fixed prompt string.
 
     Args:
         config: The experiment config.
@@ -326,9 +345,12 @@ def training_records(config: Mapping[str, Any], data_dir: Path, training_data: s
 
 
 def prepare_backbone(config: Mapping[str, Any], backbone: str, data_dir: Path) -> str:
-    """Return the backbone's model id, or a local copy GLiNER can load when the hub copy needs one.
+    """Return the backbone's model id, or a local folder GLiNER can load.
 
-    A backbone whose config names `copy: text-decoder` is saved as its text-only
+    A backbone whose config names `local: <folder>` is a checkpoint folder under
+    the experiment's data folder, such as a model the project pretrained; its
+    weights must match the `sha256` the entry pins. A backbone whose config names
+    `copy: text-decoder` is saved as its text-only
     causal decoder, for a vision-language checkpoint such as Qwen3.5. One that
     names `copy: fast-tokenizer` is saved with its `tokenizer.json` loaded as a
     plain fast tokenizer, for SloBERTa, whose mapped tokenizer class fails to
@@ -344,11 +366,25 @@ def prepare_backbone(config: Mapping[str, Any], backbone: str, data_dir: Path) -
         A model id or a local folder for `model_name` in the GLiNER config.
 
     Raises:
-        ValueError: If the backbone names an unknown copy kind.
+        FileNotFoundError: If a local backbone's weights are missing.
+        ValueError: If a local backbone's weights differ from its pinned hash, or the backbone names an
+            unknown copy kind.
     """
     from transformers import AutoModel, AutoModelForCausalLM, AutoTokenizer, PreTrainedTokenizerFast
 
     spec = config["backbones"][backbone]
+
+    # a local checkpoint is used in place, once its weights match the pinned hash
+    if "local" in spec:
+        folder = data_dir / spec["local"]
+        weights = folder / LOCAL_WEIGHTS
+        if not weights.is_file():
+            raise FileNotFoundError(f"backbone {backbone!r} has no weights at {weights}")
+        digest = hashlib.sha256(weights.read_bytes()).hexdigest()
+        if digest != spec["sha256"]:
+            raise ValueError(f"backbone {backbone!r} weights at {weights} have sha256 {digest}, not {spec['sha256']}")
+        return str(folder)
+
     kind = spec.get("copy")
     if kind is None:
         return spec["model"]
@@ -373,7 +409,7 @@ def prepare_backbone(config: Mapping[str, Any], backbone: str, data_dir: Path) -
 
 
 def check_smoke(config: Mapping[str, Any], backbones: list[str], data_dir: Path) -> None:
-    """Refuse a decoder backbone that has not passed its smoke test on this machine (D6).
+    """Refuse a decoder, or a backbone the config's smoke list names, that has not passed its smoke test here.
 
     Args:
         config: The experiment config.
@@ -381,15 +417,16 @@ def check_smoke(config: Mapping[str, Any], backbones: list[str], data_dir: Path)
         data_dir: The experiment's data folder, which holds `interim/smoke/<backbone>.json`.
 
     Raises:
-        ValueError: If a decoder's smoke result is missing or failed.
+        ValueError: If such a backbone's smoke result is missing or failed.
     """
     for backbone in backbones:
-        if config["backbones"][backbone]["architecture"] != STREAMING_SPAN:
+        is_decoder = config["backbones"][backbone]["architecture"] == STREAMING_SPAN
+        if not is_decoder and backbone not in config["smoke"]["backbones"]:
             continue
         path = data_dir / "interim" / "smoke" / f"{backbone}.json"
         result = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
         if not result.get("passed"):
-            raise ValueError(f"decoder {backbone!r} has no passed smoke test at {path}; run `smoke` first (D6)")
+            raise ValueError(f"backbone {backbone!r} has no passed smoke test at {path}; run `smoke` first")
 
 
 def build_model(config: Mapping[str, Any], backbone: str, data_dir: Path, seed: int) -> Any:
@@ -472,7 +509,7 @@ def train_model(
     from gliner.training import Trainer
 
     if torch.cuda.device_count() > 1:
-        raise RuntimeError(f"{torch.cuda.device_count()} GPUs are visible; a run sits on one, pass --gpus (D12)")
+        raise RuntimeError(f"{torch.cuda.device_count()} GPUs are visible; a run sits on one, pass --gpus")
 
     # count skipped batches and stop at the first
     skipped = SkippedBatches()
@@ -556,7 +593,7 @@ def predict_entry(model: Any, config: Mapping[str, Any], entry: str, examples: l
 
 
 def pooled_validation(config: Mapping[str, Any]) -> list[tuple[str, list[dict[str, Any]]]]:
-    """Read the validation splits that are pooled for the pick and the tuning (D3, D7).
+    """Read the validation splits that are pooled for the pick and the tuning.
 
     Args:
         config: The experiment config.
@@ -659,7 +696,7 @@ def predict_entries(model: Any, config: Mapping[str, Any], out_dir: Path) -> dic
             documents += len(examples)
             seconds += predictions.inference_seconds
 
-            # score validation only; test waits for the pick (D3)
+            # score validation only; test waits for the pick
             if split == "val":
                 scores = score_spans(examples, predictions.spans)
                 for kind in ("span_f1", "span_relaxed_f1", "span_partial_f1"):
@@ -714,10 +751,11 @@ def study_storage() -> Any:
     return storage if "://" in storage else JournalStorage(JournalFileBackend(storage))
 
 
-def study_name(config: Mapping[str, Any], backbone: str, tier: str) -> str:
+def study_name(experiment: GlinerExperiment, config: Mapping[str, Any], backbone: str, tier: str) -> str:
     """Name the Optuna study of one backbone, so a changed config or another tier starts a new one.
 
     Args:
+        experiment: The experiment the study belongs to.
         config: The experiment config.
         backbone: Key of the backbone in the config.
         tier: The run tier tag.
@@ -729,13 +767,45 @@ def study_name(config: Mapping[str, Any], backbone: str, tier: str) -> str:
     settings = {key: config[key] for key in keys}
     settings["backbones"] = config["backbones"][backbone]
     digest = hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()[:8]
-    return f"{SLUG}-{backbone}-{tier}-{digest}"
+    return f"{experiment.slug}-{backbone}-{tier}-{digest}"
 
 
-def run_tags(variant: str, kind: str, tier: str) -> dict[str, str]:
-    """Build the tags every run of this experiment carries.
+def backbone_settings(
+    experiment: GlinerExperiment, config: Mapping[str, Any], backbone: str, tier: str
+) -> tuple[dict[str, float], int | str]:
+    """Find the settings a backbone trains at: fixed in its config entry, or its study's best trial.
+
+    A backbone whose entry names `settings` trains at them, so a backbone tuned in
+    an earlier experiment is retrained as it was, and no study is opened.
 
     Args:
+        experiment: The experiment the backbone's study belongs to.
+        config: The experiment config.
+        backbone: Key of the backbone in the config.
+        tier: The run tier tag; a run trains from the study of the same tier.
+
+    Returns:
+        The settings, named as in the search space, and their source: the best trial's number, or `config`.
+
+    Raises:
+        ValueError: If the backbone's study holds no completed trial.
+    """
+    import optuna
+
+    fixed = config["backbones"][backbone].get("settings")
+    if fixed is not None:
+        return dict(fixed), FIXED_SETTINGS
+    study = optuna.load_study(study_name=study_name(experiment, config, backbone, tier), storage=study_storage())
+    if not any(trial.state == optuna.trial.TrialState.COMPLETE for trial in study.trials):
+        raise ValueError(f"study {study.study_name!r} holds no completed trial to train {backbone!r} from")
+    return dict(study.best_trial.params), study.best_trial.number
+
+
+def run_tags(experiment: GlinerExperiment, variant: str, kind: str, tier: str) -> dict[str, str]:
+    """Build the tags every run of the experiment carries.
+
+    Args:
+        experiment: The experiment the run belongs to.
         variant: The run's variant, a name declared in `variants.yaml`.
         kind: The run's type tag, such as `tuning` or `baseline`.
         tier: `scratch` for a test run, `tracked` for a run a conclusion cites.
@@ -747,7 +817,7 @@ def run_tags(variant: str, kind: str, tier: str) -> dict[str, str]:
         "tier": tier,
         "type": kind,
         "variant": variant,
-        "round": ROUND,
+        "round": experiment.round,
         "branch": git_branch() or "",
         "base_commit": git_commit() or "",
         "language": "sl",
@@ -756,10 +826,11 @@ def run_tags(variant: str, kind: str, tier: str) -> dict[str, str]:
     }
 
 
-def finished_run_names(tier: str) -> set[str]:
-    """List the names of this experiment's finished runs of one tier.
+def finished_run_names(experiment: GlinerExperiment, tier: str) -> set[str]:
+    """List the names of the experiment's finished runs of one tier.
 
     Args:
+        experiment: The experiment whose runs are listed.
         tier: The run tier tag.
 
     Returns:
@@ -768,11 +839,11 @@ def finished_run_names(tier: str) -> set[str]:
     import mlflow
 
     client = mlflow.MlflowClient(resolve_tracking_uri(None))
-    experiment = client.get_experiment_by_name(MLFLOW_EXPERIMENT)
-    if experiment is None:
+    stored = client.get_experiment_by_name(experiment.mlflow_experiment)
+    if stored is None:
         return set()
     runs = client.search_runs(
-        [experiment.experiment_id],
+        [stored.experiment_id],
         filter_string=f"tags.tier = '{tier}' and attributes.status = 'FINISHED'",
         max_results=10_000,
     )
@@ -821,15 +892,23 @@ def free_gpu() -> None:
 # ===============================
 
 
-def smoke(config: Mapping[str, Any], config_path: Path, data_dir: Path, backbones: list[str], tier: str) -> None:
+def smoke(
+    experiment: GlinerExperiment,
+    config: Mapping[str, Any],
+    config_path: Path,
+    data_dir: Path,
+    backbones: list[str],
+    tier: str,
+) -> None:
     """Train each decoder briefly and record whether its loss falls and it predicts spans.
 
     Writes one result per backbone to `interim/smoke/<backbone>.json`: parameter
     count, first and last losses, spans predicted on held-out records, and whether
     it passed. A backbone that fails, the library cannot build, or runs out of
-    memory is recorded as failed, with its error, and the next one runs (D6).
+    memory is recorded as failed, with its error, and the next one runs.
 
     Args:
+        experiment: The experiment the runs belong to.
         config: The experiment config.
         config_path: Where the config was read from.
         data_dir: The experiment's data folder.
@@ -844,9 +923,9 @@ def smoke(config: Mapping[str, Any], config_path: Path, data_dir: Path, backbone
     drawn = rng.sample(records, settings["records"] + settings["probe_records"])
     train, probe = drawn[: settings["records"]], drawn[settings["records"] :]
 
-    ensure_experiment(MLFLOW_EXPERIMENT)
+    ensure_experiment(experiment.mlflow_experiment)
     for backbone in backbones:
-        with mlflow_run(f"smoke-{backbone}", tags=run_tags(backbone, "smoke", tier)):
+        with mlflow_run(f"smoke-{backbone}", tags=run_tags(experiment, backbone, "smoke", tier)):
             log_run_inputs(
                 config,
                 config_path,
@@ -879,7 +958,7 @@ def smoke(config: Mapping[str, Any], config_path: Path, data_dir: Path, backbone
                     for record in probe
                 )
                 result["passed"] = result["last_loss"] < result["first_loss"] and result["predicted_spans"] > 0
-            except Exception as error:  # noqa: BLE001 - any failure of a backbone fails its smoke test (D6)
+            except Exception as error:  # noqa: BLE001 - any failure of a backbone fails its smoke test
                 logger.exception("backbone=%s smoke test failed", backbone)
                 result["error"] = f"{type(error).__name__}: {error}"
                 result["passed"] = False
@@ -981,6 +1060,7 @@ def run_trial(
 
 
 def search(
+    experiment: GlinerExperiment,
     config: Mapping[str, Any],
     config_path: Path,
     data_dir: Path,
@@ -988,12 +1068,13 @@ def search(
     tier: str,
     worker: tuple[int, int],
 ) -> None:
-    """Run one Optuna study per backbone over its training settings (D7).
+    """Run one Optuna study per backbone over its training settings.
 
     The study stops once `trials` trials have completed or been stopped; parallel
     workers share it, and may finish one trial more between them.
 
     Args:
+        experiment: The experiment the studies and runs belong to.
         config: The experiment config.
         config_path: Where the config was read from.
         data_dir: The experiment's data folder.
@@ -1008,10 +1089,10 @@ def search(
     finished = (TrialState.COMPLETE, TrialState.PRUNED)
     records = training_records(config, data_dir, PILE_NER)
     validation = pooled_validation(config)
-    ensure_experiment(MLFLOW_EXPERIMENT)
+    ensure_experiment(experiment.mlflow_experiment)
 
     for backbone in backbones:
-        name = study_name(config, backbone, tier)
+        name = study_name(experiment, config, backbone, tier)
         storage = study_storage()
         try:
             stored = len(optuna.load_study(study_name=name, storage=storage).trials)
@@ -1036,7 +1117,7 @@ def search(
             logger.info("study=%s already holds %d finished trials", name, done)
             continue
 
-        tags = {**run_tags(backbone, "tuning", tier), "study": name}
+        tags = {**run_tags(experiment, backbone, "tuning", tier), "study": name}
         study.optimize(
             lambda trial, backbone=backbone, tags=tags: run_trial(
                 trial, config, config_path, data_dir, backbone, records, validation, tags
@@ -1047,6 +1128,7 @@ def search(
 
 
 def train(
+    experiment: GlinerExperiment,
     config: Mapping[str, Any],
     config_path: Path,
     data_dir: Path,
@@ -1056,11 +1138,12 @@ def train(
     tier: str,
     worker: tuple[int, int],
 ) -> None:
-    """Train each backbone at its study's best settings once per seed, save the model and its predictions.
+    """Train each backbone at its study's best or its fixed settings once per seed, save the model and predictions.
 
     A seed whose run of the same tier already finished is skipped, so a larger seed set adds only its new seeds.
 
     Args:
+        experiment: The experiment the runs belong to.
         config: The experiment config.
         config_path: Where the config was read from.
         data_dir: The experiment's data folder; models go to `final/models/<run name>-<tier>/`.
@@ -1073,20 +1156,13 @@ def train(
     Raises:
         ValueError: If a backbone's study holds no completed trial.
     """
-    import optuna
-
-    # find every backbone's best settings before training any
-    best = {}
-    for backbone in backbones:
-        study = optuna.load_study(study_name=study_name(config, backbone, tier), storage=study_storage())
-        if not any(trial.state == optuna.trial.TrialState.COMPLETE for trial in study.trials):
-            raise ValueError(f"study {study.study_name!r} holds no completed trial to train {backbone!r} from")
-        best[backbone] = study.best_trial
+    # find every backbone's settings before training any
+    best = {backbone: backbone_settings(experiment, config, backbone, tier) for backbone in backbones}
 
     schedule = config["schedule"]
     records = training_records(config, data_dir, training_data)
     variant_of = {PILE_NER: None, PILE_NER_SUK: SUK_ADDED_VARIANT}
-    ensure_experiment(MLFLOW_EXPERIMENT)
+    ensure_experiment(experiment.mlflow_experiment)
 
     # name each run, and skip a seed this tier already trained so a larger seed set adds only its new seeds
     planned = []
@@ -1095,16 +1171,16 @@ def train(
         for seed in seeds:
             name = f"train-{backbone}-seed{seed}" if variant == backbone else f"train-{variant}-{backbone}-seed{seed}"
             planned.append((backbone, seed, variant, name))
-    finished = finished_run_names(tier)
+    finished = finished_run_names(experiment, tier)
     for name in sorted(finished & {name for *_, name in planned}):
         logger.info("skip %s: a finished %s run of it exists", name, tier)
     planned = [run for run in planned if run[3] not in finished]
 
     for backbone, seed, variant, name in worker_share(planned, worker):
-        tags = {**run_tags(variant, "baseline", tier), "backbone": backbone, "seed": str(seed)}
+        tags = {**run_tags(experiment, variant, "baseline", tier), "backbone": backbone, "seed": str(seed)}
 
         with mlflow_run(name, tags=tags):
-            params = best[backbone].params
+            params, source = best[backbone]
             log_run_inputs(
                 config,
                 config_path,
@@ -1112,7 +1188,7 @@ def train(
                     "backbone": config["backbones"][backbone]["model"],
                     "training_data": training_data,
                     "seed": seed,
-                    "best_trial": best[backbone].number,
+                    "best_trial": source,
                     **params,
                     **schedule,
                 },
@@ -1139,10 +1215,11 @@ def train(
             free_gpu()
 
 
-def score_released(config: Mapping[str, Any], config_path: Path, tier: str) -> None:
-    """Score the public multilingual GLiNER as released on every split (D10).
+def score_released(experiment: GlinerExperiment, config: Mapping[str, Any], config_path: Path, tier: str) -> None:
+    """Score the public GLiNER model the config's `released` block names, as released, on every split.
 
     Args:
+        experiment: The experiment the run belongs to.
         config: The experiment config.
         config_path: Where the config was read from.
         tier: The run tier tag.
@@ -1150,8 +1227,8 @@ def score_released(config: Mapping[str, Any], config_path: Path, tier: str) -> N
     from gliner import GLiNER
 
     released = config["released"]
-    ensure_experiment(MLFLOW_EXPERIMENT)
-    with mlflow_run(f"score-{RELEASED_VARIANT}", tags=run_tags(RELEASED_VARIANT, "baseline", tier)):
+    ensure_experiment(experiment.mlflow_experiment)
+    with mlflow_run(f"score-{RELEASED_VARIANT}", tags=run_tags(experiment, RELEASED_VARIANT, "baseline", tier)):
         log_run_inputs(config, config_path, {"model": released["model"], "revision": released["revision"]}, None)
         model = GLiNER.from_pretrained(released["model"], revision=released["revision"]).to("cuda").eval()
         log_metrics({"parameters": float(sum(parameter.numel() for parameter in model.parameters()))})
@@ -1161,64 +1238,70 @@ def score_released(config: Mapping[str, Any], config_path: Path, tier: str) -> N
 
 
 # ===============================
-# Main function
+# Entry point
 # ===============================
 
 
-def get_args() -> argparse.Namespace:
-    """Parse the command line.
+def run(
+    experiment: GlinerExperiment,
+    command: str,
+    *,
+    config_path: Path | None = None,
+    data_dir: Path | None = None,
+    backbones: list[str] | None = None,
+    gpus: str | None = None,
+    tier: str = "scratch",
+    seed_set: str | None = None,
+    training_data: str = PILE_NER,
+) -> None:
+    """Check the inputs, then run one step, once per GPU when several are named.
 
-    Returns:
-        The parsed arguments.
-    """
-    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
-    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help="the experiment config")
-    parser.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR, help="the experiment's data folder")
-    parser.add_argument("--gpus", help="comma-separated GPU ids, e.g. 2,3; one worker per GPU")
-    parser.add_argument("--tier", choices=["scratch", "tracked"], default="scratch", help="the run tier tag")
-    commands = parser.add_subparsers(dest="command", required=True)
-    smoke_parser = commands.add_parser("smoke", help="smoke-test decoders on the streaming span head")
-    smoke_parser.add_argument("--backbones", nargs="+", help="backbone keys; the config's smoke list when omitted")
-    search_parser = commands.add_parser("search", help="tune each backbone's training settings")
-    search_parser.add_argument("--backbones", nargs="+", help="backbone keys; every backbone when omitted")
-    train_parser = commands.add_parser("train", help="train each backbone at its tuned settings over seeds")
-    train_parser.add_argument("--backbones", nargs="+", help="backbone keys; every backbone when omitted")
-    train_parser.add_argument(
-        "--seed-set", choices=["default", "compared"], help="the config's seed list; compared for pile-ner+suk"
-    )
-    train_parser.add_argument("--training-data", choices=TRAINING_DATA, default=PILE_NER, help="training records")
-    commands.add_parser("score-released", help="score the public multilingual GLiNER as released")
-    return parser.parse_args()
-
-
-def main(args: argparse.Namespace) -> None:
-    """Check the inputs, then dispatch the subcommand, once per GPU when several are named.
+    With several GPUs the calling script is rerun once per GPU, with its own
+    arguments, and each rerun works its share.
 
     Args:
-        args: Parsed command-line arguments.
+        experiment: The experiment the runs belong to.
+        command: `smoke`, `search`, `train` or `score-released`.
+        config_path: The experiment config; the experiment's own when omitted.
+        data_dir: The experiment's data folder; the experiment's own when omitted.
+        backbones: Backbone keys; the config's smoke list for `smoke`, every backbone otherwise, when omitted.
+        gpus: Comma-separated GPU ids, one worker per GPU.
+        tier: `scratch` for a test run, `tracked` for a run a conclusion cites.
+        seed_set: A seed list of the config for `train`; `compared` for `pile-ner+suk`, `default` otherwise.
+        training_data: `pile-ner`, or `pile-ner+suk` for `train` with the SUK training split added.
+
+    Raises:
+        ValueError: If the command is unknown, a tracked run has no MLflow server,
+            or `score-released` is given several GPUs.
     """
-    config = load_yaml(args.config)
-    default_backbones = config["smoke"]["backbones"] if args.command == "smoke" else list(config["backbones"])
-    backbones = getattr(args, "backbones", None) or default_backbones
+    from slm4ie.utils.config import load_yaml
+
+    config_path = config_path or experiment.config_path
+    data_dir = data_dir or experiment.data_dir
+    config = load_yaml(config_path)
+    default_backbones = config["smoke"]["backbones"] if command == "smoke" else list(config["backbones"])
+    backbones = backbones or default_backbones
     check_config(config, backbones)
-    if args.tier == "tracked" and not os.environ.get(TRACKING_URI_ENV, "").startswith(("http://", "https://")):
+    if command not in COMMANDS:
+        raise ValueError(f"unknown command {command!r}; known: {COMMANDS}")
+    if tier == "tracked" and not os.environ.get(TRACKING_URI_ENV, "").startswith(("http://", "https://")):
         raise ValueError(f"a tracked run logs to an MLflow server; {TRACKING_URI_ENV} must be an http(s) URL")
-    if args.command in {"search", "train"}:
-        check_smoke(config, backbones, args.data_dir)
-    if args.command == "score-released" and len((args.gpus or "").split(",")) > 1:
-        raise ValueError(f"score-released scores one model once; give it one GPU, not --gpus {args.gpus}")
+    if command in {"search", "train"}:
+        check_smoke(config, backbones, data_dir)
+    if command == "score-released" and len((gpus or "").split(",")) > 1:
+        raise ValueError(f"score-released scores one model once; give it one GPU, not --gpus {gpus}")
 
     # pin one GPU, or start one worker per GPU once the inputs are on disk
-    if args.gpus and WORKER_INDEX_ENV not in os.environ:
-        gpu_ids = args.gpus.split(",")
+    if gpus and WORKER_INDEX_ENV not in os.environ:
+        gpu_ids = gpus.split(",")
         os.environ["CUDA_VISIBLE_DEVICES"] = gpu_ids[0]
         if len(gpu_ids) > 1:
-            load_pile_ner(config, args.data_dir)
+            load_pile_ner(config, data_dir)
             for backbone in backbones:
-                prepare_backbone(config, backbone, args.data_dir)
+                prepare_backbone(config, backbone, data_dir)
             workers = [
                 subprocess.Popen(
-                    [sys.executable, __file__, *sys.argv[1:]],
+                    [sys.executable, *sys.argv],
                     env={
                         **os.environ,
                         "CUDA_VISIBLE_DEVICES": gpu,
@@ -1232,17 +1315,12 @@ def main(args: argparse.Namespace) -> None:
             sys.exit(1 if any(codes) else 0)
     worker = (int(os.environ.get(WORKER_INDEX_ENV, "0")), int(os.environ.get(WORKER_COUNT_ENV, "1")))
 
-    if args.command == "smoke":
-        smoke(config, args.config, args.data_dir, worker_share(backbones, worker), args.tier)
-    elif args.command == "search":
-        search(config, args.config, args.data_dir, backbones, args.tier, worker)
-    elif args.command == "train":
-        seed_set = args.seed_set or ("compared" if args.training_data == PILE_NER_SUK else "default")
-        seeds = config["seeds"][seed_set]
-        train(config, args.config, args.data_dir, backbones, seeds, args.training_data, args.tier, worker)
-    elif args.command == "score-released":
-        score_released(config, args.config, args.tier)
-
-
-if __name__ == "__main__":
-    main(get_args())
+    if command == "smoke":
+        smoke(experiment, config, config_path, data_dir, worker_share(backbones, worker), tier)
+    elif command == "search":
+        search(experiment, config, config_path, data_dir, backbones, tier, worker)
+    elif command == "train":
+        seeds = config["seeds"][seed_set or ("compared" if training_data == PILE_NER_SUK else "default")]
+        train(experiment, config, config_path, data_dir, backbones, seeds, training_data, tier, worker)
+    else:
+        score_released(experiment, config, config_path, tier)

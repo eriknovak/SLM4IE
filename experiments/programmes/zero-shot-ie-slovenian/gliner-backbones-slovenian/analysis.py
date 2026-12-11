@@ -56,6 +56,19 @@ from slm4ie.evaluation.gliner_models import (
     split_gliner_words,
     task_examples_to_gliner,
 )
+from slm4ie.evaluation.gliner_training import (
+    POOLED_METRIC,
+    RELEASED_VARIANT,
+    SPLITS,
+    STREAMING_SPAN,
+    SUK_ADDED_VARIANT,
+    SUK_TRAIN_ENTRY,
+    GlinerExperiment,
+    entry_label_strings,
+    load_split,
+    pile_ner_path,
+    task_entry,
+)
 from slm4ie.evaluation.prompts import sentence_windows
 from slm4ie.evaluation.scoring import Counts, DocumentScore, score_document, seeded_paired_difference_interval
 from slm4ie.utils.mlflow import resolve_tracking_uri
@@ -64,23 +77,7 @@ from slm4ie.utils.config import load_yaml
 # find the shared report helpers in experiments/tools/
 EXPERIMENTS = next(p for p in Path(__file__).resolve().parents if p.name == "experiments")
 sys.path.insert(0, str(EXPERIMENTS / "tools"))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 from create_assets import ONE_COLUMN, Claim, save_figure, save_table  # noqa: E402  — path set above
-from train_gliner import (  # noqa: E402
-    DEFAULT_CONFIG,
-    DEFAULT_DATA_DIR,
-    MLFLOW_EXPERIMENT,
-    POOLED_METRIC,
-    RELEASED_VARIANT,
-    SPLITS,
-    STREAMING_SPAN,
-    SUK_ADDED_VARIANT,
-    SUK_TRAIN_ENTRY,
-    entry_label_strings,
-    load_split,
-    pile_ner_path,
-    task_entry,
-)
 
 # ===============================
 # Logging
@@ -92,6 +89,8 @@ logger = logging.getLogger(__name__)
 # ===============================
 # Defaults
 # ===============================
+
+EXPERIMENT = GlinerExperiment.from_script(__file__)
 
 HERE = Path(__file__).resolve().parent
 TABLES_DIR = HERE / "tables"
@@ -367,9 +366,11 @@ def search_runs(filter_string: str) -> list[Any]:
     from mlflow import MlflowClient
 
     client = MlflowClient(resolve_tracking_uri(None))
-    experiment = client.get_experiment_by_name(MLFLOW_EXPERIMENT)
+    experiment = client.get_experiment_by_name(EXPERIMENT.mlflow_experiment)
     if experiment is None:
-        raise ValueError(f"MLflow experiment {MLFLOW_EXPERIMENT!r} not found at {resolve_tracking_uri(None)}")
+        raise ValueError(
+            f"MLflow experiment {EXPERIMENT.mlflow_experiment!r} not found at {resolve_tracking_uri(None)}"
+        )
     return client.search_runs([experiment.experiment_id], filter_string=filter_string, max_results=10_000)
 
 
@@ -935,8 +936,8 @@ def get_args() -> argparse.Namespace:
         The parsed arguments.
     """
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
-    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help="the experiment config")
-    parser.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR, help="the experiment's data folder")
+    parser.add_argument("--config", type=Path, default=EXPERIMENT.config_path, help="the experiment config")
+    parser.add_argument("--data-dir", type=Path, default=EXPERIMENT.data_dir, help="the experiment's data folder")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("data", help="table the datasets the runs read")
     commands.add_parser("results", help="score the tracked runs on test and write the result tables")
