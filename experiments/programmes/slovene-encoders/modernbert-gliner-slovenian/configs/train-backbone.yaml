@@ -1,6 +1,7 @@
 # Training and scoring GLiNER models on the ModernBERT pilot (modernbert-gliner-slovenian).
-# Read by train_gliner.py in this folder. Every setting but the backbones is the
-# backbone experiment's (gliner-backbones-slovenian/configs/train-backbone.yaml), unchanged (D1).
+# Read by train_gliner.py in this folder. Every setting but the backbones, the smoke
+# block (D6) and the seed list (D4) is the backbone experiment's
+# (gliner-backbones-slovenian/configs/train-backbone.yaml), unchanged (D1).
 
 # English GLiNER training data, pinned to one revision
 pile_ner:

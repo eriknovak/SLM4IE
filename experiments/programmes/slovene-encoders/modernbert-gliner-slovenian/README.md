@@ -33,7 +33,7 @@ concluded:
   - **The pilot and SloBERTa share most of what matters for Slovene.** Both were pretrained on Slovene alone and are base-size encoders of about the same parameter count. The pilot saw 67 billion tokens of the project's curated corpus, with a newer design: rotary positions, alternating local and global attention, and a 32,000-token BPE tokenizer.
   - **The pilot's design is the one the multilingual mmBERT uses, which scored lowest of the encoders.** mmBERT-base, a ModernBERT-style encoder over 1,800 languages, trailed SloBERTa by 5.8 points in the backbone experiment ([gliner-backbones-slovenian:F1]). Comparing the pilot with mmBERT separates Slovene-only pretraining from the design itself ([C2]).
   - **Running the same code on the same data keeps the comparison fair.** The pilot trains through the backbone experiment's own training script and settings, with only the backbone changed, and its runs are scored against the stored predictions of the earlier encoders ([D1]). SloBERTa is retrained on the same GPU host as the pilot, so the main comparison holds the machine fixed; its stored runs measure how far the machine shifts scores ([D3]).
-  - **The data can carry the margin, by the counts on disk.** The pooled test set holds 530 documents and 5,335 mentions. Against SloBERTa, the measured paired intervals of the three other encoders were 3.9 to 4.5 points wide, inside the 5-point margin the backbone experiment set. The runs cost about 7 GPU-hours, projected from mmBERT-base at under half its size ([scoping table](tables/scoping-gliner-runs.csv)).
+  - **The data can carry the margin, by the counts on disk.** The pooled test set holds 530 documents and 5,335 mentions. Against SloBERTa, the measured paired intervals of the three other encoders were 3.9 to 4.5 points wide, inside the 5-point margin the backbone experiment set. The pilot's study and five seeds cost about 7 GPU-hours, projected from mmBERT-base at under half its size; SloBERTa's five seeds on ijs-black bring the round to 14 ([D3]) ([scoping table](tables/scoping-gliner-runs.csv)).
 - **Predictions**: every clause is read on the pooled test documents of `ner/ssj500k` and `ner/suk`, cut into sentence windows of at most 1,000 characters, prompted with the backbone experiment's fixed label strings. The pilot trains at the settings its own Optuna study picked, over five seeds. Intervals are 95% paired bootstraps over test documents, then seeds within each resample.
   - **C1 — `modernbert-pilot` against `sloberta-ijs-black` on strict span F1, zero-shot**: better if the interval of the pilot minus SloBERTa, both over five seeds on ijs-black, lies above +Δ, with Δ = 5 points; worse if it lies below −Δ — equivalent inside ±Δ, undecided when it straddles a bound. Better or equivalent keeps the recipe for the next experiments of this programme ([gliner-backbones-slovenian D11]; measured by [M4]).
   - **C2 · diagnostic · measured — How far this pilot sits from mmBERT-base, the multilingual encoder of the same design**: read on the table of pooled test strict span F1 per variant; reported as the pilot minus mmBERT-base with its paired interval, and whether that interval excludes zero. The two differ in pretraining languages, tokenizer, corpus and size, so the reading places the pilot beside its nearest design and does not isolate Slovene-only pretraining ([D1]; measured by [M4]).
@@ -79,16 +79,16 @@ concluded:
 ### M1 — Copy the pilot checkpoint and check it loads into GLiNER
 
 - **Input**: the HuggingFace export of the pilot's final checkpoint, from the run the pilot experiment reports, and Pile-NER.
-- **Output**: the checkpoint under the experiment's `raw/modernbert-pilot/`, with the hash of its weights recorded; a check that the tokenizer GLiNER loads gives the pretraining token ids for a Slovene sentence split into words, each word with its leading space; and a short training run that lowers the loss and predicts spans.
+- **Output**: the checkpoint under the experiment's `raw/modernbert-pilot/`, with the hash of its weights recorded; a check that every encoder weight loads and that the tokenizer GLiNER loads gives each word of a Slovene sentence its leading space; and a short training run that lowers the loss and predicts spans.
 - **How**:
-  1. Copy the export's weights, config and tokenizer, and pin the weights' sha256 in the config; a backbone whose weights differ is refused.
-  2. Build GLiNER's span model on the pilot and tokenize a Slovene sentence twice, split into words and whole; the check passes when both give the same tokens. Every encoder weight must load; only the masked-language-model head is dropped.
+  1. Copy the export's weights, config and tokenizer, made from run 0e0b096c of the pilot experiment, by hand into `raw/modernbert-pilot/`, and pin the weights' sha256 in the config; a backbone whose weights differ is refused.
+  2. Load the pilot's encoder alone and read the loader's report: no encoder weight may be missing or misshapen, and only the masked-language-model head may go unused. Then build GLiNER's span model on the pilot and tokenize a Slovene sentence split into words and joined by single spaces; the check passes when both give the same tokens. The natural sentence is tokenized and recorded beside them: GLiNER's word split gives every punctuation mark a leading space, which pretraining saw only after a real space.
   3. Train `smoke.steps` optimizer steps on `smoke.records` Pile-NER records at the shared training settings, then predict 50 disjoint probe records at threshold 0.5. The pilot passes when the mean of the first three logged losses exceeds that of the last three and at least one span is predicted ([D6]).
 - **Code**:
   - step 1: `slm4ie/evaluation/gliner_training.py::prepare_backbone`
   - step 2: `train_gliner.py::check_tokenizer`
   - step 3: `slm4ie/evaluation/gliner_training.py::smoke`
-- **Settings**: `smoke.records` (training records, 12,000), `smoke.steps` (optimizer steps, 1,500), `smoke.probe_records` (probe records, 50), `smoke.seed` (seed of the draw and the trainer, 0), `backbones.modernbert-pilot.sha256` (the weights' hash), in `configs/train-backbone.yaml`
+- **Settings**: `smoke.records` (training records, 12,000), `smoke.steps` (optimizer steps, 1,500), `smoke.log_every` (steps between two logged losses, 100), `smoke.probe_records` (probe records, 50), `smoke.seed` (seed of the draw and the trainer, 0), `backbones.modernbert-pilot.sha256` (the weights' hash), in `configs/train-backbone.yaml`
 
 ### M2 — Tune the pilot's training settings in its own Optuna study
 
@@ -122,6 +122,7 @@ concluded:
   - Retrain every encoder on ijs-black: one machine for all, but about three times the compute, and the earlier runs already cover the seed spread.
 - **History**:
   - 2026-12-11 (before runs) first version.
+  - 2026-12-11 (before runs) the backbone experiment's training script moved into `slm4ie/evaluation/gliner_training.py`, which both experiments' scripts now call, so this one runs the same code without importing from another experiment's folder; that experiment's study names, data folder and run tags are unchanged.
 
 ### D2 — Score the pilot's final checkpoint, as exported
 

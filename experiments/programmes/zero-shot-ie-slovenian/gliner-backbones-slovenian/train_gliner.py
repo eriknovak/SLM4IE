@@ -46,6 +46,7 @@ and on the two-GPU host, with the MLflow server reachable and a journal file for
 
 import argparse
 import logging
+import sys
 from pathlib import Path
 
 from slm4ie.evaluation.gliner_training import PILE_NER, TRAINING_DATA, GlinerExperiment, run
@@ -99,17 +100,19 @@ def main(args: argparse.Namespace) -> None:
     Args:
         args: Parsed command-line arguments.
     """
-    run(
+    exit_code = run(
         EXPERIMENT,
         args.command,
         config_path=args.config,
         data_dir=args.data_dir,
         backbones=getattr(args, "backbones", None),
         gpus=args.gpus,
+        worker_command=[sys.executable, *sys.argv],
         tier=args.tier,
         seed_set=getattr(args, "seed_set", None),
         training_data=getattr(args, "training_data", PILE_NER),
     )
+    sys.exit(exit_code)
 
 
 if __name__ == "__main__":

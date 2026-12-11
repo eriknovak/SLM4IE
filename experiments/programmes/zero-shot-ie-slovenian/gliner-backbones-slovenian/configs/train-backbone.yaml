@@ -20,7 +20,7 @@ label_strings:
 window_chars: 1000
 
 # the backbones under test (D1); architecture names the GLiNER model built on each,
-# copy a local copy train_gliner.py saves when GLiNER cannot load the hub copy,
+# copy a local copy slm4ie/evaluation/gliner_training.py saves when GLiNER cannot load the hub copy,
 # device_batch_size a smaller forward pass where 2 records ran out of 16 GB (D12)
 backbones:
   sloberta: {model: EMBEDDIA/sloberta, architecture: span, copy: fast-tokenizer}

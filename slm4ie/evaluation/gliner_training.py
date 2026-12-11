@@ -31,7 +31,6 @@ import random
 import shutil
 import socket
 import subprocess
-import sys
 import tempfile
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -47,6 +46,7 @@ from slm4ie.evaluation.gliner_models import (
     task_examples_to_gliner,
 )
 from slm4ie.evaluation.scoring import score_spans
+from slm4ie.utils.config import load_yaml
 from slm4ie.utils.mlflow import (
     ensure_experiment,
     git_branch,
@@ -59,9 +59,10 @@ from slm4ie.utils.mlflow import (
     resolve_tracking_uri,
     set_tags,
 )
+from slm4ie.utils.versioning import file_sha256
 
 # torch, gliner, optuna and transformers are imported inside the functions:
-# main pins CUDA_VISIBLE_DEVICES before anything touches CUDA
+# run pins CUDA_VISIBLE_DEVICES before anything touches CUDA
 
 # ===============================
 # Logging
@@ -73,8 +74,8 @@ logger = logging.getLogger(__name__)
 # Defaults
 # ===============================
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-TASKS_CONFIG = REPO_ROOT / "configs" / "data" / "tasks.yaml"
+# the repository's one task registry, which every GLiNER experiment reads its splits from
+TASKS_CONFIG = Path(__file__).resolve().parents[2] / "configs" / "data" / "tasks.yaml"
 CONFIG_NAME = Path("configs") / "train-backbone.yaml"
 # how many of the first and of the last logged losses a smoke run averages
 LOSS_WINDOW = 3
@@ -93,7 +94,7 @@ STREAMING_SPAN = "streaming span"
 SPLITS = ("val", "test")
 POOLED_METRIC = "val_pooled_span_f1"
 BYTES_PER_GB = 1024**3
-# environment variables a worker reads; main sets them for each GPU
+# environment variables a worker reads; run sets them for each GPU
 WORKER_INDEX_ENV = "WORKER_INDEX"
 WORKER_COUNT_ENV = "WORKER_COUNT"
 STORAGE_ENV = "OPTUNA_STORAGE"
@@ -115,11 +116,13 @@ class GlinerExperiment:
     Attributes:
         slug: The experiment's slug, the name of its folder.
         folder: The experiment's folder under `experiments/`.
+        repo_root: The repository that holds the `experiments/` folder and the `data/` link.
         round: The record's open round, tagged on every run.
     """
 
     slug: str
     folder: Path
+    repo_root: Path
     round: str = "R1"
 
     @classmethod
@@ -132,9 +135,15 @@ class GlinerExperiment:
 
         Returns:
             The experiment.
+
+        Raises:
+            ValueError: If the script sits in no `experiments/` folder.
         """
         folder = Path(script).resolve().parent
-        return cls(slug=folder.name, folder=folder, round=round)
+        experiments = next((parent for parent in folder.parents if parent.name == "experiments"), None)
+        if experiments is None:
+            raise ValueError(f"script {script} sits in no experiments/ folder")
+        return cls(slug=folder.name, folder=folder, repo_root=experiments.parent, round=round)
 
     @property
     def mlflow_experiment(self) -> str:
@@ -149,7 +158,7 @@ class GlinerExperiment:
     @property
     def data_dir(self) -> Path:
         """The experiment's data folder, `data/experiments/<slug>/` from the repository root."""
-        return REPO_ROOT / "data" / "experiments" / self.slug
+        return self.repo_root / "data" / "experiments" / self.slug
 
 
 class SkippedBatches(logging.Handler):
@@ -214,12 +223,17 @@ def check_config(config: Mapping[str, Any], backbones: list[str]) -> None:
         backbones: The backbone keys the command will run.
 
     Raises:
-        KeyError: If a backbone key is not in the config.
+        KeyError: If a backbone key is not in the config, or a local backbone pins no `sha256`.
         ValueError: If `schedule.eval_every` does not divide `schedule.steps`.
     """
     unknown = [backbone for backbone in backbones if backbone not in config["backbones"]]
     if unknown:
         raise KeyError(f"backbones {unknown} are not in the config; known: {sorted(config['backbones'])}")
+    unpinned = [
+        key for key in backbones if "local" in config["backbones"][key] and "sha256" not in config["backbones"][key]
+    ]
+    if unpinned:
+        raise KeyError(f"local backbones {unpinned} pin no sha256 of their weights in the config")
     steps, eval_every = int(config["schedule"]["steps"]), int(config["schedule"]["eval_every"])
     if eval_every > steps or steps % eval_every:
         raise ValueError(f"schedule.eval_every={eval_every} does not divide schedule.steps={steps}")
@@ -380,7 +394,7 @@ def prepare_backbone(config: Mapping[str, Any], backbone: str, data_dir: Path) -
         weights = folder / LOCAL_WEIGHTS
         if not weights.is_file():
             raise FileNotFoundError(f"backbone {backbone!r} has no weights at {weights}")
-        digest = hashlib.sha256(weights.read_bytes()).hexdigest()
+        digest = file_sha256(weights)
         if digest != spec["sha256"]:
             raise ValueError(f"backbone {backbone!r} weights at {weights} have sha256 {digest}, not {spec['sha256']}")
         return str(folder)
@@ -509,7 +523,7 @@ def train_model(
     from gliner.training import Trainer
 
     if torch.cuda.device_count() > 1:
-        raise RuntimeError(f"{torch.cuda.device_count()} GPUs are visible; a run sits on one, pass --gpus")
+        raise RuntimeError(f"{torch.cuda.device_count()} GPUs are visible; a run sits on one, name it in gpus")
 
     # count skipped batches and stop at the first
     skipped = SkippedBatches()
@@ -746,7 +760,7 @@ def study_storage() -> Any:
     from optuna.storages.journal import JournalFileBackend
 
     if STORAGE_ENV not in os.environ:
-        raise KeyError(f"{STORAGE_ENV} is unset; run through tracking-env.sh --study, or set a journal file path")
+        raise KeyError(f"{STORAGE_ENV} is unset; set it to a database URL or a journal file path")
     storage = os.environ[STORAGE_ENV]
     return storage if "://" in storage else JournalStorage(JournalFileBackend(storage))
 
@@ -785,7 +799,8 @@ def backbone_settings(
         tier: The run tier tag; a run trains from the study of the same tier.
 
     Returns:
-        The settings, named as in the search space, and their source: the best trial's number, or `config`.
+        The settings, named as in the search space, and their source: the best trial's number, or `config`
+        for fixed settings.
 
     Raises:
         ValueError: If the backbone's study holds no completed trial.
@@ -888,7 +903,7 @@ def free_gpu() -> None:
 
 
 # ===============================
-# Subcommands
+# Steps
 # ===============================
 
 
@@ -900,7 +915,7 @@ def smoke(
     backbones: list[str],
     tier: str,
 ) -> None:
-    """Train each decoder briefly and record whether its loss falls and it predicts spans.
+    """Train each backbone briefly and record whether its loss falls and it predicts spans.
 
     Writes one result per backbone to `interim/smoke/<backbone>.json`: parameter
     count, first and last losses, spans predicted on held-out records, and whether
@@ -1188,7 +1203,8 @@ def train(
                     "backbone": config["backbones"][backbone]["model"],
                     "training_data": training_data,
                     "seed": seed,
-                    "best_trial": source,
+                    "settings_source": "study" if source != FIXED_SETTINGS else FIXED_SETTINGS,
+                    **({"best_trial": source} if source != FIXED_SETTINGS else {}),
                     **params,
                     **schedule,
                 },
@@ -1250,50 +1266,64 @@ def run(
     data_dir: Path | None = None,
     backbones: list[str] | None = None,
     gpus: str | None = None,
+    worker_command: list[str] | None = None,
     tier: str = "scratch",
     seed_set: str | None = None,
     training_data: str = PILE_NER,
-) -> None:
+) -> int:
     """Check the inputs, then run one step, once per GPU when several are named.
 
-    With several GPUs the calling script is rerun once per GPU, with its own
-    arguments, and each rerun works its share.
+    With several GPUs, `worker_command` is started once per GPU, each with the
+    GPU and its worker index in its environment, and each works its share. The
+    calling script passes its own command line, so every worker reruns it.
 
     Args:
         experiment: The experiment the runs belong to.
         command: `smoke`, `search`, `train` or `score-released`.
         config_path: The experiment config; the experiment's own when omitted.
         data_dir: The experiment's data folder; the experiment's own when omitted.
-        backbones: Backbone keys; the config's smoke list for `smoke`, every backbone otherwise, when omitted.
+        backbones: Backbone keys; when omitted, the config's smoke list for `smoke`, the backbones without
+            fixed settings for `search`, and every backbone otherwise.
         gpus: Comma-separated GPU ids, one worker per GPU.
+        worker_command: The command each worker runs; required with several GPUs.
         tier: `scratch` for a test run, `tracked` for a run a conclusion cites.
         seed_set: A seed list of the config for `train`; `compared` for `pile-ner+suk`, `default` otherwise.
         training_data: `pile-ner`, or `pile-ner+suk` for `train` with the SUK training split added.
 
-    Raises:
-        ValueError: If the command is unknown, a tracked run has no MLflow server,
-            or `score-released` is given several GPUs.
-    """
-    from slm4ie.utils.config import load_yaml
+    Returns:
+        The exit code: 0, or 1 when a worker failed.
 
+    Raises:
+        ValueError: If the command is unknown, `search` is given a backbone with fixed settings, a tracked run
+            has no MLflow server, several GPUs come without a worker command, or `score-released` is given
+            several GPUs.
+    """
+    if command not in COMMANDS:
+        raise ValueError(f"unknown command {command!r}; known: {COMMANDS}")
+    gpu_ids = gpus.split(",") if gpus else []
+    if len(gpu_ids) > 1 and worker_command is None:
+        raise ValueError(f"several GPUs ({gpus}) need a worker_command to start once per GPU")
+    if command == "score-released" and len(gpu_ids) > 1:
+        raise ValueError(f"score-released scores one model once; give it one GPU, not {gpus}")
+    if tier == "tracked" and not os.environ.get(TRACKING_URI_ENV, "").startswith(("http://", "https://")):
+        raise ValueError(f"a tracked run logs to an MLflow server; {TRACKING_URI_ENV} must be an http(s) URL")
+
+    # read the config and settle the backbones
     config_path = config_path or experiment.config_path
     data_dir = data_dir or experiment.data_dir
     config = load_yaml(config_path)
-    default_backbones = config["smoke"]["backbones"] if command == "smoke" else list(config["backbones"])
-    backbones = backbones or default_backbones
+    tunable = [key for key, spec in config["backbones"].items() if "settings" not in spec]
+    defaults = {"smoke": config["smoke"]["backbones"], "search": tunable}
+    backbones = backbones or defaults.get(command, list(config["backbones"]))
+    fixed = [backbone for backbone in backbones if "settings" in config["backbones"].get(backbone, {})]
+    if command == "search" and fixed:
+        raise ValueError(f"backbones {fixed} train at fixed settings from the config; search tunes none of them")
     check_config(config, backbones)
-    if command not in COMMANDS:
-        raise ValueError(f"unknown command {command!r}; known: {COMMANDS}")
-    if tier == "tracked" and not os.environ.get(TRACKING_URI_ENV, "").startswith(("http://", "https://")):
-        raise ValueError(f"a tracked run logs to an MLflow server; {TRACKING_URI_ENV} must be an http(s) URL")
     if command in {"search", "train"}:
         check_smoke(config, backbones, data_dir)
-    if command == "score-released" and len((gpus or "").split(",")) > 1:
-        raise ValueError(f"score-released scores one model once; give it one GPU, not --gpus {gpus}")
 
     # pin one GPU, or start one worker per GPU once the inputs are on disk
-    if gpus and WORKER_INDEX_ENV not in os.environ:
-        gpu_ids = gpus.split(",")
+    if gpu_ids and WORKER_INDEX_ENV not in os.environ:
         os.environ["CUDA_VISIBLE_DEVICES"] = gpu_ids[0]
         if len(gpu_ids) > 1:
             load_pile_ner(config, data_dir)
@@ -1301,7 +1331,7 @@ def run(
                 prepare_backbone(config, backbone, data_dir)
             workers = [
                 subprocess.Popen(
-                    [sys.executable, *sys.argv],
+                    worker_command,
                     env={
                         **os.environ,
                         "CUDA_VISIBLE_DEVICES": gpu,
@@ -1311,10 +1341,10 @@ def run(
                 )
                 for index, gpu in enumerate(gpu_ids)
             ]
-            codes = [worker.wait() for worker in workers]
-            sys.exit(1 if any(codes) else 0)
+            return 1 if any(worker.wait() for worker in workers) else 0
     worker = (int(os.environ.get(WORKER_INDEX_ENV, "0")), int(os.environ.get(WORKER_COUNT_ENV, "1")))
 
+    # run the step
     if command == "smoke":
         smoke(experiment, config, config_path, data_dir, worker_share(backbones, worker), tier)
     elif command == "search":
@@ -1324,3 +1354,4 @@ def run(
         train(experiment, config, config_path, data_dir, backbones, seeds, training_data, tier, worker)
     else:
         score_released(experiment, config, config_path, tier)
+    return 0

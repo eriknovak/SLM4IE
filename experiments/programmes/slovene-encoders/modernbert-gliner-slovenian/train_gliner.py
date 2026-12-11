@@ -4,8 +4,9 @@ One subcommand per step; all but the first are run by
 `slm4ie/evaluation/gliner_training.py`, the code gliner-backbones-slovenian
 trained its encoders with (D1):
 
-- `check-tokenizer`: check that the pilot's tokenizer, as GLiNER loads it, gives
-  each word of a Slovene sentence the tokens it had in pretraining (M1).
+- `check-tokenizer`: check that every encoder weight of the pilot loads, and
+  that the pilot's tokenizer, as GLiNER loads it, marks each word of a Slovene
+  sentence with its leading space (M1).
 - `smoke`: train the pilot briefly on GLiNER's span head and check that the
   training loss falls and the model predicts spans (M1).
 - `search`: the pilot's Optuna study over its training settings, each trial
@@ -16,21 +17,20 @@ trained its encoders with (D1):
 
 Every setting comes from `configs/train-backbone.yaml` beside this script. Each
 run sits on one GPU. With `--gpus` naming several GPUs the script starts one
-worker per GPU, which split the backbones and seeds of `train`; the study runs
-on one GPU, as every earlier study did.
+worker per GPU, which split the backbones and seeds of `train`; `search` takes
+one GPU, as every earlier study did.
 
 Args:
     check-tokenizer                     writes interim/checks/tokenizer.json in the data folder
     smoke --backbones KEY ...           backbones to smoke-test; the config's smoke list when omitted
-    search --backbones KEY ...          backbones to tune; modernbert-pilot
+    search --backbones KEY ...          backbones to tune; every backbone without fixed settings when omitted
     train --backbones KEY ...           backbones to train; every backbone when omitted
-    train --training-data NAME          pile-ner, or pile-ner+suk for the round an undecided C1 opens (D5)
     --gpus IDS                          comma-separated GPU ids, e.g. 0,3; one worker per GPU
     --tier NAME                         scratch for a test run, tracked for a run a conclusion cites
 
 Run it on ijs-black with the MLflow server reachable and a journal file for the study:
 
-    MLFLOW_TRACKING_URI=http://burger:5555 OPTUNA_STORAGE=/abs/path/optuna.journal uv run --group evaluation \
+    MLFLOW_TRACKING_URI=http://<server>:5555 OPTUNA_STORAGE=/abs/path/optuna.journal uv run --group evaluation \
         python experiments/programmes/slovene-encoders/modernbert-gliner-slovenian/train_gliner.py \
         --gpus 0 --tier tracked search --backbones modernbert-pilot
 """
@@ -38,8 +38,11 @@ Run it on ijs-black with the MLflow server reachable and a journal file for the 
 import argparse
 import json
 import logging
+import sys
 
-from slm4ie.evaluation.gliner_training import PILE_NER, TRAINING_DATA, GlinerExperiment, build_model, run
+from transformers import AutoModel
+
+from slm4ie.evaluation.gliner_training import GlinerExperiment, build_model, prepare_backbone, run
 from slm4ie.utils.config import load_yaml
 
 # ===============================
@@ -57,6 +60,9 @@ EXPERIMENT = GlinerExperiment.from_script(__file__)
 PILOT = "modernbert-pilot"
 # a Slovene sentence with names, split into words as GLiNER splits it
 PROBE_WORDS = ["Ana", "Novak", "živi", "v", "Ljubljani", "in", "dela", "za", "Univerzo", "v", "Mariboru", "."]
+PROBE_SENTENCE = "Ana Novak živi v Ljubljani in dela za Univerzo v Mariboru."
+# the masked-language-model head's weights, the only ones the encoder may leave unused
+HEAD_PREFIXES = ("head.", "decoder.", "lm_head.")
 
 # ===============================
 # Helpers
@@ -64,31 +70,48 @@ PROBE_WORDS = ["Ana", "Novak", "živi", "v", "Ljubljani", "in", "dela", "za", "U
 
 
 def check_tokenizer() -> bool:
-    """Check that GLiNER's tokenizer for the pilot gives each word its pretraining tokens (M1).
+    """Check that every encoder weight of the pilot loads and that each word keeps its leading space (M1).
 
-    Builds the GLiNER model on the pilot as training does, then tokenizes the
-    probe sentence twice: split into words, as GLiNER reads it, and whole, as
-    pretraining read it. The pilot's tokenizer marks a word's leading space, so
-    the two must give the same tokens. Writes both and the verdict to
-    `interim/checks/tokenizer.json` in the experiment's data folder.
+    Loads the pilot's encoder alone and reads which weights went unused or
+    missing: only the masked-language-model head may go unused. Then builds the
+    GLiNER model on the pilot as training does and tokenizes the probe sentence
+    split into words, as GLiNER reads it, and joined by single spaces; the two
+    must give the same tokens. The natural sentence, with its full stop attached,
+    is tokenized too and recorded beside them: GLiNER's word split gives every
+    punctuation mark a leading space that pretraining saw only after a real
+    space. Writes the result to `interim/checks/tokenizer.json` in the
+    experiment's data folder.
 
     Returns:
-        Whether the two tokenizations agree.
+        Whether every encoder weight loaded and the two tokenizations agree.
     """
+    # load the encoder alone and read which weights it left out
     config = load_yaml(EXPERIMENT.config_path)
+    folder = prepare_backbone(config, PILOT, EXPERIMENT.data_dir)
+    _, loading = AutoModel.from_pretrained(folder, output_loading_info=True)
+    unused = sorted(key for key in loading["unexpected_keys"] if not key.startswith(HEAD_PREFIXES))
+    missing = sorted(loading["missing_keys"]) + sorted(key for key, *_ in loading["mismatched_keys"])
+
+    # tokenize the probe sentence as GLiNER reads it and as plain text
     tokenizer = build_model(config, PILOT, EXPERIMENT.data_dir, seed=0).data_processor.transformer_tokenizer
     split = tokenizer(PROBE_WORDS, is_split_into_words=True, add_special_tokens=False)["input_ids"]
-    whole = tokenizer(" ".join(PROBE_WORDS), add_special_tokens=False)["input_ids"]
+    spaced = tokenizer(" ".join(PROBE_WORDS), add_special_tokens=False)["input_ids"]
+    natural = tokenizer(PROBE_SENTENCE, add_special_tokens=False)["input_ids"]
+
+    # write the result
     result = {
-        "passed": split == whole,
+        "passed": not unused and not missing and split == spaced,
+        "missing_encoder_weights": missing,
+        "unused_weights_outside_the_head": unused,
         "add_prefix_space": getattr(tokenizer, "add_prefix_space", None),
         "split_tokens": tokenizer.convert_ids_to_tokens(split),
-        "whole_tokens": tokenizer.convert_ids_to_tokens(whole),
+        "spaced_tokens": tokenizer.convert_ids_to_tokens(spaced),
+        "natural_tokens": tokenizer.convert_ids_to_tokens(natural),
     }
     path = EXPERIMENT.data_dir / "interim" / "checks" / "tokenizer.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
-    logger.info("tokenizer check passed=%s written to %s", result["passed"], path)
+    logger.info("pilot check passed=%s written to %s", result["passed"], path)
     return result["passed"]
 
 
@@ -107,17 +130,13 @@ def get_args() -> argparse.Namespace:
     parser.add_argument("--gpus", help="comma-separated GPU ids, e.g. 0,3; one worker per GPU")
     parser.add_argument("--tier", choices=["scratch", "tracked"], default="scratch", help="the run tier tag")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("check-tokenizer", help="check the pilot's tokenizer as GLiNER loads it")
-    for command, help_text in [
-        ("smoke", "smoke-test a backbone on the span head"),
-        ("search", "tune a backbone's training settings"),
-        ("train", "train each backbone over seeds"),
-    ]:
-        command_parser = commands.add_parser(command, help=help_text)
-        command_parser.add_argument("--backbones", nargs="+", help="backbone keys of the config")
-    commands.choices["train"].add_argument(
-        "--training-data", choices=TRAINING_DATA, default=PILE_NER, help="training records"
-    )
+    commands.add_parser("check-tokenizer", help="check the pilot's weights and tokenizer as GLiNER loads them")
+    smoke = commands.add_parser("smoke", help="smoke-test a backbone on the span head")
+    smoke.add_argument("--backbones", nargs="+", help="backbones to smoke-test; the config's smoke list when omitted")
+    search = commands.add_parser("search", help="tune a backbone's training settings")
+    search.add_argument("--backbones", nargs="+", help="backbones to tune; those without fixed settings when omitted")
+    train = commands.add_parser("train", help="train each backbone over seeds")
+    train.add_argument("--backbones", nargs="+", help="backbones to train; every backbone when omitted")
     return parser.parse_args()
 
 
@@ -128,19 +147,23 @@ def main(args: argparse.Namespace) -> None:
         args: Parsed command-line arguments.
 
     Raises:
-        SystemExit: If the tokenizer check fails.
+        SystemExit: If the pilot check fails, or with the exit code of the runs.
     """
     if args.command == "check-tokenizer":
         if not check_tokenizer():
-            raise SystemExit("the pilot's tokenizer splits words differently from pretraining")
+            raise SystemExit("the pilot's weights or tokenizer fail the check; see interim/checks/tokenizer.json")
         return
-    run(
-        EXPERIMENT,
-        args.command,
-        backbones=getattr(args, "backbones", None),
-        gpus=args.gpus,
-        tier=args.tier,
-        training_data=getattr(args, "training_data", PILE_NER),
+    if args.command == "search" and args.gpus and "," in args.gpus:
+        raise SystemExit(f"a study runs on one GPU, as every earlier study did; got --gpus {args.gpus}")
+    sys.exit(
+        run(
+            EXPERIMENT,
+            args.command,
+            backbones=args.backbones,
+            gpus=args.gpus,
+            worker_command=[sys.executable, *sys.argv],
+            tier=args.tier,
+        )
     )
 
 

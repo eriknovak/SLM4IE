@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from slm4ie.evaluation.gliner_training import GlinerExperiment, backbone_settings, prepare_backbone
+from slm4ie.evaluation.gliner_training import GlinerExperiment, backbone_settings, prepare_backbone, run
 
 pytestmark = pytest.mark.dependency_groups("evaluation")
 
@@ -43,7 +43,7 @@ def test_from_script_names_the_experiment_after_its_folder(tmp_path: Path) -> No
     assert experiment.slug == "pilot-gliner"
     assert experiment.mlflow_experiment == "slm4ie/pilot-gliner"
     assert experiment.config_path == script.parent / "configs" / "train-backbone.yaml"
-    assert experiment.data_dir.parts[-3:] == ("data", "experiments", "pilot-gliner")
+    assert experiment.data_dir == tmp_path / "data" / "experiments" / "pilot-gliner"
 
 
 def test_prepare_backbone_returns_the_local_checkpoint_folder(tmp_path: Path) -> None:
@@ -72,9 +72,23 @@ def test_backbone_settings_takes_fixed_settings_without_a_study(
 ) -> None:
     """A backbone with fixed settings trains at them without opening a study."""
     monkeypatch.delenv("OPTUNA_STORAGE", raising=False)
-    experiment = GlinerExperiment(slug="pilot-gliner", folder=tmp_path)
+    experiment = GlinerExperiment(slug="pilot-gliner", folder=tmp_path, repo_root=tmp_path)
     config = {"backbones": {"sloberta": {"model": "EMBEDDIA/sloberta", "settings": FIXED}}}
 
     params, source = backbone_settings(experiment, config, "sloberta", "tracked")
 
     assert (params, source) == (FIXED, "config")
+
+
+def test_search_refuses_a_backbone_with_fixed_settings(tmp_path: Path) -> None:
+    """A study is never opened for a backbone the config pins to fixed settings."""
+    config_path = tmp_path / "train-backbone.yaml"
+    config_path.write_text(
+        "backbones:\n  sloberta: {model: EMBEDDIA/sloberta, settings: {lr_encoder: 2.0e-5}}\n"
+        "schedule: {steps: 10, eval_every: 5}\nsmoke: {backbones: []}\n",
+        encoding="utf-8",
+    )
+    experiment = GlinerExperiment(slug="pilot-gliner", folder=tmp_path, repo_root=tmp_path)
+
+    with pytest.raises(ValueError, match="fixed settings"):
+        run(experiment, "search", config_path=config_path, data_dir=tmp_path, backbones=["sloberta"])
