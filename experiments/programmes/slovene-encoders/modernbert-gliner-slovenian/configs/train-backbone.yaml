@@ -72,12 +72,13 @@ training:
   negatives: 1.0
   bf16: true
 
-# the smoke test of the pilot before its study (M1)
+# the smoke test of the pilot before its study: one pass over 12,000 records, since an
+# encoder at the shared learning rates predicts no span after 300 steps (M1, D6)
 smoke:
   backbones: [modernbert-pilot]
-  records: 2000
-  steps: 300
-  log_every: 25
+  records: 12000
+  steps: 1500
+  log_every: 100
   probe_records: 50
   seed: 0
 

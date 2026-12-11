@@ -69,32 +69,48 @@ concluded:
 - **Data access**: none — the pilot checkpoint is the project's own, Pile-NER is Apache-2.0 and already downloaded, and the Slovene NER splits are already built.
 - **External dependency**: none — training and scoring run on the project's own hosts.
 
+## Datasets
+
+- **Pile-NER** (external; silver labels): one item is an English web passage split into words, with entity spans whose free-form label names a language model wrote. It is urchade/pile-mistral-v0.1 at the backbone experiment's pinned revision, copied from that experiment's download into this one's `raw/pile-ner/`, byte-identical; spans indexing past their passage are dropped. [Size and drops](tables/dataset-pile-ner-summary.csv) [Fields](tables/dataset-pile-ner-fields.csv) [Spans per frequent label](tables/dataset-pile-ner-statistics.csv)
+- **Slovene NER splits** (benchmark; gold labels): one item is a whole document with character spans. The validation and test splits of `ner/ssj500k`, `ner/suk`, `ner/janes_tag` and `ner/slavicner` from the task registry, the same files the backbone experiment read, copied to ijs-black with matching hashes and read in sentence windows of at most 1,000 characters. [Documents and windows](tables/dataset-slovene-ner-summary.csv) [Fields](tables/dataset-slovene-ner-fields.csv) [Spans per entry, split and label](tables/dataset-slovene-ner-statistics.csv)
+
 ## Methods
 
 ### M1 — Copy the pilot checkpoint and check it loads into GLiNER
 
-- **Input**: the HuggingFace export of the pilot's final checkpoint, from the run the pilot experiment reports.
+- **Input**: the HuggingFace export of the pilot's final checkpoint, from the run the pilot experiment reports, and Pile-NER.
 - **Output**: the checkpoint under the experiment's `raw/modernbert-pilot/`, with the hash of its weights recorded; a check that the tokenizer GLiNER loads gives the pretraining token ids for a Slovene sentence split into words, each word with its leading space; and a short training run that lowers the loss and predicts spans.
-- **Code**: to be written by `labflow:build`
+- **How**:
+  1. Copy the export's weights, config and tokenizer, and pin the weights' sha256 in the config; a backbone whose weights differ is refused.
+  2. Build GLiNER's span model on the pilot and tokenize a Slovene sentence twice, split into words and whole; the check passes when both give the same tokens. Every encoder weight must load; only the masked-language-model head is dropped.
+  3. Train `smoke.steps` optimizer steps on `smoke.records` Pile-NER records at the shared training settings, then predict 50 disjoint probe records at threshold 0.5. The pilot passes when the mean of the first three logged losses exceeds that of the last three and at least one span is predicted ([D6]).
+- **Code**:
+  - step 1: `slm4ie/evaluation/gliner_training.py::prepare_backbone`
+  - step 2: `train_gliner.py::check_tokenizer`
+  - step 3: `slm4ie/evaluation/gliner_training.py::smoke`
+- **Settings**: `smoke.records` (training records, 12,000), `smoke.steps` (optimizer steps, 1,500), `smoke.probe_records` (probe records, 50), `smoke.seed` (seed of the draw and the trainer, 0), `backbones.modernbert-pilot.sha256` (the weights' hash), in `configs/train-backbone.yaml`
 
 ### M2 — Tune the pilot's training settings in its own Optuna study
 
 - **Input**: Pile-NER in GLiNER format and the pooled ssj500k and SUK validation splits.
 - **Output**: the trial with the highest pooled validation strict span F1, and its settings.
-- **How**: the backbone experiment's study, unchanged: the TPE sampler (Tree-structured Parzen Estimator, which proposes settings near those that scored well) over the two learning rates, the warm-up share and the weight decay, 8 trials of 5,000 steps with median stopping.
-- **Code**: to be written by `labflow:build`
+- **How**: the backbone experiment's study, unchanged: the TPE sampler (Tree-structured Parzen Estimator, which proposes settings near those that scored well) over the two learning rates, the warm-up share and the weight decay, 8 trials of 5,000 steps with median stopping, on one GPU.
+- **Code**: `slm4ie/evaluation/gliner_training.py::search`
+- **Settings**: `search` and `schedule` in `configs/train-backbone.yaml`, equal to the backbone experiment's
 
 ### M3 — Train the pilot and SloBERTa over five seeds on the same GPU host
 
 - **Input**: Pile-NER, the settings of [M2], and SloBERTa's settings from the backbone experiment's study.
 - **Output**: one GLiNER model per backbone and seed, seeds 0 to 4, with its MLflow run holding its validation scores and its predictions on every validation and test split; SloBERTa's runs carry the variant `sloberta-ijs-black`.
-- **Code**: to be written by `labflow:build`
+- **Code**: `slm4ie/evaluation/gliner_training.py::train`, with `backbone_settings`, which takes SloBERTa's fixed settings from its config entry and the pilot's from its study
+- **Settings**: `seeds.default` (seeds 0 to 4), `backbones.sloberta-ijs-black.settings` (the settings of SloBERTa's five earlier runs), in `configs/train-backbone.yaml`
 
 ### M4 — Score every model and compare with the stored encoders
 
 - **Input**: the predictions of [M3], and the stored predictions of SloBERTa, XLM-R base, mDeBERTa-v3-base and mmBERT-base from the backbone experiment's runs.
 - **Output**: strict and relaxed span F1 per test set and pooled, and the two-level paired bootstrap intervals of the two comparisons.
-- **Code**: to be written by `labflow:build`
+- **How**: each run predicts every split inside its training run; `analysis.py`, written at the first analysis pass, scores the saved predictions of the tracked runs of both experiments and bootstraps documents, then seeds.
+- **Code**: `slm4ie/evaluation/gliner_training.py::predict_entries` for the predictions; `slm4ie/evaluation/scoring.py::seeded_paired_difference_interval` for the intervals
 
 ## Decisions
 
@@ -140,3 +156,10 @@ concluded:
   - Let the recipe decision wait for the task-registry baselines (#44): no runs, but no answer from this experiment.
 - **History**:
   - 2026-12-11 (before runs; user) chosen after the design review.
+
+### D6 — Smoke-test for 1,500 steps on 12,000 records
+
+- **Decision**: the pilot's smoke test trains one pass over 12,000 Pile-NER records, 1,500 optimizer steps, before predicting the probe records.
+- **Why**: at 300 steps on 2,000 records, the backbone experiment's decoder smoke test, the pilot and SloBERTa both lowered the loss but predicted no span, though SloBERTa reached 72.7% strict F1 at the full schedule. At 1,500 steps both predict spans, the pilot 231 and SloBERTa 144, so the test now separates a backbone that cannot learn from a short schedule.
+- **History**:
+  - 2026-12-11 (before runs) set after two scratch smoke runs per backbone on ijs-black.
