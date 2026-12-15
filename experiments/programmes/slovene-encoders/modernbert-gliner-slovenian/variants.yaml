@@ -25,3 +25,23 @@ variants:
     parent: sloberta
     what: SloBERTa retrained over five seeds on ijs-black at its stored settings, the reference of C1
     changes: {host: ijs-black}
+  sloberta-ijs-black-suk:
+    round: R2
+    parent: sloberta-ijs-black
+    what: SloBERTa retrained over five seeds on ijs-black with the SUK training split added, each run at the threshold it scores best at on validation, the reference of C3
+    changes: {training data: Pile-NER plus the SUK training split, threshold: picked on validation}
+  modernbert-pilot-suk:
+    round: R2
+    parent: sloberta-ijs-black-suk
+    what: GLiNER on the pilot at its round-1 settings, retrained over ten seeds with the SUK training split added, each run at the threshold it scores best at on validation
+    changes: {backbone: ModernBERT-base pilot from modernbert-pilot-slovenian, seeds: ten}
+  sloberta-ijs-black-val-threshold:
+    round: R2
+    parent: sloberta-ijs-black
+    what: SloBERTa's five round-1 models re-predicted, each at the threshold it scores best at on validation, the reference of C4
+    changes: {threshold: picked on validation}
+  modernbert-pilot-val-threshold:
+    round: R2
+    parent: sloberta-ijs-black-val-threshold
+    what: the pilot's five round-1 models re-predicted, each at the threshold it scores best at on validation
+    changes: {backbone: ModernBERT-base pilot from modernbert-pilot-slovenian}

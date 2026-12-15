@@ -44,7 +44,9 @@ concluded:
 - **Predictions**: every clause is read on the pooled test documents of `ner/ssj500k` and `ner/suk`, cut into sentence windows of at most 1,000 characters, prompted with the backbone experiment's fixed label strings. The pilot trains at the settings its own Optuna study picked, over five seeds. Intervals are 95% paired bootstraps over test documents, then seeds within each resample.
   - **C1 — `modernbert-pilot` against `sloberta-ijs-black` on strict span F1, zero-shot**: better if the interval of the pilot minus SloBERTa, both over five seeds on ijs-black, lies above +Δ, with Δ = 5 points; worse if it lies below −Δ — equivalent inside ±Δ, undecided when it straddles a bound. Better or equivalent keeps the recipe for the next experiments of this programme ([gliner-backbones-slovenian D11]; measured by [M4]).
   - **C2 · diagnostic · measured — How far this pilot sits from mmBERT-base, the multilingual encoder of the same design**: read on the table of pooled test strict span F1 per variant; reported as the pilot minus mmBERT-base with its paired interval, and whether that interval excludes zero. The two differ in pretraining languages, tokenizer, corpus and size, so the reading places the pilot beside its nearest design and does not isolate Slovene-only pretraining ([D1]; measured by [M4]).
-  - **Verdict rule**: C1 better or equivalent is confirmed: the pilot scores as well as SloBERTa or better. C1 undecided with the interval straddling +Δ is also confirmed, since its lower bound then lies above −Δ. C1 worse is refuted. C1 undecided with the interval straddling −Δ is inconclusive, and opens round R2, which retrains the pilot and SloBERTa with the SUK training split added.
+  - **C3 · R2 — `modernbert-pilot-suk` against `sloberta-ijs-black-suk` on strict span F1 after SUK training, read on the SUK test split**: better if the interval of the pilot minus SloBERTa, both trained on Pile-NER with the SUK training split added, the pilot over ten seeds and SloBERTa over five, each run predicting at the threshold it scores best at on validation, lies above +Δ, with Δ = 2 points; worse if it lies below −Δ — equivalent inside ±Δ, undecided when it straddles a bound. It tells a weak encoder from weak transfer from English, the reading the round-1 result left open ([D5], [D7], [D8]; measured by [M5]).
+  - **C4 · diagnostic · measured · R2 — How far the pilot sits from SloBERTa zero-shot once each round-1 model predicts at a threshold picked on validation**: read on the table of pooled test strict span F1 per variant at the picked thresholds; reported as the pilot minus SloBERTa with its paired interval, beside C1's reading at the fixed threshold of 0.5. It shows how much of the zero-shot gap the fixed threshold makes ([D8]; measured by [M6]).
+  - **Verdict rule**: C1 better or equivalent is confirmed: the pilot scores as well as SloBERTa or better. C1 undecided with the interval straddling +Δ is also confirmed, since its lower bound then lies above −Δ. C1 worse is refuted. C1 undecided with the interval straddling −Δ is inconclusive, and opens round R2, which retrains the pilot and SloBERTa with the SUK training split added. Amended 2026-12-15 for R2: C1 stands at undecided, and C3 now carries the word. C3 better or equivalent, or undecided with its interval straddling +Δ, is partial: the pilot is not shown as good as SloBERTa zero-shot, but it matches SloBERTa once Slovene labels are seen, so the recipe is kept. C3 worse is refuted: the pilot trails SloBERTa even with Slovene training, so the recipe goes back. C3 undecided with its interval straddling −Δ is inconclusive.
   - **Read beside the clauses, not as clauses**: the pilot's strict span F1 per test set, ssj500k and SUK apart, and on Janes-Tag and SlavicNER, beside the four earlier encoders; relaxed and per-label F1; the spread across seeds; the pilot's picked training settings beside SloBERTa's; parameters, peak inference memory and documents per second, measured on a different GPU from the earlier encoders; the pilot's validation score at steps 4,000 and 5,000, which shows whether the fixed schedule cut it short; whether its picked settings sit on a bound of the search range; windows truncated against the pilot's 1,024-token position limit, expected none; pooled test sentences found verbatim in the pilot's pretraining corpus; SloBERTa's five runs on ijs-black against its five stored runs, the shift the machine adds ([D3]).
 - **Outcome**: open
 
@@ -57,7 +59,7 @@ concluded:
 - **Clauses**: C1, C2
 - **Budget**: 14 GPU-hours on ijs-black, at most two GPUs at once: about 3 for the Optuna study, 4 for the pilot's five seeds and 4 for SloBERTa's five, with room for a rerun. Ends early if the pilot does not train on the GLiNER span head ([M1]).
 - **Pre-registered at**: 9384e74
-- **Closed**:
+- **Closed**: 2026-12-15 pivot — C1 is undecided with its interval straddling −Δ, so by the Verdict rule R2 adds the SUK training split ([D5]); the user chose to also pick each backbone's prediction threshold on validation and train the pilot over ten seeds, since the pilot's recall at the fixed threshold and its seed spread widened the interval, citing [F1], [F2], [F3]
 - **Variants**: <!-- generated by labflow_report derive from variants.yaml and the clause readings: edit those and rerun derive -->
   - `sloberta` (from `gliner-backbones-slovenian#sloberta`) — GLiNER on SloBERTa from the backbone experiment, its five seeded runs read as stored, against which the machine's shift is measured.
   - `xlm-r-base` (from `gliner-backbones-slovenian#xlm-r-base`) — GLiNER on XLM-R base from the backbone experiment, its three seeded runs read as stored.
@@ -65,6 +67,17 @@ concluded:
   - `mmbert-base` (from `gliner-backbones-slovenian#mmbert-base`) — GLiNER on mmBERT-base from the backbone experiment, its three seeded runs read as stored, the reference of C2.
   - `modernbert-pilot` (from `sloberta-ijs-black`) — GLiNER on the project's ModernBERT-base pilot, pretrained on the curated Slovene corpus, tuned and trained over five seeds. Changes: backbone = ModernBERT-base pilot from modernbert-pilot-slovenian. Outcome: undecided against `sloberta-ijs-black` (C1).
   - `sloberta-ijs-black` (from `sloberta`) — SloBERTa retrained over five seeds on ijs-black at its stored settings, the reference of C1. Changes: host = ijs-black. Outcome: undecided against `sloberta` (C1).
+
+### R2 — the pilot and SloBERTa after SUK training, at thresholds picked on validation
+
+- **Opened**: 2026-12-15
+- **Motivated by**: [F1], C1 undecided at −Δ; [F2], the pilot's low recall at the fixed threshold; [F3], the pilot's split seeds
+- **Tests**: whether the pilot's gap to SloBERTa remains once both see Slovene labels, with the threshold and the seed spread that widened round 1's interval controlled.
+- **Clauses**: C3, C4
+- **Budget**: 5 GPU-hours on ijs-black, at most two GPUs at once: about 2 for the pilot's ten seeds, 1 for SloBERTa's five and a quarter for re-predicting the ten round-1 models, with room for a rerun.
+- **Pre-registered at**:
+- **Earlier decisive**: C1 stands
+- **Closed**:
 
 ## Design
 
@@ -161,6 +174,7 @@ concluded:
 - **Why**: C1 compares the pilot with five SloBERTa seeds, and the margin is close to the measured interval width, so the seed part of the interval must be as narrow as SloBERTa's.
 - **History**:
   - 2026-12-11 (before runs) first version.
+  - 2026-12-15 (after runs; user) R2 trains the pilot over ten seeds, since its five round-1 seeds split into two groups and widened C1's interval ([F3]).
 
 ### D5 — Open a SUK-trained round when C1 is too close to call
 
@@ -171,6 +185,7 @@ concluded:
   - Let the recipe decision wait for the task-registry baselines (#44): no runs, but no answer from this experiment.
 - **History**:
   - 2026-12-11 (before runs; user) chosen after the design review.
+  - 2026-12-15 (after runs; user) R2 opened as written, with ten pilot seeds ([D4]), a 2-point margin ([D7]) and each run's threshold picked on validation ([D8]).
 
 ### D6 — Smoke-test for 1,500 steps on 12,000 records
 
@@ -178,6 +193,28 @@ concluded:
 - **Why**: at 300 steps on 2,000 records, the backbone experiment's decoder smoke test, the pilot and SloBERTa both lowered the loss but predicted no span, though SloBERTa reached 72.7% strict F1 at the full schedule. At 1,500 steps both predict spans, the pilot 231 and SloBERTa 144, so the test now separates a backbone that cannot learn from a short schedule.
 - **History**:
   - 2026-12-11 (before runs) set after two scratch smoke runs per backbone on ijs-black.
+
+### D7 — Set a 2-point margin after SUK training
+
+- **Decision**: C3 reads the pilot minus SloBERTa on the SUK test split against Δ = 2 points, not the 5 points of C1.
+- **Why**: in the backbone experiment SloBERTa trained with the SUK split scored 94.5 points on the SUK test split, leaving 5.5 points of error. A 5-point margin there would read a pilot with twice SloBERTa's errors as equivalent.
+- **Alternatives**:
+  - Keep Δ = 5 points on the SUK test split: the pilot would almost surely read equivalent.
+  - Read on the ssj500k test split at Δ = 5 points: more room to differ, but 88 documents give an interval about 7 points wide.
+- **History**:
+  - 2026-12-15 (after runs; user) chosen when R2 opened.
+- **Round**: R2
+
+### D8 — Pick each run's threshold on validation
+
+- **Decision**: every R2 run predicts at a floor threshold of 0.05 and keeps each span's score; each seeded run then predicts at the threshold from 0.05 to 0.95, in steps of 0.05, that scores the highest pooled strict span F1 on the ssj500k and SUK validation documents. The ten round-1 models are re-predicted the same way.
+- **Why**: at the fixed threshold of 0.5 the pilot returned 59% of the gold entities at 83% precision, far from the balance the other encoders reach ([F2]). Picking on validation, before any test score, removes that calibration difference from the comparison.
+- **Alternatives**:
+  - Keep the threshold at 0.5: the comparison then mixes the encoder with how its span scores are scaled.
+  - One threshold per backbone, from the mean over its seeds: steadier, but a seed that scales its scores apart keeps the mismatch.
+- **History**:
+  - 2026-12-15 (after runs; user) chosen when R2 opened.
+- **Round**: R2
 
 ## Findings
 
