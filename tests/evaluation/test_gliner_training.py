@@ -2,6 +2,7 @@
 
 import hashlib
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -111,17 +112,29 @@ def test_spans_above_keeps_only_spans_scored_over_the_threshold() -> None:
     assert spans_above(spans, 0.5) == [[spans[0][0]], []]
 
 
-def test_repredict_logs_its_runs_to_the_experiment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A re-prediction run is logged to the experiment's own MLflow experiment, not the default one."""
-    import gliner
+def finished_source_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, model_dir: Path
+) -> tuple[Any, str, GlinerExperiment]:
+    """Store one finished round-1 seeded run in a local MLflow store, tagged with a saved model folder.
+
+    Args:
+        tmp_path: The test's folder, which holds the store.
+        monkeypatch: Points the tracking URI at the store.
+        model_dir: The folder the run's `model_dir` tag names.
+
+    Returns:
+        A client of the store, the MLflow experiment id and the experiment.
+    """
     import mlflow
 
-    # a local store holding one finished round-1 run whose model cannot load
+    # a local store in the test's folder, so nothing lands in the repository
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("MLFLOW_TRACKING_URI", f"sqlite:///{tmp_path / 'mlflow.db'}")
+    uri = f"sqlite:///{tmp_path / 'mlflow.db'}"
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", uri)
+    client = mlflow.MlflowClient(uri)
     experiment = GlinerExperiment(slug="pilot-gliner", folder=tmp_path, repo_root=tmp_path, round="R2")
-    stored = mlflow.MlflowClient().create_experiment(experiment.mlflow_experiment, artifact_location=str(tmp_path))
-    source = mlflow.MlflowClient().create_run(
+    stored = client.create_experiment(experiment.mlflow_experiment, artifact_location=str(tmp_path))
+    source = client.create_run(
         stored,
         run_name="train-pilot-seed0",
         tags={
@@ -133,9 +146,18 @@ def test_repredict_logs_its_runs_to_the_experiment(tmp_path: Path, monkeypatch: 
             "seed": "0",
         },
     )
-    mlflow.MlflowClient().log_param(source.info.run_id, "training_data", "pile-ner")
-    mlflow.MlflowClient().set_tag(source.info.run_id, "model_dir", str(tmp_path / "model"))
-    mlflow.MlflowClient().set_terminated(source.info.run_id)
+    client.log_param(source.info.run_id, "training_data", "pile-ner")
+    client.set_tag(source.info.run_id, "model_dir", str(model_dir))
+    client.set_terminated(source.info.run_id)
+    return client, stored, experiment
+
+
+def test_repredict_logs_its_runs_to_the_experiment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A re-prediction run is logged to the experiment's own MLflow experiment, not the default one."""
+    import gliner
+
+    client, stored, experiment = finished_source_run(tmp_path, monkeypatch, tmp_path / "model")
+    (tmp_path / "final" / "models" / "train-pilot-seed0-scratch").mkdir(parents=True)
 
     def refuse(*args: object, **kwargs: object) -> None:
         raise RuntimeError("no model in a test")
@@ -144,9 +166,32 @@ def test_repredict_logs_its_runs_to_the_experiment(tmp_path: Path, monkeypatch: 
     config = {"window_chars": 1000, "evaluation": {"threshold": 0.5}, "pile_ner": {"revision": "r"}}
 
     with pytest.raises(RuntimeError, match="no model"):
-        repredict(experiment, config, tmp_path / "config.yaml", ["pilot"], "R1", "scratch", (0, 1))
+        repredict(experiment, config, tmp_path / "config.yaml", tmp_path, ["pilot"], "R1", "scratch", (0, 1))
 
-    runs = mlflow.MlflowClient().search_runs(
-        [stored], filter_string="attributes.run_name = 'repredict-train-pilot-seed0'"
-    )
+    runs = client.search_runs([stored], filter_string="attributes.run_name = 'repredict-train-pilot-seed0'")
     assert len(runs) == 1
+
+
+def test_repredict_loads_the_model_train_saved_in_the_data_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The model loads from the data folder by run name, though the run's tag names a removed snapshot."""
+    import gliner
+
+    finished_source_run(tmp_path, monkeypatch, tmp_path / "removed-snapshot" / "model")
+    saved = tmp_path / "final" / "models" / "train-pilot-seed0-scratch"
+    saved.mkdir(parents=True)
+    loaded = []
+
+    def record(path: str) -> None:
+        loaded.append(path)
+        raise RuntimeError("no model in a test")
+
+    monkeypatch.setattr(gliner.GLiNER, "from_pretrained", record)
+    config = {"window_chars": 1000, "evaluation": {"threshold": 0.5}, "pile_ner": {"revision": "r"}}
+    experiment = GlinerExperiment(slug="pilot-gliner", folder=tmp_path, repo_root=tmp_path, round="R2")
+
+    with pytest.raises(RuntimeError, match="no model"):
+        repredict(experiment, config, tmp_path / "config.yaml", tmp_path, ["pilot"], "R1", "scratch", (0, 1))
+
+    assert loaded == [str(saved)]

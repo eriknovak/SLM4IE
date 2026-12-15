@@ -1250,7 +1250,8 @@ def train(
             if model_dir.exists():
                 shutil.rmtree(model_dir)
             model.save_pretrained(model_dir)
-            set_tags({"model_dir": str(model_dir)})
+            # resolved, since a tracked run's own folder is a snapshot removed after it
+            set_tags({"model_dir": str(model_dir.resolve())})
             model = model.to("cuda").eval()
             with tempfile.TemporaryDirectory() as out_dir:
                 log_metrics(predict_entries(model, config, Path(out_dir)))
@@ -1263,6 +1264,7 @@ def repredict(
     experiment: GlinerExperiment,
     config: Mapping[str, Any],
     config_path: Path,
+    data_dir: Path,
     backbones: list[str],
     source_round: str,
     tier: str,
@@ -1270,14 +1272,16 @@ def repredict(
 ) -> None:
     """Re-predict the saved models of an earlier round's seeded runs, each in a run of its own.
 
-    Each finished run of the tier, from `source_round`, trained on Pile-NER alone, is loaded from its
-    `model_dir` tag and predicts every split as `predict_entries` does, so its predictions reach the config's
-    `prediction_floor`. A source run already re-predicted at this tier is skipped.
+    Each finished run of the tier, from `source_round`, trained on Pile-NER alone, is loaded from the folder
+    `train` saved it to, `final/models/<run name>-<tier>/` in the data folder, and predicts every split as
+    `predict_entries` does, so its predictions reach the config's `prediction_floor`. A source run already
+    re-predicted at this tier is skipped.
 
     Args:
         experiment: The experiment the runs belong to.
         config: The experiment config.
         config_path: Where the config was read from.
+        data_dir: The experiment's data folder.
         backbones: Backbone keys whose runs are re-predicted.
         source_round: The round whose runs are re-predicted.
         tier: The run tier tag, of both the source runs and the new ones.
@@ -1312,6 +1316,9 @@ def repredict(
     logger.info("repredict %d of %d source runs", len(planned), len(sources))
 
     for source in worker_share(planned, worker):
+        model_dir = data_dir / "final" / "models" / f"{source.info.run_name}-{tier}"
+        if not model_dir.is_dir():
+            raise FileNotFoundError(f"run {source.info.run_name!r} has no saved model at {model_dir}")
         variant = f"{source.data.tags['variant']}-{REPREDICTED_SUFFIX}"
         tags = {
             **run_tags(experiment, variant, "baseline", tier),
@@ -1323,10 +1330,10 @@ def repredict(
             log_run_inputs(
                 config,
                 config_path,
-                {"source_run_id": source.info.run_id, "model_dir": source.data.tags["model_dir"]},
+                {"source_run_id": source.info.run_id, "model_dir": str(model_dir.resolve())},
                 None,
             )
-            model = GLiNER.from_pretrained(source.data.tags["model_dir"]).to("cuda").eval()
+            model = GLiNER.from_pretrained(str(model_dir)).to("cuda").eval()
             with tempfile.TemporaryDirectory() as out_dir:
                 log_metrics(predict_entries(model, config, Path(out_dir)))
                 log_artifacts(Path(out_dir), artifact_path="predictions")
@@ -1458,7 +1465,7 @@ def run(
         seeds = config["seeds"][seed_set or ("compared" if training_data == PILE_NER_SUK else "default")]
         train(experiment, config, config_path, data_dir, backbones, seeds, training_data, tier, worker)
     elif command == "repredict":
-        repredict(experiment, config, config_path, backbones, source_round, tier, worker)
+        repredict(experiment, config, config_path, data_dir, backbones, source_round, tier, worker)
     else:
         score_released(experiment, config, config_path, tier)
     return 0
