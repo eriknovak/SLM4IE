@@ -1,0 +1,6 @@
+check,count,expected,note
+rows shared between splits,0,0,
+fewest rows per cell,530,,"documents in the pooled ssj500k and SUK test splits, the one cell both clauses read"
+fewest seeds per configuration,3,5,"mdeberta-v3-base, mmbert-base, xlm-r-base: stored runs of the backbone experiment"
+tracked runs,10,10,plus 14 stored seeded runs of the backbone experiment's encoders
+scratch runs,0,,the run search reads tracked runs only

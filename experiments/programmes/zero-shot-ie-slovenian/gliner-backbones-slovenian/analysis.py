@@ -35,9 +35,6 @@ Run it with:
 """
 
 import argparse
-import gzip
-import hashlib
-import json
 import logging
 import statistics
 import sys
@@ -70,13 +67,24 @@ from slm4ie.evaluation.gliner_training import (
     task_entry,
 )
 from slm4ie.evaluation.prompts import sentence_windows
-from slm4ie.evaluation.scoring import Counts, DocumentScore, score_document, seeded_paired_difference_interval
+from slm4ie.evaluation.scoring import Counts, seeded_paired_difference_interval
 from slm4ie.utils.mlflow import resolve_tracking_uri
 from slm4ie.utils.config import load_yaml
 
 # find the shared report helpers in experiments/tools/
 EXPERIMENTS = next(p for p in Path(__file__).resolve().parents if p.name == "experiments")
 sys.path.insert(0, str(EXPERIMENTS / "tools"))
+from analysis_helpers import (  # noqa: E402  — path set above
+    comparison_outcome,
+    find_runs,
+    mean_sd,
+    normalised_hash,
+    pooled_counts,
+    predictions_dir,
+    score_test_predictions,
+    seeded_runs,
+    strict_counts,
+)
 from create_assets import ONE_COLUMN, Claim, save_figure, save_table  # noqa: E402  — path set above
 
 # ===============================
@@ -351,101 +359,6 @@ def evaluation_tables(config: dict[str, Any]) -> None:
 # ===============================
 
 
-def search_runs(filter_string: str) -> list[Any]:
-    """Find this experiment's runs that match an MLflow filter.
-
-    Args:
-        filter_string: The MLflow search filter.
-
-    Returns:
-        The matching runs.
-
-    Raises:
-        ValueError: If the MLflow experiment does not exist.
-    """
-    from mlflow import MlflowClient
-
-    client = MlflowClient(resolve_tracking_uri(None))
-    experiment = client.get_experiment_by_name(EXPERIMENT.mlflow_experiment)
-    if experiment is None:
-        raise ValueError(
-            f"MLflow experiment {EXPERIMENT.mlflow_experiment!r} not found at {resolve_tracking_uri(None)}"
-        )
-    return client.search_runs([experiment.experiment_id], filter_string=filter_string, max_results=10_000)
-
-
-def tracked_runs() -> list[dict[str, Any]]:
-    """List the finished tracked seeded runs and the released model's score run.
-
-    Returns:
-        One dict per run: `run_id`, `variant`, `backbone`, `seed` and its `metrics`.
-    """
-    found = search_runs("tags.tier = 'tracked' and tags.type = 'baseline' and attributes.status = 'FINISHED'")
-    return [
-        {
-            "run_id": run.info.run_id,
-            "variant": run.data.tags["variant"],
-            "backbone": run.data.tags.get("backbone", run.data.tags["variant"]),
-            "seed": int(run.data.tags.get("seed", 0)),
-            "metrics": run.data.metrics,
-        }
-        for run in found
-    ]
-
-
-def predictions_dir(run_id: str, data_dir: Path) -> Path:
-    """Download a run's saved predictions once, into the experiment's interim folder.
-
-    Args:
-        run_id: The MLflow run.
-        data_dir: The experiment's data folder.
-
-    Returns:
-        The folder holding the run's `<split>-<dataset>.jsonl.gz` files.
-    """
-    from mlflow import MlflowClient
-
-    target = data_dir / "interim" / "run-predictions" / run_id
-    if not (target / "predictions").is_dir():
-        target.mkdir(parents=True, exist_ok=True)
-        MlflowClient(resolve_tracking_uri(None)).download_artifacts(run_id, "predictions", str(target))
-    return target / "predictions"
-
-
-def score_run(folder: Path, gold: Mapping[str, list[dict[str, Any]]]) -> dict[str, dict[str, DocumentScore]]:
-    """Score one run's test predictions per document.
-
-    Args:
-        folder: The run's predictions folder.
-        gold: Test documents per dataset name.
-
-    Returns:
-        Per dataset, each document's counts keyed by `<dataset>/<id>`.
-    """
-    scores = {}
-    for dataset, examples in gold.items():
-        with gzip.open(folder / f"test-{dataset}.jsonl.gz", "rt", encoding="utf-8") as lines:
-            predicted = {line["id"]: line["spans"] for line in map(json.loads, lines)}
-        scores[dataset] = {
-            f"{dataset}/{example['id']}": score_document(predicted[example["id"]], example["spans"])
-            for example in examples
-        }
-    return scores
-
-
-def strict_counts(scores: Mapping[str, dict[str, DocumentScore]], datasets: list[str]) -> dict[str, Counts]:
-    """Gather the strict counts of the documents of some datasets.
-
-    Args:
-        scores: One run's document scores per dataset.
-        datasets: The datasets to pool.
-
-    Returns:
-        Strict counts keyed by document.
-    """
-    return {key: score.strict for dataset in datasets for key, score in scores[dataset].items()}
-
-
 def validation_curves() -> list[dict[str, Any]]:
     """Read pooled validation strict span F1 by step from each backbone's best tuning trial.
 
@@ -455,7 +368,10 @@ def validation_curves() -> list[dict[str, Any]]:
     from mlflow import MlflowClient
 
     # find each backbone's best trial
-    trials = search_runs("tags.tier = 'tracked' and tags.type = 'tuning' and attributes.status = 'FINISHED'")
+    trials = find_runs(
+        EXPERIMENT.mlflow_experiment,
+        "tags.tier = 'tracked' and tags.type = 'tuning' and attributes.status = 'FINISHED'",
+    )
     best: dict[str, Any] = {}
     for trial in trials:
         backbone = trial.data.tags.get("backbone", trial.data.tags["variant"])
@@ -471,32 +387,6 @@ def validation_curves() -> list[dict[str, Any]]:
         row |= {f"step_{point.step}": point.value for point in sorted(history, key=lambda point: point.step)}
         rows.append(row)
     return sorted(rows, key=lambda row: -row[max(k for k in row if k.startswith("step_"))])
-
-
-def pooled_counts(scores: Mapping[str, dict[str, DocumentScore]], datasets: list[str], rule: str = "strict") -> Counts:
-    """Pool one run's counts over the documents of some datasets.
-
-    Args:
-        scores: One run's document scores per dataset.
-        datasets: The datasets to pool.
-        rule: `strict`, `relaxed` or `partial`.
-
-    Returns:
-        The pooled counts, whose F1 is the micro F1.
-    """
-    return sum((getattr(s, rule) for d in datasets for s in scores[d].values()), Counts())
-
-
-def mean_sd(values: list[float]) -> tuple[float, float | None]:
-    """Mean and sample standard deviation; no deviation for one value.
-
-    Args:
-        values: The per-seed values.
-
-    Returns:
-        The mean and the deviation.
-    """
-    return statistics.mean(values), statistics.stdev(values) if len(values) > 1 else None
 
 
 def backbone_family(config: dict[str, Any], backbone: str) -> str:
@@ -533,37 +423,6 @@ def pick_pair(config: dict[str, Any], groups: Mapping[str, list[dict[str, Any]]]
         if family not in best or score > best[family][0]:
             best[family] = (score, backbone)
     return {family: backbone for family, (_, backbone) in best.items()}
-
-
-def outcome(low: float, high: float) -> str:
-    """Read a comparison clause's interval against the margin.
-
-    Args:
-        low: The interval's lower bound.
-        high: The interval's upper bound.
-
-    Returns:
-        better, worse, equivalent or undecided.
-    """
-    if low > MARGIN:
-        return "better"
-    if high < -MARGIN:
-        return "worse"
-    if -MARGIN <= low and high <= MARGIN:
-        return "equivalent"
-    return "undecided"
-
-
-def normalised_hash(text: str) -> str:
-    """Hash a text after folding case and whitespace, to find a document shared between splits.
-
-    Args:
-        text: The document text.
-
-    Returns:
-        The hex digest.
-    """
-    return hashlib.sha256(" ".join(text.lower().split()).encode()).hexdigest()
 
 
 # ===============================
@@ -716,9 +575,9 @@ def results_tables(config: dict[str, Any], data_dir: Path) -> None:
 
     # load the test documents and score every run
     gold = {task_entry(entry).dataset: load_split(entry, "test") for entry in entries}
-    runs = tracked_runs()
+    runs = seeded_runs(EXPERIMENT.mlflow_experiment)
     for run in runs:
-        run["scores"] = score_run(predictions_dir(run["run_id"], data_dir), gold)
+        run["scores"] = score_test_predictions(predictions_dir(run["run_id"], data_dir), gold)
     logger.info("scored %d tracked runs on %d test sets", len(runs), len(gold))
 
     # group the runs: Pile-NER seeds per backbone, SUK-added seeds per backbone, the released model
@@ -836,12 +695,12 @@ def results_tables(config: dict[str, Any], data_dir: Path) -> None:
                 "ci_high": high,
                 "bar": None,
                 "margin": MARGIN,
-                "outcome": outcome(low, high),
+                "outcome": comparison_outcome(low, high, MARGIN),
             }
             for clause, qualifier, value, low, high in readings
         ],
     )
-    c1_outcome = outcome(c1["minus_encoder_low"], c1["minus_encoder_high"])
+    c1_outcome = comparison_outcome(c1["minus_encoder_low"], c1["minus_encoder_high"], MARGIN)
     encoder_row = next(row for row in variant_rows if row["variant"] == encoder)
     write_table(
         "verdict-by-variant",

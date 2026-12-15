@@ -223,6 +223,7 @@ The repository's own vocabulary — tier, stage, entry, slug, backend and the re
 - **OPT** (Open Pre-trained Transformer): Meta's family of open decoder LLMs from 2022; GaMS-1B is an OPT model trained further on Slovene text.
 - **Qwen3** (Qwen3-0.6B, Qwen3.5-0.8B): Alibaba's open decoder LLMs; the 0.6B and 0.8B models are the smallest, and Qwen3.5 mixes linear-attention layers into its stack.
 - **Optuna** (TPE, median pruning): a hyperparameter search library; its TPE sampler proposes settings near those that scored well, and median pruning stops a trial whose score falls below the median of earlier trials at the same step.
+- **Prediction threshold** (GLiNER threshold): the score a span must exceed for GLiNER to return it as an entity; every backbone here predicts at 0.5, so a model that scores spans lower returns fewer entities at higher precision.
 - **Training seed** (seed): the number that fixes a run's random choices, such as weight initialisation and data order; reruns with other seeds show how much a score moves by chance.
 
 ## Other
