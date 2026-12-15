@@ -13,7 +13,12 @@ trained its encoders with (D1):
   scored on the pooled ssj500k and SUK validation windows (M2).
 - `train`: train the pilot at its study's best settings, and SloBERTa at the
   fixed settings of its earlier runs, once per seed; save each model and its
-  predictions on every validation and test split (M3, D3).
+  predictions on every validation and test split (M3, D3). With
+  `--training-data pile-ner+suk` it adds the SUK training split, as round R2
+  does (M5, D5).
+- `repredict`: load round 1's saved models and predict every split again, with
+  each span's score down to the prediction floor, so a threshold is picked on
+  validation (M6, D8).
 
 Every setting comes from `configs/train-backbone.yaml` beside this script. Each
 run sits on one GPU. With `--gpus` naming several GPUs the script starts one
@@ -25,6 +30,9 @@ Args:
     smoke --backbones KEY ...           backbones to smoke-test; the config's smoke list when omitted
     search --backbones KEY ...          backbones to tune; every backbone without fixed settings when omitted
     train --backbones KEY ...           backbones to train; every backbone when omitted
+    train --training-data NAME          pile-ner, or pile-ner+suk to add the SUK training split
+    train --seed-set NAME               a seed list of the config; compared with SUK, default otherwise
+    repredict --backbones KEY ...       backbones whose round-1 runs are re-predicted; every one when omitted
     --gpus IDS                          comma-separated GPU ids, e.g. 0,3; one worker per GPU
     --tier NAME                         scratch for a test run, tracked for a run a conclusion cites
 
@@ -56,7 +64,7 @@ logger = logging.getLogger(__name__)
 # Defaults
 # ===============================
 
-EXPERIMENT = GlinerExperiment.from_script(__file__)
+EXPERIMENT = GlinerExperiment.from_script(__file__, round="R2")
 PILOT = "modernbert-pilot"
 # a Slovene sentence with names, split into words as GLiNER splits it
 PROBE_WORDS = ["Ana", "Novak", "živi", "v", "Ljubljani", "in", "dela", "za", "Univerzo", "v", "Mariboru", "."]
@@ -137,6 +145,12 @@ def get_args() -> argparse.Namespace:
     search.add_argument("--backbones", nargs="+", help="backbones to tune; those without fixed settings when omitted")
     train = commands.add_parser("train", help="train each backbone over seeds")
     train.add_argument("--backbones", nargs="+", help="backbones to train; every backbone when omitted")
+    train.add_argument(
+        "--training-data", choices=["pile-ner", "pile-ner+suk"], default="pile-ner", help="the training records"
+    )
+    train.add_argument("--seed-set", help="a seed list of the config; `compared` with SUK, `default` otherwise")
+    repredict = commands.add_parser("repredict", help="re-predict round 1's saved models at the prediction floor")
+    repredict.add_argument("--backbones", nargs="+", help="backbones whose runs are re-predicted; every one if omitted")
     return parser.parse_args()
 
 
@@ -163,6 +177,7 @@ def main(args: argparse.Namespace) -> None:
             gpus=args.gpus,
             worker_command=[sys.executable, *sys.argv],
             tier=args.tier,
+            **({"training_data": args.training_data, "seed_set": args.seed_set} if args.command == "train" else {}),
         )
     )
 

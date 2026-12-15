@@ -1,6 +1,6 @@
 # Training and scoring GLiNER models on the ModernBERT pilot (modernbert-gliner-slovenian).
 # Read by train_gliner.py in this folder. Every setting but the backbones, the smoke
-# block (D6) and the seed list (D4) is the backbone experiment's
+# block (D6), the seed lists (D4) and the prediction floor (D8) is the backbone experiment's
 # (gliner-backbones-slovenian/configs/train-backbone.yaml), unchanged (D1).
 
 # English GLiNER training data, pinned to one revision
@@ -102,10 +102,16 @@ search:
     weight_decay: [0.0, 0.1, false]
 
 # training seeds at the picked settings: five for both compared backbones (D3, D4),
-# and five for the SUK-trained round an undecided C1 opens (D5)
+# five for SloBERTa in the SUK-trained round R2 (D5), ten for the pilot there (D4)
 seeds:
   default: [0, 1, 2, 3, 4]
   compared: [0, 1, 2, 3, 4]
+  ten: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+
+# lowest span score saved with the predictions, so R2's analysis picks each run's
+# threshold on validation (D8); logged metrics stay at evaluation.threshold. Kept
+# out of the evaluation block, whose hash names the pilot's study
+prediction_floor: 0.05
 
 # scoring every model on the Slovene splits
 evaluation:

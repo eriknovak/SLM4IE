@@ -5,7 +5,13 @@ from pathlib import Path
 
 import pytest
 
-from slm4ie.evaluation.gliner_training import GlinerExperiment, backbone_settings, prepare_backbone, run
+from slm4ie.evaluation.gliner_training import (
+    GlinerExperiment,
+    backbone_settings,
+    prepare_backbone,
+    run,
+    spans_above,
+)
 
 pytestmark = pytest.mark.dependency_groups("evaluation")
 
@@ -92,3 +98,13 @@ def test_search_refuses_a_backbone_with_fixed_settings(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="fixed settings"):
         run(experiment, "search", config_path=config_path, data_dir=tmp_path, backbones=["sloberta"])
+
+
+def test_spans_above_keeps_only_spans_scored_over_the_threshold() -> None:
+    """A span scored at the threshold or under it is dropped, as GLiNER drops it."""
+    spans = [
+        [{"start": 0, "end": 5, "label": "PER", "score": 0.9}, {"start": 6, "end": 9, "label": "LOC", "score": 0.5}],
+        [{"start": 0, "end": 4, "label": "ORG", "score": 0.2}],
+    ]
+
+    assert spans_above(spans, 0.5) == [[spans[0][0]], []]

@@ -100,6 +100,7 @@ concluded:
 
 - **Pile-NER** (external; silver labels): one item is an English web passage split into words, with entity spans whose free-form label names a language model wrote. It is urchade/pile-mistral-v0.1 at the backbone experiment's pinned revision, copied from that experiment's download into this one's `raw/pile-ner/`, byte-identical; spans indexing past their passage are dropped. [Size and drops](tables/dataset-pile-ner-summary.csv) [Fields](tables/dataset-pile-ner-fields.csv) [Spans per frequent label](tables/dataset-pile-ner-statistics.csv)
 - **Slovene NER splits** (benchmark; gold labels): one item is a whole document with character spans. The validation and test splits of `ner/ssj500k`, `ner/suk`, `ner/janes_tag` and `ner/slavicner` from the task registry, the same files the backbone experiment read, copied to ijs-black with matching hashes and read in sentence windows of at most 1,000 characters. [Documents and windows](tables/dataset-slovene-ner-summary.csv) [Fields](tables/dataset-slovene-ner-fields.csv) [Spans per entry, split and label](tables/dataset-slovene-ner-statistics.csv)
+- **SUK training windows** (derived from SUK; gold labels): one item is a sentence window of at most 1,000 characters from a SUK training document, split into words, with its spans and the label strings of SUK's five tags. Built in memory from the `ner/suk` training split, which holds no ssj500k document, for round R2 ([M5]); the file is the one the backbone experiment's second pass read, hash-equal on ijs-black, so its tables are that experiment's. [Size and refused spans](tables/dataset-suk-train-summary.csv) [Fields](tables/dataset-suk-train-fields.csv) [Spans per label](tables/dataset-suk-train-statistics.csv)
 
 ## Methods
 
@@ -138,6 +139,29 @@ concluded:
 - **Output**: strict and relaxed span F1 per test set and pooled, and the two-level paired bootstrap intervals of the two comparisons.
 - **How**: each run predicts every split inside its training run; `analysis.py`, written at the first analysis pass, scores the saved predictions of the tracked runs of both experiments and bootstraps documents, then seeds.
 - **Code**: `slm4ie/evaluation/gliner_training.py::predict_entries` for the predictions; `slm4ie/evaluation/scoring.py::seeded_paired_difference_interval` for the intervals
+
+### M5 — Retrain the pilot and SloBERTa with the SUK training split added
+
+- **Input**: Pile-NER plus the SUK training split, the pilot's settings from [M2] and SloBERTa's fixed settings, as in [M3].
+- **Output**: one GLiNER model per backbone and seed, the pilot over seeds 0 to 9 and SloBERTa over seeds 0 to 4, each with its predictions on every validation and test split saved with each span's score down to 0.05.
+- **How**:
+  1. Cut each SUK training document into sentence windows and turn its character spans into word spans, as the backbone experiment's second pass did; the 3,359 window records join Pile-NER.
+  2. Train at the backbone's settings for the fixed 5,000 steps, as [M3] does.
+  3. Predict every split at the floor of 0.05, keeping each span's score; the validation scores the run logs keep only the spans scored over 0.5, which GLiNER would predict at 0.5, since it keeps the higher-scored of two overlapping spans.
+- **Code**: `slm4ie/evaluation/gliner_training.py::train` with `--training-data pile-ner+suk`, through `training_records`; `predict_entries` and `spans_above` for the floor
+- **Settings**: `seeds.ten` (the pilot's ten seeds), `seeds.compared` (SloBERTa's five), `prediction_floor` (0.05), in `configs/train-backbone.yaml`
+- **Round**: R2
+
+### M6 — Pick each run's threshold on validation
+
+- **Input**: the floor predictions of every [M5] run, and of the ten round-1 models re-predicted at the same floor from their saved weights.
+- **Output**: per run, the threshold it predicts at and its scores on every test split at that threshold, for [C3] and [C4].
+- **How**:
+  1. Re-predict each round-1 model as [M5] step 3 does, in a run of its own that names the run it re-predicts.
+  2. For each run and each threshold t from 0.05 to 0.95 in steps of 0.05, keep the spans scored over t and score strict span F1 over the pooled ssj500k and SUK validation documents.
+  3. Take the t with the highest score, the lower on a tie, and score the test splits at it; no test score enters the pick.
+- **Code**: `slm4ie/evaluation/gliner_training.py::repredict` for the re-predictions; the pick is part of the round's analysis script, written at its first analysis pass
+- **Round**: R2
 
 ## Decisions
 

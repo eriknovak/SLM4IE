@@ -271,6 +271,7 @@ def predict_documents(
                     "start": window.start + entity["start"],
                     "end": window.start + entity["end"],
                     "label": tags[entity["label"]],
+                    "score": float(entity["score"]),
                 }
             )
 

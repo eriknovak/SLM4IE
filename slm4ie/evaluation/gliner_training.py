@@ -82,7 +82,7 @@ LOSS_WINDOW = 3
 PILE_NER = "pile-ner"
 PILE_NER_SUK = "pile-ner+suk"
 TRAINING_DATA = (PILE_NER, PILE_NER_SUK)
-COMMANDS = ("smoke", "search", "train", "score-released")
+COMMANDS = ("smoke", "search", "train", "repredict", "score-released")
 # the weights file a local backbone folder holds, which its pinned hash covers
 LOCAL_WEIGHTS = "model.safetensors"
 # the source a backbone trained at fixed settings names in place of a trial number
@@ -90,6 +90,8 @@ FIXED_SETTINGS = "config"
 SUK_TRAIN_ENTRY = "ner/suk"
 SUK_ADDED_VARIANT = "suk-added"
 RELEASED_VARIANT = "gliner-multi-released"
+# the variant suffix of a model re-predicted for a threshold picked on validation
+REPREDICTED_SUFFIX = "val-threshold"
 STREAMING_SPAN = "streaming span"
 SPLITS = ("val", "test")
 POOLED_METRIC = "val_pooled_span_f1"
@@ -583,7 +585,9 @@ def log_losses(history: list[dict[str, float]]) -> None:
             log_metrics({"train_loss": float(entry["loss"])}, step=int(entry["step"]))
 
 
-def predict_entry(model: Any, config: Mapping[str, Any], entry: str, examples: list[dict[str, Any]]) -> Any:
+def predict_entry(
+    model: Any, config: Mapping[str, Any], entry: str, examples: list[dict[str, Any]], threshold: float
+) -> Any:
     """Predict the documents of one entry's split with the entry's label strings.
 
     Args:
@@ -591,6 +595,7 @@ def predict_entry(model: Any, config: Mapping[str, Any], entry: str, examples: l
         config: The experiment config.
         entry: Entry key such as `ner/suk`.
         examples: The split's examples.
+        threshold: Lowest span score kept.
 
     Returns:
         The `GlinerPredictions` of the documents.
@@ -600,10 +605,27 @@ def predict_entry(model: Any, config: Mapping[str, Any], entry: str, examples: l
         model,
         examples,
         entry_label_strings(config, entry),
-        threshold=settings["threshold"],
+        threshold=threshold,
         batch_size=settings["batch_size"],
         max_chars=config["window_chars"],
     )
+
+
+def spans_above(spans: list[list[dict[str, Any]]], threshold: float) -> list[list[dict[str, Any]]]:
+    """Keep each document's spans scored over a threshold.
+
+    GLiNER keeps the higher-scored of two overlapping spans, so predicting at a
+    floor and keeping the spans over a threshold gives the spans it predicts at
+    that threshold.
+
+    Args:
+        spans: One list of scored spans per document.
+        threshold: The threshold; GLiNER keeps a span scored strictly over it.
+
+    Returns:
+        One list of spans per document.
+    """
+    return [[span for span in document if span["score"] > threshold] for document in spans]
 
 
 def pooled_validation(config: Mapping[str, Any]) -> list[tuple[str, list[dict[str, Any]]]]:
@@ -632,7 +654,7 @@ def score_pooled(model: Any, config: Mapping[str, Any], validation: list[tuple[s
     examples, spans = [], []
     for entry, split in validation:
         examples += split
-        spans += predict_entry(model, config, entry, split).spans
+        spans += predict_entry(model, config, entry, split, config["evaluation"]["threshold"]).spans
     return score_spans(examples, spans)["span_f1"]
 
 
@@ -673,6 +695,9 @@ def make_validation_callback(
 def predict_entries(model: Any, config: Mapping[str, Any], out_dir: Path) -> dict[str, float]:
     """Predict every validation and test split, save the predictions and score validation only.
 
+    The predictions are saved with their scores down to the config's `prediction_floor`, when it names one,
+    so a threshold can be picked on validation later; the metrics are scored at the config's threshold.
+
     Args:
         model: The GLiNER model, on its GPU.
         config: The experiment config.
@@ -686,20 +711,21 @@ def predict_entries(model: Any, config: Mapping[str, Any], out_dir: Path) -> dic
     import torch
 
     settings = config["evaluation"]
+    floor = config.get("prediction_floor", settings["threshold"])
     metrics: dict[str, float] = {}
     pooled_examples, pooled_spans = [], []
     documents, seconds = 0, 0.0
 
     # clear what training left, warm the model up, then start the memory peak
     free_gpu()
-    model.inference([WARM_UP_TEXT], [config["label_strings"]["PER"]], threshold=settings["threshold"])
+    model.inference([WARM_UP_TEXT], [config["label_strings"]["PER"]], threshold=floor)
     torch.cuda.reset_peak_memory_stats()
 
     for entry in settings["entries"]:
         dataset = task_entry(entry).dataset
         for split in SPLITS:
             examples = load_split(entry, split)
-            predictions = predict_entry(model, config, entry, examples)
+            predictions = predict_entry(model, config, entry, examples, floor)
 
             # save one line per document
             with gzip.open(out_dir / f"{split}-{dataset}.jsonl.gz", "wt", encoding="utf-8") as lines:
@@ -712,12 +738,13 @@ def predict_entries(model: Any, config: Mapping[str, Any], out_dir: Path) -> dic
 
             # score validation only; test waits for the pick
             if split == "val":
-                scores = score_spans(examples, predictions.spans)
+                spans = spans_above(predictions.spans, settings["threshold"])
+                scores = score_spans(examples, spans)
                 for kind in ("span_f1", "span_relaxed_f1", "span_partial_f1"):
                     metrics[f"val_{dataset}_{kind}"] = scores[kind]
                 if entry in settings["pooled"]:
                     pooled_examples += examples
-                    pooled_spans += predictions.spans
+                    pooled_spans += spans
 
     pooled = score_spans(pooled_examples, pooled_spans)
     metrics[POOLED_METRIC] = pooled["span_f1"]
@@ -882,6 +909,7 @@ def log_run_inputs(
             **{f"training.{key}": value for key, value in (settings or {}).items()},
             "window_chars": config["window_chars"],
             "threshold": config["evaluation"]["threshold"],
+            "prediction_floor": config.get("prediction_floor", config["evaluation"]["threshold"]),
             "pile_ner_revision": config["pile_ner"]["revision"],
             "config_path": str(config_path),
         }
@@ -1231,6 +1259,80 @@ def train(
             free_gpu()
 
 
+def repredict(
+    experiment: GlinerExperiment,
+    config: Mapping[str, Any],
+    config_path: Path,
+    backbones: list[str],
+    source_round: str,
+    tier: str,
+    worker: tuple[int, int],
+) -> None:
+    """Re-predict the saved models of an earlier round's seeded runs, each in a run of its own.
+
+    Each finished run of the tier, from `source_round`, trained on Pile-NER alone, is loaded from its
+    `model_dir` tag and predicts every split as `predict_entries` does, so its predictions reach the config's
+    `prediction_floor`. A source run already re-predicted at this tier is skipped.
+
+    Args:
+        experiment: The experiment the runs belong to.
+        config: The experiment config.
+        config_path: Where the config was read from.
+        backbones: Backbone keys whose runs are re-predicted.
+        source_round: The round whose runs are re-predicted.
+        tier: The run tier tag, of both the source runs and the new ones.
+        worker: This worker's index and the worker count.
+    """
+    import mlflow
+    from gliner import GLiNER
+
+    # find the source runs, then skip those already re-predicted
+    client = mlflow.MlflowClient(resolve_tracking_uri(None))
+    stored = client.get_experiment_by_name(experiment.mlflow_experiment)
+    if stored is None:
+        raise ValueError(f"MLflow experiment {experiment.mlflow_experiment!r} holds no runs to re-predict")
+    sources = [
+        source
+        for source in client.search_runs(
+            [stored.experiment_id],
+            filter_string=(
+                f"tags.tier = '{tier}' and tags.round = '{source_round}' and tags.type = 'baseline' "
+                f"and params.training_data = '{PILE_NER}' and attributes.status = 'FINISHED'"
+            ),
+            max_results=10_000,
+        )
+        if source.data.tags.get("backbone") in backbones
+    ]
+    finished = finished_run_names(experiment, tier)
+    planned = sorted(
+        (source for source in sources if f"repredict-{source.info.run_name}" not in finished),
+        key=lambda source: source.info.run_name,
+    )
+    logger.info("repredict %d of %d source runs", len(planned), len(sources))
+
+    for source in worker_share(planned, worker):
+        variant = f"{source.data.tags['variant']}-{REPREDICTED_SUFFIX}"
+        tags = {
+            **run_tags(experiment, variant, "baseline", tier),
+            "backbone": source.data.tags["backbone"],
+            "seed": source.data.tags["seed"],
+            "source_run_id": source.info.run_id,
+        }
+        with mlflow_run(f"repredict-{source.info.run_name}", tags=tags):
+            log_run_inputs(
+                config,
+                config_path,
+                {"source_run_id": source.info.run_id, "model_dir": source.data.tags["model_dir"]},
+                None,
+            )
+            model = GLiNER.from_pretrained(source.data.tags["model_dir"]).to("cuda").eval()
+            with tempfile.TemporaryDirectory() as out_dir:
+                log_metrics(predict_entries(model, config, Path(out_dir)))
+                log_artifacts(Path(out_dir), artifact_path="predictions")
+            model = None
+            free_gpu()
+
+
 def score_released(experiment: GlinerExperiment, config: Mapping[str, Any], config_path: Path, tier: str) -> None:
     """Score the public GLiNER model the config's `released` block names, as released, on every split.
 
@@ -1270,6 +1372,7 @@ def run(
     tier: str = "scratch",
     seed_set: str | None = None,
     training_data: str = PILE_NER,
+    source_round: str = "R1",
 ) -> int:
     """Check the inputs, then run one step, once per GPU when several are named.
 
@@ -1279,7 +1382,7 @@ def run(
 
     Args:
         experiment: The experiment the runs belong to.
-        command: `smoke`, `search`, `train` or `score-released`.
+        command: `smoke`, `search`, `train`, `repredict` or `score-released`.
         config_path: The experiment config; the experiment's own when omitted.
         data_dir: The experiment's data folder; the experiment's own when omitted.
         backbones: Backbone keys; when omitted, the config's smoke list for `smoke`, the backbones without
@@ -1289,6 +1392,7 @@ def run(
         tier: `scratch` for a test run, `tracked` for a run a conclusion cites.
         seed_set: A seed list of the config for `train`; `compared` for `pile-ner+suk`, `default` otherwise.
         training_data: `pile-ner`, or `pile-ner+suk` for `train` with the SUK training split added.
+        source_round: The round whose runs `repredict` re-predicts.
 
     Returns:
         The exit code: 0, or 1 when a worker failed.
@@ -1352,6 +1456,8 @@ def run(
     elif command == "train":
         seeds = config["seeds"][seed_set or ("compared" if training_data == PILE_NER_SUK else "default")]
         train(experiment, config, config_path, data_dir, backbones, seeds, training_data, tier, worker)
+    elif command == "repredict":
+        repredict(experiment, config, config_path, backbones, source_round, tier, worker)
     else:
         score_released(experiment, config, config_path, tier)
     return 0
