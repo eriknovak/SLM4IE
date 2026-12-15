@@ -1291,6 +1291,7 @@ def repredict(
     stored = client.get_experiment_by_name(experiment.mlflow_experiment)
     if stored is None:
         raise ValueError(f"MLflow experiment {experiment.mlflow_experiment!r} holds no runs to re-predict")
+    ensure_experiment(experiment.mlflow_experiment)
     sources = [
         source
         for source in client.search_runs(

@@ -9,6 +9,7 @@ from slm4ie.evaluation.gliner_training import (
     GlinerExperiment,
     backbone_settings,
     prepare_backbone,
+    repredict,
     run,
     spans_above,
 )
@@ -108,3 +109,44 @@ def test_spans_above_keeps_only_spans_scored_over_the_threshold() -> None:
     ]
 
     assert spans_above(spans, 0.5) == [[spans[0][0]], []]
+
+
+def test_repredict_logs_its_runs_to_the_experiment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A re-prediction run is logged to the experiment's own MLflow experiment, not the default one."""
+    import gliner
+    import mlflow
+
+    # a local store holding one finished round-1 run whose model cannot load
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", f"sqlite:///{tmp_path / 'mlflow.db'}")
+    experiment = GlinerExperiment(slug="pilot-gliner", folder=tmp_path, repo_root=tmp_path, round="R2")
+    stored = mlflow.MlflowClient().create_experiment(experiment.mlflow_experiment, artifact_location=str(tmp_path))
+    source = mlflow.MlflowClient().create_run(
+        stored,
+        run_name="train-pilot-seed0",
+        tags={
+            "tier": "scratch",
+            "round": "R1",
+            "type": "baseline",
+            "backbone": "pilot",
+            "variant": "pilot",
+            "seed": "0",
+        },
+    )
+    mlflow.MlflowClient().log_param(source.info.run_id, "training_data", "pile-ner")
+    mlflow.MlflowClient().set_tag(source.info.run_id, "model_dir", str(tmp_path / "model"))
+    mlflow.MlflowClient().set_terminated(source.info.run_id)
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("no model in a test")
+
+    monkeypatch.setattr(gliner.GLiNER, "from_pretrained", refuse)
+    config = {"window_chars": 1000, "evaluation": {"threshold": 0.5}, "pile_ner": {"revision": "r"}}
+
+    with pytest.raises(RuntimeError, match="no model"):
+        repredict(experiment, config, tmp_path / "config.yaml", ["pilot"], "R1", "scratch", (0, 1))
+
+    runs = mlflow.MlflowClient().search_runs(
+        [stored], filter_string="attributes.run_name = 'repredict-train-pilot-seed0'"
+    )
+    assert len(runs) == 1
