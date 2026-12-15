@@ -75,7 +75,7 @@ concluded:
 - **Tests**: whether the pilot's gap to SloBERTa remains once both see Slovene labels, with the threshold and the seed spread that widened round 1's interval controlled.
 - **Clauses**: C3, C4
 - **Budget**: 5 GPU-hours on ijs-black, at most two GPUs at once: about 2 for the pilot's ten seeds, 1 for SloBERTa's five and a quarter for re-predicting the ten round-1 models, with room for a rerun.
-- **Pre-registered at**:
+- **Pre-registered at**: 1f30f1a
 - **Earlier decisive**: C1 stands
 - **Closed**:
 
