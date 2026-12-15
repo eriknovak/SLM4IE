@@ -214,7 +214,7 @@ class GlinerPredictions:
     """Spans a GLiNER model predicted for a list of documents.
 
     Attributes:
-        spans: One list per document of `{"start", "end", "label"}` spans in
+        spans: One list per document of `{"start", "end", "label", "score"}` spans in
             document character offsets, labelled with the entry's tags.
         windows: Sentence windows the documents were read in.
         truncated_windows: Windows longer than the model reads, in words or

@@ -45,7 +45,9 @@ def find_runs(mlflow_experiment: str, filter_string: str) -> list[Any]:
 
 
 def seeded_runs(mlflow_experiment: str) -> list[dict[str, Any]]:
-    """List an experiment's finished tracked seeded runs.
+    """List an experiment's finished tracked seeded runs, and any unseeded baseline run as seed 0.
+
+    The released model's run of the backbone experiment carries no seed tag, so it is listed as seed 0.
 
     Args:
         mlflow_experiment: The MLflow experiment name.

@@ -195,3 +195,51 @@ def test_repredict_loads_the_model_train_saved_in_the_data_folder(
         repredict(experiment, config, tmp_path / "config.yaml", tmp_path, ["pilot"], "R1", "scratch", (0, 1))
 
     assert loaded == [str(saved)]
+
+
+def test_repredict_selects_only_the_source_rounds_pile_ner_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A run of another round or trained with the SUK split is not re-predicted, and the new run's variant follows."""
+    import gliner
+
+    from slm4ie.evaluation import gliner_training
+
+    # one eligible round-1 run, and a round-2 run trained with the SUK split
+    client, stored, experiment = finished_source_run(tmp_path, monkeypatch, tmp_path / "model")
+    other = client.create_run(
+        stored,
+        run_name="train-pilot-suk-seed0",
+        tags={
+            "tier": "scratch",
+            "round": "R2",
+            "type": "baseline",
+            "backbone": "pilot",
+            "variant": "pilot-suk",
+            "seed": "0",
+        },
+    )
+    client.log_param(other.info.run_id, "training_data", "pile-ner+suk")
+    client.set_terminated(other.info.run_id)
+    for name in ("train-pilot-seed0-scratch", "train-pilot-suk-seed0-scratch"):
+        (tmp_path / "final" / "models" / name).mkdir(parents=True)
+
+    class Loaded:
+        """A stand-in model that moves to a device and to eval mode."""
+
+        def to(self, device: str) -> "Loaded":
+            return self
+
+        def eval(self) -> "Loaded":
+            return self
+
+    monkeypatch.setattr(gliner.GLiNER, "from_pretrained", lambda path: Loaded())
+    monkeypatch.setattr(gliner_training, "predict_entries", lambda model, config, out_dir: {})
+    config = {"window_chars": 1000, "evaluation": {"threshold": 0.5}, "pile_ner": {"revision": "r"}}
+
+    repredict(experiment, config, tmp_path / "config.yaml", tmp_path, ["pilot"], "R1", "scratch", (0, 1))
+
+    runs = client.search_runs([stored], filter_string="attributes.run_name LIKE 'repredict-%'")
+    assert [(run.info.run_name, run.data.tags["variant"]) for run in runs] == [
+        ("repredict-train-pilot-seed0", "pilot-val-threshold")
+    ]

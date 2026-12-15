@@ -1184,6 +1184,8 @@ def train(
     """Train each backbone at its study's best or its fixed settings once per seed, save the model and predictions.
 
     A seed whose run of the same tier already finished is skipped, so a larger seed set adds only its new seeds.
+    A run with the SUK training split added is tagged with the config's `suk_variant`, a name in which
+    `{backbone}` stands for the backbone key, or `suk-added` when the config names none.
 
     Args:
         experiment: The experiment the runs belong to.
@@ -1204,15 +1206,15 @@ def train(
 
     schedule = config["schedule"]
     records = training_records(config, data_dir, training_data)
-    variant_of = {PILE_NER: None, PILE_NER_SUK: SUK_ADDED_VARIANT}
+    suk_variant = config.get("suk_variant", SUK_ADDED_VARIANT)
     ensure_experiment(experiment.mlflow_experiment)
 
     # name each run, and skip a seed this tier already trained so a larger seed set adds only its new seeds
     planned = []
     for backbone in backbones:
-        variant = variant_of[training_data] or backbone
+        variant = suk_variant.format(backbone=backbone) if training_data == PILE_NER_SUK else backbone
         for seed in seeds:
-            name = f"train-{backbone}-seed{seed}" if variant == backbone else f"train-{variant}-{backbone}-seed{seed}"
+            name = f"train-{variant}-seed{seed}" if backbone in variant else f"train-{variant}-{backbone}-seed{seed}"
             planned.append((backbone, seed, variant, name))
     finished = finished_run_names(experiment, tier)
     for name in sorted(finished & {name for *_, name in planned}):
@@ -1286,6 +1288,10 @@ def repredict(
         source_round: The round whose runs are re-predicted.
         tier: The run tier tag, of both the source runs and the new ones.
         worker: This worker's index and the worker count.
+
+    Raises:
+        ValueError: If the experiment has no MLflow experiment yet.
+        FileNotFoundError: If a source run's saved model folder is missing.
     """
     import mlflow
     from gliner import GLiNER
@@ -1407,8 +1413,9 @@ def run(
 
     Raises:
         ValueError: If the command is unknown, `search` is given a backbone with fixed settings, a tracked run
-            has no MLflow server, several GPUs come without a worker command, or `score-released` is given
-            several GPUs.
+            has no MLflow server, several GPUs come without a worker command, `score-released` is given
+            several GPUs, or `repredict` finds no MLflow experiment.
+        FileNotFoundError: If `repredict` finds a source run without its saved model.
     """
     if command not in COMMANDS:
         raise ValueError(f"unknown command {command!r}; known: {COMMANDS}")

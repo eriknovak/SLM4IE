@@ -31,7 +31,7 @@ Args:
     search --backbones KEY ...          backbones to tune; every backbone without fixed settings when omitted
     train --backbones KEY ...           backbones to train; every backbone when omitted
     train --training-data NAME          pile-ner, or pile-ner+suk to add the SUK training split
-    train --seed-set NAME               a seed list of the config; compared with SUK, default otherwise
+    train --seed-set NAME               default, compared or pilot_suk; compared with SUK, default otherwise
     repredict --backbones KEY ...       backbones whose round-1 runs are re-predicted; every one when omitted
     --gpus IDS                          comma-separated GPU ids, e.g. 0,3; one worker per GPU
     --tier NAME                         scratch for a test run, tracked for a run a conclusion cites
@@ -50,7 +50,14 @@ import sys
 
 from transformers import AutoModel
 
-from slm4ie.evaluation.gliner_training import GlinerExperiment, build_model, prepare_backbone, run
+from slm4ie.evaluation.gliner_training import (
+    PILE_NER,
+    TRAINING_DATA,
+    GlinerExperiment,
+    build_model,
+    prepare_backbone,
+    run,
+)
 from slm4ie.utils.config import load_yaml
 
 # ===============================
@@ -145,10 +152,12 @@ def get_args() -> argparse.Namespace:
     search.add_argument("--backbones", nargs="+", help="backbones to tune; those without fixed settings when omitted")
     train = commands.add_parser("train", help="train each backbone over seeds")
     train.add_argument("--backbones", nargs="+", help="backbones to train; every backbone when omitted")
+    train.add_argument("--training-data", choices=TRAINING_DATA, default=PILE_NER, help="the training records")
     train.add_argument(
-        "--training-data", choices=["pile-ner", "pile-ner+suk"], default="pile-ner", help="the training records"
+        "--seed-set",
+        choices=["default", "compared", "pilot_suk"],
+        help="a seed list of the config; compared with SUK, default otherwise",
     )
-    train.add_argument("--seed-set", help="a seed list of the config; `compared` with SUK, `default` otherwise")
     repredict = commands.add_parser("repredict", help="re-predict round 1's saved models at the prediction floor")
     repredict.add_argument("--backbones", nargs="+", help="backbones whose runs are re-predicted; every one if omitted")
     return parser.parse_args()
@@ -177,7 +186,8 @@ def main(args: argparse.Namespace) -> None:
             gpus=args.gpus,
             worker_command=[sys.executable, *sys.argv],
             tier=args.tier,
-            **({"training_data": args.training_data, "seed_set": args.seed_set} if args.command == "train" else {}),
+            seed_set=getattr(args, "seed_set", None),
+            training_data=getattr(args, "training_data", PILE_NER),
         )
     )
 

@@ -86,7 +86,6 @@ POOLED = "pooled"
 LAUNCHED_RUNS = 10
 # a setting within this fraction of its range's width from an end sits on the bound
 BOUND_FRACTION = 0.05
-FINAL_STEP = 5000
 C1_FIGURE = "train-backbone-pooled-difference-by-variant"
 F1_POINTS = 100
 MINUS = "−"
@@ -130,7 +129,9 @@ def scored_runs(gold: dict[str, list[dict[str, Any]]]) -> dict[str, list[dict[st
     groups: dict[str, list[dict[str, Any]]] = {}
     for mlflow_experiment, data_dir in sources:
         for run in seeded_runs(mlflow_experiment):
-            if mlflow_experiment != EXPERIMENT.mlflow_experiment and run["variant"] not in PARENT_VARIANTS:
+            # round 1's variants only, since round 2's runs predict down to a floor
+            ours = mlflow_experiment == EXPERIMENT.mlflow_experiment
+            if run["variant"] not in ((PILOT, REFERENCE) if ours else PARENT_VARIANTS):
                 continue
             run["source"] = "this experiment" if data_dir == EXPERIMENT.data_dir else "backbone experiment"
             run["scores"] = score_test_predictions(predictions_dir(run["run_id"], data_dir), gold)
@@ -298,6 +299,7 @@ def trial_rows(config: dict[str, Any], groups: dict[str, list[dict[str, Any]]]) 
 
     client = MlflowClient(resolve_tracking_uri(None))
     space = config["search"]["space"]
+    schedule = config["schedule"]
     fixed = config["backbones"][REFERENCE]["settings"]
     picked = groups[PILOT][0]["params"].get("best_trial")
     filter_string = f"tags.tier = 'tracked' and tags.type = 'tuning' and tags.variant = '{PILOT}'"
@@ -316,11 +318,14 @@ def trial_rows(config: dict[str, Any], groups: dict[str, list[dict[str, Any]]]) 
                 "trial": f"trial {number}",
                 "run_id": trial.info.run_id,
                 "picked": "yes" if number == picked else "no",
-                "state": "complete" if FINAL_STEP in history else "pruned",
+                "state": "complete" if schedule["steps"] in history else "pruned",
                 **settings,
                 "same_as_sloberta_settings": "yes" if all(math.isclose(settings[k], fixed[k]) for k in fixed) else "no",
                 "at_range_end": "; ".join(ends),
-                **{f"val_step_{step}": history.get(step) for step in range(1000, FINAL_STEP + 1, 1000)},
+                **{
+                    f"val_step_{step}": history.get(step)
+                    for step in range(schedule["eval_every"], schedule["steps"] + 1, schedule["eval_every"])
+                },
             }
         )
     return sorted(rows, key=lambda row: int(row["trial"].split()[-1]))

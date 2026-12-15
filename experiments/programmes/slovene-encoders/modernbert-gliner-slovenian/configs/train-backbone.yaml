@@ -106,12 +106,16 @@ search:
 seeds:
   default: [0, 1, 2, 3, 4]
   compared: [0, 1, 2, 3, 4]
-  ten: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  pilot_suk: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
 
 # lowest span score saved with the predictions, so R2's analysis picks each run's
 # threshold on validation (D8); logged metrics stay at evaluation.threshold. Kept
 # out of the evaluation block, whose hash names the pilot's study
 prediction_floor: 0.05
+
+# the variant a run with the SUK training split added is tagged with, as
+# variants.yaml declares it; {backbone} is the backbone key
+suk_variant: "{backbone}-suk"
 
 # scoring every model on the Slovene splits
 evaluation:

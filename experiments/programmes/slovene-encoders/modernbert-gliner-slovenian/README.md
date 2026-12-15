@@ -149,7 +149,7 @@ concluded:
   2. Train at the backbone's settings for the fixed 5,000 steps, as [M3] does.
   3. Predict every split at the floor of 0.05, keeping each span's score; the validation scores the run logs keep only the spans scored over 0.5, which GLiNER would predict at 0.5, since it keeps the higher-scored of two overlapping spans.
 - **Code**: `slm4ie/evaluation/gliner_training.py::train` with `--training-data pile-ner+suk`, through `training_records`; `predict_entries` and `spans_above` for the floor
-- **Settings**: `seeds.ten` (the pilot's ten seeds), `seeds.compared` (SloBERTa's five), `prediction_floor` (0.05), in `configs/train-backbone.yaml`
+- **Settings**: `seeds.pilot_suk` (the pilot's ten seeds), `seeds.compared` (SloBERTa's five), `prediction_floor` (0.05), in `configs/train-backbone.yaml`
 - **Round**: R2
 
 ### M6 — Pick each run's threshold on validation
