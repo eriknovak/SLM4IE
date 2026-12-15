@@ -5,11 +5,11 @@ short: Pilot as GLiNER backbone
 category: methods
 branch: exp/modernbert-gliner-slovenian
 base_commit: 6e9a993
-status: draft
+status: running
 kind:
 ticket: "#102"
 pr:
-mlflow:
+mlflow: http://localhost:5555/#/experiments/21
 builds_on: [gliner-backbones-slovenian, modernbert-pilot-slovenian]
 varies: [encoder-transformers/modernbert]
 uses: [information-extraction/gliner, subword-tokenizers/byte-level-bpe]
@@ -49,7 +49,7 @@ concluded:
 - **Tests**: whether the pilot is a competitive Slovene encoder, before the architecture comparison spends its compute on the same recipe.
 - **Clauses**: C1, C2
 - **Budget**: 14 GPU-hours on ijs-black, at most two GPUs at once: about 3 for the Optuna study, 4 for the pilot's five seeds and 4 for SloBERTa's five, with room for a rerun. Ends early if the pilot does not train on the GLiNER span head ([M1]).
-- **Pre-registered at**:
+- **Pre-registered at**: 9384e74
 - **Closed**:
 
 ## Design
@@ -96,7 +96,7 @@ concluded:
 - **Output**: the trial with the highest pooled validation strict span F1, and its settings.
 - **How**: the backbone experiment's study, unchanged: the TPE sampler (Tree-structured Parzen Estimator, which proposes settings near those that scored well) over the two learning rates, the warm-up share and the weight decay, 8 trials of 5,000 steps with median stopping, on one GPU.
 - **Code**: `slm4ie/evaluation/gliner_training.py::search`
-- **Settings**: `search` and `schedule` in `configs/train-backbone.yaml`, equal to the backbone experiment's
+- **Settings**: `search` (trials, pruner and search space, 8 trials), `schedule` (steps and validation interval, 5,000 and 1,000), in `configs/train-backbone.yaml`, equal to the backbone experiment's
 
 ### M3 — Train the pilot and SloBERTa over five seeds on the same GPU host
 
