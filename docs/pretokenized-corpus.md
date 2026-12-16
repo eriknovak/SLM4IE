@@ -17,7 +17,7 @@ is one output. Its key is the output path under the `pretokenized/` tier,
 
 ```yaml
 entries:
-  sentence-dedup/bpe-32000-modernbert-1024:
+  sentence-dedup-looser/bpe-32000-modernbert-1024:
     corpus: 06_sentence_dedup          # curated/<stage>/<dataset>/*.jsonl.gz
     tokenizer: bpe-32000/hf-modernbert # tokenizers/<run>/hf-<target>/
     max_seq_len: 1024                  # special tokens included
@@ -85,8 +85,8 @@ per-shard logs.
 ## Commands
 
 ```bash
-uv run --group pretokenize python scripts/prepare_datasets.py pretokenize sentence-dedup/bpe-32000-modernbert-1024
-uv run --group pretokenize python scripts/prepare_datasets.py pretokenize sentence-dedup/bpe-32000-modernbert-1024 --check
+uv run --group pretokenize python scripts/prepare_datasets.py pretokenize sentence-dedup-looser/bpe-32000-modernbert-1024
+uv run --group pretokenize python scripts/prepare_datasets.py pretokenize sentence-dedup-looser/bpe-32000-modernbert-1024 --check
 ```
 
 The command converts input shards in parallel (`--max-workers`, default sized by

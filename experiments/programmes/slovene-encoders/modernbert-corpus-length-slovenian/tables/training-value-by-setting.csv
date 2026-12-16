@@ -1,0 +1,9 @@
+key,value
+max_duration,170_217_000_000tok
+optimizer.lr,8e-4
+global_train_batch_size,4608
+mlm_probability,0.3
+scheduler.t_warmup,2_000_000_000tok
+scheduler.t_decay,17_021_700_000tok
+eval_interval,500ba
+eval_loader.dataset.mlm_probability,0.15

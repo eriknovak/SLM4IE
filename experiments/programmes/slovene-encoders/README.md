@@ -43,6 +43,7 @@ Slovene already has encoders: SloBERTa, trained on Slovene, and multilingual one
   - **Standing**: answered, [modernbert-pilot-slovenian:F1], [modernbert-pilot-slovenian:F4]
 - **Downstream quality of the pilot**: does the pilot score as well as the existing encoders when it carries a Slovene extraction model? — [modernbert-gliner-slovenian:C1], [modernbert-gliner-slovenian:C2], [modernbert-gliner-slovenian:C3], [modernbert-gliner-slovenian:C4], [modernbert-gliner-slovenian:C5]
   - **Standing**: in part, [modernbert-gliner-slovenian:F6], [modernbert-gliner-slovenian:F7]
+- **Pretraining corpus and length**: does a longer run on the rebuilt corpus give a better GLiNER backbone than the pilot, and does training past four passes pay? — [modernbert-corpus-length-slovenian:C1], [modernbert-corpus-length-slovenian:C2], [modernbert-corpus-length-slovenian:C3], [modernbert-corpus-length-slovenian:Q1], [modernbert-corpus-length-slovenian:Q2]
 
 ## Open
 

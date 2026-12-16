@@ -25,7 +25,6 @@ shared tables; run that script, which runs this one:
 
 import math
 import statistics
-from pathlib import Path
 from typing import Any
 
 from analysis import (
@@ -47,10 +46,12 @@ from analysis_helpers import (
     comparison_outcome,
     mean_sd,
     normalised_hash,
+    pick_threshold,
     pooled_counts,
     predictions_dir,
     score_predictions,
     seeded_runs,
+    threshold_grid,
 )
 from create_assets import Claim, save_figure
 from mlflow import MlflowClient
@@ -71,9 +72,6 @@ VARIANTS = (PILOT_SUK, REFERENCE_SUK, PILOT_VAL, REFERENCE_VAL)
 SUK_MARGIN = 0.02
 SUK = "suk"
 SLAVICNER = "slavicner"
-# the thresholds a run may be picked at: the floor up to this, in these steps (D8)
-HIGHEST_THRESHOLD = 0.95
-THRESHOLD_STEP = 0.05
 # the threshold every round-1 run predicted at, against which a re-predicted model is checked
 ROUND_ONE_THRESHOLD = 0.5
 # two F1 values this close are the same value, scored twice
@@ -88,41 +86,6 @@ TEST_SET_NAMES = {"ssj500k": "ssj500k", "suk": "SUK", "janes_tag": "Janes-Tag", 
 # ===============================
 # Helpers
 # ===============================
-
-
-def threshold_grid(floor: float) -> list[float]:
-    """List the thresholds a run may be picked at, from the prediction floor up.
-
-    Args:
-        floor: The lowest score the predictions were saved down to.
-
-    Returns:
-        The thresholds, rounded to the grid's step.
-    """
-    count = round((HIGHEST_THRESHOLD - floor) / THRESHOLD_STEP) + 1
-    return [round(floor + index * THRESHOLD_STEP, 2) for index in range(count)]
-
-
-def pick_threshold(
-    folder: Path, val_gold: dict[str, list[dict[str, Any]]], pooled: list[str], grid: list[float]
-) -> tuple[float, float]:
-    """Pick the threshold with the highest pooled validation strict span F1, the lower on a tie.
-
-    Args:
-        folder: The run's predictions folder.
-        val_gold: The pooled validation documents per dataset name.
-        pooled: The validation sets pooled for the pick.
-        grid: The thresholds to try, in ascending order.
-
-    Returns:
-        The picked threshold and its pooled validation strict span F1.
-    """
-    best, best_f1 = grid[0], -1.0
-    for threshold in grid:
-        f1 = pooled_counts(score_predictions(folder, val_gold, "val", threshold), pooled).f1
-        if f1 > best_f1:
-            best, best_f1 = threshold, f1
-    return best, best_f1
 
 
 def runs_at_picked_thresholds(

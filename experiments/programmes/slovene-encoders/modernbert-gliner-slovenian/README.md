@@ -186,7 +186,7 @@ concluded: 2026-12-16
   1. Re-predict each round-1 model as [M5] step 3 does, in a run of its own that names the run it re-predicts.
   2. For each run and each threshold t from 0.05 to 0.95 in steps of 0.05, keep the spans scored over t and score strict span F1 over the pooled ssj500k and SUK validation documents.
   3. Take the t with the highest score, the lower on a tie, and score the test splits at it; no test score enters the pick.
-- **Code**: `slm4ie/evaluation/gliner_training.py::repredict` for the re-predictions; `analysis_r2.py::pick_threshold` for the pick and `analysis_r2.py::runs_at_picked_thresholds` for the test scores at it
+- **Code**: `slm4ie/evaluation/gliner_training.py::repredict` for the re-predictions; `experiments/tools/analysis_helpers.py::pick_threshold` for the pick and `analysis_r2.py::runs_at_picked_thresholds` for the test scores at it
 - **Round**: R2
 
 ### M7 — Re-predict the SUK-trained models with SlavicNER prompted by SUK's labels
@@ -428,7 +428,7 @@ concluded: 2026-12-16
   - **Unexpected: SUK training tied the pilot's persons to SUK's label list.** Under SlavicNER's own labels half of its seeds never predict persons, while SloBERTa does not depend on the list ([F8], [F9]).
   - **The design measured one task family on test sets of narrow scope.** Only GLiNER named-entity extraction was scored, the thresholds were chosen after round 1, and SlavicNER's test split is one topic. A follow-up picks thresholds on validation from its first run.
 - **Adoption candidate**: pick a GLiNER model's prediction threshold on validation, in place of the fixed 0.5, wherever the project scores span extraction ([F7])
-  - **Carries**: the prediction floor and `repredict` in `slm4ie/evaluation/gliner_training.py`; `pick_threshold` and `threshold_grid` from `analysis_r2.py`; `score_predictions` with its threshold in `experiments/tools/analysis_helpers.py`
+  - **Carries**: the prediction floor and `repredict` in `slm4ie/evaluation/gliner_training.py`; `pick_threshold` and `threshold_grid` in `experiments/tools/analysis_helpers.py`; `score_predictions` with its threshold in `experiments/tools/analysis_helpers.py`
   - **Stays out**: the round scripts `analysis_r2.py` and `analysis_r3.py`, and the `suk-prompt` re-prediction set
 - **Caveat**: the zero-shot tie rests on picking thresholds on validation, a choice made after round 1's results ([D8]).
 - **Next**:

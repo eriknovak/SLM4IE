@@ -75,7 +75,7 @@ concluded: 2026-11-26
 - **Input**: the training split of slm4ie-pretrain, one 1,024-token sequence per item, packed into batches of 4,608 sequences.
 - **Output**: a checkpoint every 500 batches and per-batch training loss, learning rate and gradient norm in the MLflow run 0e0b096c, on the training host.
 - **How**: ModernSloBERT's `scripts/train.py` launched upstream ModernBERT's training code with the resolved config `configs/pretrain-modernbert-base.yaml`, on two GPUs; the training code lives in ModernSloBERT. 30% of tokens are masked per batch; the learning rate follows [D3]. The settings below are tabled from that config in `tables/training-value-by-setting.csv`.
-- **Code**: `analysis.py::training_settings`
+- **Code**: `experiments/tools/analysis_helpers.py::training_settings`
 - **Settings**: `max_duration` (training length, 66,836,000,000 tokens), `optimizer.lr` (peak learning rate, 8e-4), `global_train_batch_size` (sequences per batch, 4,608), `mlm_probability` (training masking rate, 0.3)
 
 ### M2 — Score the validation split every 500 batches

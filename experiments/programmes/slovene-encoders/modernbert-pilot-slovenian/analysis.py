@@ -30,6 +30,7 @@ EXPERIMENTS = next(p for p in Path(__file__).resolve().parents if p.name == "exp
 TOOLS = EXPERIMENTS / "tools"
 sys.path.insert(0, str(TOOLS if (TOOLS / "create_assets.py").is_file() else EXPERIMENTS))
 
+from analysis_helpers import corpus_dataset_tables, training_settings  # noqa: E402
 from create_assets import FULL_WIDTH, ONE_COLUMN, Claim, save_figure, save_table  # noqa: E402
 from datachart.charts import LineChart  # noqa: E402
 from datachart.constants import SHOW_GRID  # noqa: E402
@@ -139,77 +140,6 @@ def schedule_bounds(config: dict, manifest: dict) -> dict[str, float]:
     decay = int(str(config["scheduler"]["t_decay"]).removesuffix("tok")) / 1e9
     pass_tokens = manifest["totals"]["train"]["tokens"] / 1e9
     return {"fourth_pass": (PASSES - 1) * pass_tokens, "decay": end - decay, "end": end}
-
-
-def training_settings(config: dict) -> list[dict[str, object]]:
-    """Read the training settings the record cites from the run's resolved config.
-
-    Args:
-        config: The run's resolved training config.
-
-    Returns:
-        One row per setting, its dotted key and its value as written.
-    """
-    rows = []
-    for key in TRAINING_KEYS:
-        value = config
-        for part in key.split("."):
-            value = value[part]
-        rows.append({"key": key, "value": str(value)})
-    return rows
-
-
-def dataset_tables(manifest: dict) -> None:
-    """Write the summary, fields and per-source statistics tables of the corpus.
-
-    Args:
-        manifest: The corpus conversion manifest.
-    """
-    totals = manifest["totals"]
-    save_table(
-        [
-            {"statistic": "documents", "value": totals["train"]["documents"], "note": "training split"},
-            {"statistic": "sources", "value": len(manifest["counts"]), "note": ""},
-            {"statistic": "tokens", "value": totals["train"]["tokens"], "note": "training split"},
-            {"statistic": "samples", "value": totals["train"]["samples"], "note": "1,024-token sequences"},
-            {
-                "statistic": "validation documents",
-                "value": totals["validation"]["documents"],
-                "note": "held out by document",
-            },
-            {"statistic": "validation tokens", "value": totals["validation"]["tokens"], "note": ""},
-        ],
-        TABLES / "dataset-slm4ie-pretrain-summary.csv",
-    )
-    save_table(
-        [
-            {
-                "field": "input_ids",
-                "type": "numeric",
-                "distinct": "",
-                "values": "",
-            },
-            {
-                "field": "source",
-                "type": "categorical",
-                "distinct": len(manifest["counts"]),
-                "values": ", ".join(sorted(manifest["counts"])[:5]),
-            },
-            {"field": "split", "type": "categorical", "distinct": 2, "values": "train, validation"},
-        ],
-        TABLES / "dataset-slm4ie-pretrain-fields.csv",
-    )
-    rows = [
-        {
-            "source": source,
-            "documents": counts["train"]["documents"],
-            "tokens": counts["train"]["tokens"],
-            "validation_documents": counts["validation"]["documents"],
-            "validation_tokens": counts["validation"]["tokens"],
-        }
-        for source, counts in manifest["counts"].items()
-    ]
-    save_table(sorted(rows, key=lambda row: -row["documents"]), TABLES / "dataset-slm4ie-pretrain-statistics.csv")
 
 
 def curve(rows: list[dict[str, float | None]], column: str, scale: float = 1.0) -> list[dict[str, float]]:
@@ -371,8 +301,8 @@ def main(args: argparse.Namespace) -> None:
     config = yaml.safe_load(TRAIN_CONFIG.read_text(encoding="utf8"))
 
     if args.step == "data":
-        dataset_tables(manifest)
-        save_table(training_settings(config), TABLES / "training-value-by-setting.csv")
+        corpus_dataset_tables(manifest, "slm4ie-pretrain", TABLES)
+        save_table(training_settings(config, TRAINING_KEYS), TABLES / "training-value-by-setting.csv")
         return
 
     if args.step == "tables":

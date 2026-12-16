@@ -53,7 +53,10 @@ mlflow:
 
 # --- Entries ------------------------------------------------------------
 entries:
-  sentence-dedup/bpe-32000-modernbert-1024:    # ModernSloBERT pretraining
+  # the ModernBERT pilot's corpus, pretokenized/sentence-dedup/bpe-32000-modernbert-1024/, was
+  # built from stage 06 before the looser filters of ae8a61e rebuilt that stage in place; it has
+  # no entry, so no run can rebuild or overwrite it
+  sentence-dedup-looser/bpe-32000-modernbert-1024:    # ModernSloBERT pretraining, looser filters
     corpus: 06_sentence_dedup
     tokenizer: bpe-32000/hf-modernbert
     max_seq_len: 1024

@@ -1,0 +1,7 @@
+statistic,value,note
+documents,32002189,training split
+sources,18,
+tokens,28369645371,training split
+samples,50343013,"1,024-token sequences"
+validation documents,32185,held out by document
+validation tokens,27989403,

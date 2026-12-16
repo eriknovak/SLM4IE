@@ -1,0 +1,1542 @@
+{
+  "counts": {
+    "c4": {
+      "train": {
+        "documents": 3552327,
+        "dropped_chunks": 342,
+        "dropped_tokens": 1308,
+        "samples": 4884842,
+        "tokens": 2586856850
+      },
+      "validation": {
+        "documents": 3605,
+        "dropped_chunks": 0,
+        "dropped_tokens": 0,
+        "samples": 4916,
+        "tokens": 2583991
+      }
+    },
+    "cc100": {
+      "train": {
+        "documents": 2850111,
+        "dropped_chunks": 223,
+        "dropped_tokens": 926,
+        "samples": 3290255,
+        "tokens": 1130426159
+      },
+      "validation": {
+        "documents": 2806,
+        "dropped_chunks": 0,
+        "dropped_tokens": 0,
+        "samples": 3333,
+        "tokens": 1210017
+      }
+    },
+    "classla_web_sl": {
+      "train": {
+        "documents": 3326454,
+        "dropped_chunks": 1263,
+        "dropped_tokens": 4787,
+        "samples": 4281402,
+        "tokens": 2136786132
+      },
+      "validation": {
+        "documents": 3417,
+        "dropped_chunks": 1,
+        "dropped_tokens": 2,
+        "samples": 4502,
+        "tokens": 2318985
+      }
+    },
+    "classlawiki_sl": {
+      "train": {
+        "documents": 131150,
+        "dropped_chunks": 11,
+        "dropped_tokens": 48,
+        "samples": 153935,
+        "tokens": 52410244
+      },
+      "validation": {
+        "documents": 126,
+        "dropped_chunks": 0,
+        "dropped_tokens": 0,
+        "samples": 141,
+        "tokens": 44818
+      }
+    },
+    "coleslaw": {
+      "train": {
+        "documents": 434123,
+        "dropped_chunks": 1147,
+        "dropped_tokens": 3458,
+        "samples": 1058861,
+        "tokens": 704603635
+      },
+      "validation": {
+        "documents": 412,
+        "dropped_chunks": 2,
+        "dropped_tokens": 5,
+        "samples": 1011,
+        "tokens": 679284
+      }
+    },
+    "culturax": {
+      "train": {
+        "documents": 3308740,
+        "dropped_chunks": 44,
+        "dropped_tokens": 142,
+        "samples": 4879277,
+        "tokens": 2810428617
+      },
+      "validation": {
+        "documents": 3313,
+        "dropped_chunks": 0,
+        "dropped_tokens": 0,
+        "samples": 4654,
+        "tokens": 2592208
+      }
+    },
+    "finepdf": {
+      "train": {
+        "documents": 852878,
+        "dropped_chunks": 458,
+        "dropped_tokens": 1766,
+        "samples": 6272664,
+        "tokens": 5665023342
+      },
+      "validation": {
+        "documents": 857,
+        "dropped_chunks": 0,
+        "dropped_tokens": 0,
+        "samples": 5862,
+        "tokens": 5259589
+      }
+    },
+    "fineweb2": {
+      "train": {
+        "documents": 5269199,
+        "dropped_chunks": 566,
+        "dropped_tokens": 2221,
+        "samples": 6642593,
+        "tokens": 2996067738
+      },
+      "validation": {
+        "documents": 5349,
+        "dropped_chunks": 1,
+        "dropped_tokens": 5,
+        "samples": 6606,
+        "tokens": 2916585
+      }
+    },
+    "gigafida": {
+      "train": {
+        "documents": 728546,
+        "dropped_chunks": 154,
+        "dropped_tokens": 615,
+        "samples": 1932171,
+        "tokens": 1502830042
+      },
+      "validation": {
+        "documents": 735,
+        "dropped_chunks": 1,
+        "dropped_tokens": 3,
+        "samples": 1767,
+        "tokens": 1326930
+      }
+    },
+    "hplt": {
+      "train": {
+        "documents": 3641194,
+        "dropped_chunks": 491,
+        "dropped_tokens": 1965,
+        "samples": 4628267,
+        "tokens": 2316237595
+      },
+      "validation": {
+        "documents": 3676,
+        "dropped_chunks": 0,
+        "dropped_tokens": 0,
+        "samples": 4902,
+        "tokens": 2510849
+      }
+    },
+    "kas": {
+      "train": {
+        "documents": 66551,
+        "dropped_chunks": 5,
+        "dropped_tokens": 19,
+        "samples": 1520473,
+        "tokens": 1489029283
+      },
+      "validation": {
+        "documents": 71,
+        "dropped_chunks": 0,
+        "dropped_tokens": 0,
+        "samples": 1576,
+        "tokens": 1539152
+      }
+    },
+    "kzb": {
+      "train": {
+        "documents": 876,
+        "dropped_chunks": 0,
+        "dropped_tokens": 0,
+        "samples": 48031,
+        "tokens": 46779207
+      },
+      "validation": {
+        "documents": 0,
+        "dropped_chunks": 0,
+        "dropped_tokens": 0,
+        "samples": 0,
+        "tokens": 0
+      }
+    },
+    "macocu_sl": {
+      "train": {
+        "documents": 3560858,
+        "dropped_chunks": 1478,
+        "dropped_tokens": 6129,
+        "samples": 4080747,
+        "tokens": 1384601386
+      },
+      "validation": {
+        "documents": 3622,
+        "dropped_chunks": 0,
+        "dropped_tokens": 0,
+        "samples": 4139,
+        "tokens": 1386449
+      }
+    },
+    "oss": {
+      "train": {
+        "documents": 72661,
+        "dropped_chunks": 69,
+        "dropped_tokens": 227,
+        "samples": 2105512,
+        "tokens": 2026986853
+      },
+      "validation": {
+        "documents": 81,
+        "dropped_chunks": 0,
+        "dropped_tokens": 0,
+        "samples": 2259,
+        "tokens": 2173079
+      }
+    },
+    "povejmo_vemo_med": {
+      "train": {
+        "documents": 4927,
+        "dropped_chunks": 8,
+        "dropped_tokens": 17,
+        "samples": 39906,
+        "tokens": 37989881
+      },
+      "validation": {
+        "documents": 5,
+        "dropped_chunks": 0,
+        "dropped_tokens": 0,
+        "samples": 33,
+        "tokens": 30692
+      }
+    },
+    "siparl": {
+      "train": {
+        "documents": 864453,
+        "dropped_chunks": 312,
+        "dropped_tokens": 1167,
+        "samples": 943446,
+        "tokens": 287575021
+      },
+      "validation": {
+        "documents": 892,
+        "dropped_chunks": 0,
+        "dropped_tokens": 0,
+        "samples": 970,
+        "tokens": 292505
+      }
+    },
+    "slovenian_news": {
+      "train": {
+        "documents": 3331721,
+        "dropped_chunks": 80,
+        "dropped_tokens": 212,
+        "samples": 3574919,
+        "tokens": 1192540405
+      },
+      "validation": {
+        "documents": 3212,
+        "dropped_chunks": 0,
+        "dropped_tokens": 0,
+        "samples": 3439,
+        "tokens": 1122124
+      }
+    },
+    "solar": {
+      "train": {
+        "documents": 5420,
+        "dropped_chunks": 1,
+        "dropped_tokens": 4,
+        "samples": 5712,
+        "tokens": 2472981
+      },
+      "validation": {
+        "documents": 6,
+        "dropped_chunks": 0,
+        "dropped_tokens": 0,
+        "samples": 6,
+        "tokens": 2146
+      }
+    }
+  },
+  "inputs": {
+    "digest": "sha256:82e7b2386c1648a6f3e96485dc5a2f159ef4f85607a2e6bc5f8a268759745f6d",
+    "shards": [
+      {
+        "documents": 235817,
+        "part": "00000",
+        "path": "c4/00000.jsonl.gz"
+      },
+      {
+        "documents": 234160,
+        "part": "00001",
+        "path": "c4/00001.jsonl.gz"
+      },
+      {
+        "documents": 218554,
+        "part": "00002",
+        "path": "c4/00002.jsonl.gz"
+      },
+      {
+        "documents": 218561,
+        "part": "00003",
+        "path": "c4/00003.jsonl.gz"
+      },
+      {
+        "documents": 220825,
+        "part": "00004",
+        "path": "c4/00004.jsonl.gz"
+      },
+      {
+        "documents": 212074,
+        "part": "00005",
+        "path": "c4/00005.jsonl.gz"
+      },
+      {
+        "documents": 214731,
+        "part": "00006",
+        "path": "c4/00006.jsonl.gz"
+      },
+      {
+        "documents": 210981,
+        "part": "00007",
+        "path": "c4/00007.jsonl.gz"
+      },
+      {
+        "documents": 211507,
+        "part": "00008",
+        "path": "c4/00008.jsonl.gz"
+      },
+      {
+        "documents": 210288,
+        "part": "00009",
+        "path": "c4/00009.jsonl.gz"
+      },
+      {
+        "documents": 179129,
+        "part": "00010",
+        "path": "c4/00010.jsonl.gz"
+      },
+      {
+        "documents": 167083,
+        "part": "00011",
+        "path": "c4/00011.jsonl.gz"
+      },
+      {
+        "documents": 123408,
+        "part": "00012",
+        "path": "c4/00012.jsonl.gz"
+      },
+      {
+        "documents": 123690,
+        "part": "00013",
+        "path": "c4/00013.jsonl.gz"
+      },
+      {
+        "documents": 123527,
+        "part": "00014",
+        "path": "c4/00014.jsonl.gz"
+      },
+      {
+        "documents": 123333,
+        "part": "00015",
+        "path": "c4/00015.jsonl.gz"
+      },
+      {
+        "documents": 124218,
+        "part": "00016",
+        "path": "c4/00016.jsonl.gz"
+      },
+      {
+        "documents": 124402,
+        "part": "00017",
+        "path": "c4/00017.jsonl.gz"
+      },
+      {
+        "documents": 126461,
+        "part": "00018",
+        "path": "c4/00018.jsonl.gz"
+      },
+      {
+        "documents": 153183,
+        "part": "00019",
+        "path": "c4/00019.jsonl.gz"
+      },
+      {
+        "documents": 126072,
+        "part": "00020",
+        "path": "cc100/00020.jsonl.gz"
+      },
+      {
+        "documents": 130720,
+        "part": "00021",
+        "path": "cc100/00021.jsonl.gz"
+      },
+      {
+        "documents": 128771,
+        "part": "00022",
+        "path": "cc100/00022.jsonl.gz"
+      },
+      {
+        "documents": 127118,
+        "part": "00023",
+        "path": "cc100/00023.jsonl.gz"
+      },
+      {
+        "documents": 129381,
+        "part": "00024",
+        "path": "cc100/00024.jsonl.gz"
+      },
+      {
+        "documents": 125456,
+        "part": "00025",
+        "path": "cc100/00025.jsonl.gz"
+      },
+      {
+        "documents": 125584,
+        "part": "00026",
+        "path": "cc100/00026.jsonl.gz"
+      },
+      {
+        "documents": 131284,
+        "part": "00027",
+        "path": "cc100/00027.jsonl.gz"
+      },
+      {
+        "documents": 138538,
+        "part": "00028",
+        "path": "cc100/00028.jsonl.gz"
+      },
+      {
+        "documents": 147925,
+        "part": "00029",
+        "path": "cc100/00029.jsonl.gz"
+      },
+      {
+        "documents": 144890,
+        "part": "00030",
+        "path": "cc100/00030.jsonl.gz"
+      },
+      {
+        "documents": 145862,
+        "part": "00031",
+        "path": "cc100/00031.jsonl.gz"
+      },
+      {
+        "documents": 221140,
+        "part": "00032",
+        "path": "cc100/00032.jsonl.gz"
+      },
+      {
+        "documents": 215881,
+        "part": "00033",
+        "path": "cc100/00033.jsonl.gz"
+      },
+      {
+        "documents": 202384,
+        "part": "00034",
+        "path": "cc100/00034.jsonl.gz"
+      },
+      {
+        "documents": 170892,
+        "part": "00035",
+        "path": "cc100/00035.jsonl.gz"
+      },
+      {
+        "documents": 105612,
+        "part": "00036",
+        "path": "cc100/00036.jsonl.gz"
+      },
+      {
+        "documents": 109294,
+        "part": "00037",
+        "path": "cc100/00037.jsonl.gz"
+      },
+      {
+        "documents": 109981,
+        "part": "00038",
+        "path": "cc100/00038.jsonl.gz"
+      },
+      {
+        "documents": 116132,
+        "part": "00039",
+        "path": "cc100/00039.jsonl.gz"
+      },
+      {
+        "documents": 215613,
+        "part": "00040",
+        "path": "classla_web_sl/00040.jsonl.gz"
+      },
+      {
+        "documents": 246206,
+        "part": "00041",
+        "path": "classla_web_sl/00041.jsonl.gz"
+      },
+      {
+        "documents": 198535,
+        "part": "00042",
+        "path": "classla_web_sl/00042.jsonl.gz"
+      },
+      {
+        "documents": 263259,
+        "part": "00043",
+        "path": "classla_web_sl/00043.jsonl.gz"
+      },
+      {
+        "documents": 177555,
+        "part": "00044",
+        "path": "classla_web_sl/00044.jsonl.gz"
+      },
+      {
+        "documents": 170392,
+        "part": "00045",
+        "path": "classla_web_sl/00045.jsonl.gz"
+      },
+      {
+        "documents": 168459,
+        "part": "00046",
+        "path": "classla_web_sl/00046.jsonl.gz"
+      },
+      {
+        "documents": 192066,
+        "part": "00047",
+        "path": "classla_web_sl/00047.jsonl.gz"
+      },
+      {
+        "documents": 115287,
+        "part": "00048",
+        "path": "classla_web_sl/00048.jsonl.gz"
+      },
+      {
+        "documents": 96129,
+        "part": "00049",
+        "path": "classla_web_sl/00049.jsonl.gz"
+      },
+      {
+        "documents": 125209,
+        "part": "00050",
+        "path": "classla_web_sl/00050.jsonl.gz"
+      },
+      {
+        "documents": 202016,
+        "part": "00051",
+        "path": "classla_web_sl/00051.jsonl.gz"
+      },
+      {
+        "documents": 119507,
+        "part": "00052",
+        "path": "classla_web_sl/00052.jsonl.gz"
+      },
+      {
+        "documents": 103414,
+        "part": "00053",
+        "path": "classla_web_sl/00053.jsonl.gz"
+      },
+      {
+        "documents": 100936,
+        "part": "00054",
+        "path": "classla_web_sl/00054.jsonl.gz"
+      },
+      {
+        "documents": 98184,
+        "part": "00055",
+        "path": "classla_web_sl/00055.jsonl.gz"
+      },
+      {
+        "documents": 188410,
+        "part": "00056",
+        "path": "classla_web_sl/00056.jsonl.gz"
+      },
+      {
+        "documents": 175272,
+        "part": "00057",
+        "path": "classla_web_sl/00057.jsonl.gz"
+      },
+      {
+        "documents": 173356,
+        "part": "00058",
+        "path": "classla_web_sl/00058.jsonl.gz"
+      },
+      {
+        "documents": 200066,
+        "part": "00059",
+        "path": "classla_web_sl/00059.jsonl.gz"
+      },
+      {
+        "documents": 131276,
+        "part": "00060",
+        "path": "classlawiki_sl/00060.jsonl.gz"
+      },
+      {
+        "documents": 43461,
+        "part": "00061",
+        "path": "coleslaw/00061.jsonl.gz"
+      },
+      {
+        "documents": 65072,
+        "part": "00062",
+        "path": "coleslaw/00062.jsonl.gz"
+      },
+      {
+        "documents": 52003,
+        "part": "00063",
+        "path": "coleslaw/00063.jsonl.gz"
+      },
+      {
+        "documents": 67763,
+        "part": "00064",
+        "path": "coleslaw/00064.jsonl.gz"
+      },
+      {
+        "documents": 124226,
+        "part": "00065",
+        "path": "coleslaw/00065.jsonl.gz"
+      },
+      {
+        "documents": 54360,
+        "part": "00066",
+        "path": "coleslaw/00066.jsonl.gz"
+      },
+      {
+        "documents": 27650,
+        "part": "00067",
+        "path": "coleslaw/00067.jsonl.gz"
+      },
+      {
+        "documents": 114955,
+        "part": "00068",
+        "path": "culturax/00068.jsonl.gz"
+      },
+      {
+        "documents": 113224,
+        "part": "00069",
+        "path": "culturax/00069.jsonl.gz"
+      },
+      {
+        "documents": 113194,
+        "part": "00070",
+        "path": "culturax/00070.jsonl.gz"
+      },
+      {
+        "documents": 112295,
+        "part": "00071",
+        "path": "culturax/00071.jsonl.gz"
+      },
+      {
+        "documents": 112270,
+        "part": "00072",
+        "path": "culturax/00072.jsonl.gz"
+      },
+      {
+        "documents": 111631,
+        "part": "00073",
+        "path": "culturax/00073.jsonl.gz"
+      },
+      {
+        "documents": 111386,
+        "part": "00074",
+        "path": "culturax/00074.jsonl.gz"
+      },
+      {
+        "documents": 113032,
+        "part": "00075",
+        "path": "culturax/00075.jsonl.gz"
+      },
+      {
+        "documents": 277648,
+        "part": "00076",
+        "path": "culturax/00076.jsonl.gz"
+      },
+      {
+        "documents": 243422,
+        "part": "00077",
+        "path": "culturax/00077.jsonl.gz"
+      },
+      {
+        "documents": 204172,
+        "part": "00078",
+        "path": "culturax/00078.jsonl.gz"
+      },
+      {
+        "documents": 180775,
+        "part": "00079",
+        "path": "culturax/00079.jsonl.gz"
+      },
+      {
+        "documents": 180044,
+        "part": "00080",
+        "path": "culturax/00080.jsonl.gz"
+      },
+      {
+        "documents": 178638,
+        "part": "00081",
+        "path": "culturax/00081.jsonl.gz"
+      },
+      {
+        "documents": 185655,
+        "part": "00082",
+        "path": "culturax/00082.jsonl.gz"
+      },
+      {
+        "documents": 183870,
+        "part": "00083",
+        "path": "culturax/00083.jsonl.gz"
+      },
+      {
+        "documents": 187222,
+        "part": "00084",
+        "path": "culturax/00084.jsonl.gz"
+      },
+      {
+        "documents": 186477,
+        "part": "00085",
+        "path": "culturax/00085.jsonl.gz"
+      },
+      {
+        "documents": 186076,
+        "part": "00086",
+        "path": "culturax/00086.jsonl.gz"
+      },
+      {
+        "documents": 216067,
+        "part": "00087",
+        "path": "culturax/00087.jsonl.gz"
+      },
+      {
+        "documents": 22682,
+        "part": "00088",
+        "path": "finepdf/00088.jsonl.gz"
+      },
+      {
+        "documents": 22191,
+        "part": "00089",
+        "path": "finepdf/00089.jsonl.gz"
+      },
+      {
+        "documents": 24125,
+        "part": "00090",
+        "path": "finepdf/00090.jsonl.gz"
+      },
+      {
+        "documents": 22470,
+        "part": "00091",
+        "path": "finepdf/00091.jsonl.gz"
+      },
+      {
+        "documents": 20434,
+        "part": "00092",
+        "path": "finepdf/00092.jsonl.gz"
+      },
+      {
+        "documents": 21364,
+        "part": "00093",
+        "path": "finepdf/00093.jsonl.gz"
+      },
+      {
+        "documents": 22476,
+        "part": "00094",
+        "path": "finepdf/00094.jsonl.gz"
+      },
+      {
+        "documents": 23115,
+        "part": "00095",
+        "path": "finepdf/00095.jsonl.gz"
+      },
+      {
+        "documents": 46930,
+        "part": "00096",
+        "path": "finepdf/00096.jsonl.gz"
+      },
+      {
+        "documents": 45348,
+        "part": "00097",
+        "path": "finepdf/00097.jsonl.gz"
+      },
+      {
+        "documents": 46174,
+        "part": "00098",
+        "path": "finepdf/00098.jsonl.gz"
+      },
+      {
+        "documents": 67307,
+        "part": "00099",
+        "path": "finepdf/00099.jsonl.gz"
+      },
+      {
+        "documents": 68496,
+        "part": "00100",
+        "path": "finepdf/00100.jsonl.gz"
+      },
+      {
+        "documents": 67682,
+        "part": "00101",
+        "path": "finepdf/00101.jsonl.gz"
+      },
+      {
+        "documents": 66416,
+        "part": "00102",
+        "path": "finepdf/00102.jsonl.gz"
+      },
+      {
+        "documents": 65913,
+        "part": "00103",
+        "path": "finepdf/00103.jsonl.gz"
+      },
+      {
+        "documents": 60388,
+        "part": "00104",
+        "path": "finepdf/00104.jsonl.gz"
+      },
+      {
+        "documents": 47106,
+        "part": "00105",
+        "path": "finepdf/00105.jsonl.gz"
+      },
+      {
+        "documents": 45002,
+        "part": "00106",
+        "path": "finepdf/00106.jsonl.gz"
+      },
+      {
+        "documents": 48116,
+        "part": "00107",
+        "path": "finepdf/00107.jsonl.gz"
+      },
+      {
+        "documents": 299814,
+        "part": "00108",
+        "path": "fineweb2/00108.jsonl.gz"
+      },
+      {
+        "documents": 301478,
+        "part": "00109",
+        "path": "fineweb2/00109.jsonl.gz"
+      },
+      {
+        "documents": 302905,
+        "part": "00110",
+        "path": "fineweb2/00110.jsonl.gz"
+      },
+      {
+        "documents": 304613,
+        "part": "00111",
+        "path": "fineweb2/00111.jsonl.gz"
+      },
+      {
+        "documents": 305526,
+        "part": "00112",
+        "path": "fineweb2/00112.jsonl.gz"
+      },
+      {
+        "documents": 304388,
+        "part": "00113",
+        "path": "fineweb2/00113.jsonl.gz"
+      },
+      {
+        "documents": 306325,
+        "part": "00114",
+        "path": "fineweb2/00114.jsonl.gz"
+      },
+      {
+        "documents": 307901,
+        "part": "00115",
+        "path": "fineweb2/00115.jsonl.gz"
+      },
+      {
+        "documents": 309472,
+        "part": "00116",
+        "path": "fineweb2/00116.jsonl.gz"
+      },
+      {
+        "documents": 331503,
+        "part": "00117",
+        "path": "fineweb2/00117.jsonl.gz"
+      },
+      {
+        "documents": 335594,
+        "part": "00118",
+        "path": "fineweb2/00118.jsonl.gz"
+      },
+      {
+        "documents": 336218,
+        "part": "00119",
+        "path": "fineweb2/00119.jsonl.gz"
+      },
+      {
+        "documents": 227165,
+        "part": "00120",
+        "path": "fineweb2/00120.jsonl.gz"
+      },
+      {
+        "documents": 191541,
+        "part": "00121",
+        "path": "fineweb2/00121.jsonl.gz"
+      },
+      {
+        "documents": 184204,
+        "part": "00122",
+        "path": "fineweb2/00122.jsonl.gz"
+      },
+      {
+        "documents": 183818,
+        "part": "00123",
+        "path": "fineweb2/00123.jsonl.gz"
+      },
+      {
+        "documents": 183155,
+        "part": "00124",
+        "path": "fineweb2/00124.jsonl.gz"
+      },
+      {
+        "documents": 184791,
+        "part": "00125",
+        "path": "fineweb2/00125.jsonl.gz"
+      },
+      {
+        "documents": 187334,
+        "part": "00126",
+        "path": "fineweb2/00126.jsonl.gz"
+      },
+      {
+        "documents": 186803,
+        "part": "00127",
+        "path": "fineweb2/00127.jsonl.gz"
+      },
+      {
+        "documents": 48425,
+        "part": "00128",
+        "path": "gigafida/00128.jsonl.gz"
+      },
+      {
+        "documents": 47908,
+        "part": "00129",
+        "path": "gigafida/00129.jsonl.gz"
+      },
+      {
+        "documents": 38586,
+        "part": "00130",
+        "path": "gigafida/00130.jsonl.gz"
+      },
+      {
+        "documents": 47308,
+        "part": "00131",
+        "path": "gigafida/00131.jsonl.gz"
+      },
+      {
+        "documents": 44574,
+        "part": "00132",
+        "path": "gigafida/00132.jsonl.gz"
+      },
+      {
+        "documents": 42415,
+        "part": "00133",
+        "path": "gigafida/00133.jsonl.gz"
+      },
+      {
+        "documents": 42241,
+        "part": "00134",
+        "path": "gigafida/00134.jsonl.gz"
+      },
+      {
+        "documents": 58927,
+        "part": "00135",
+        "path": "gigafida/00135.jsonl.gz"
+      },
+      {
+        "documents": 43452,
+        "part": "00136",
+        "path": "gigafida/00136.jsonl.gz"
+      },
+      {
+        "documents": 52521,
+        "part": "00137",
+        "path": "gigafida/00137.jsonl.gz"
+      },
+      {
+        "documents": 47241,
+        "part": "00138",
+        "path": "gigafida/00138.jsonl.gz"
+      },
+      {
+        "documents": 41666,
+        "part": "00139",
+        "path": "gigafida/00139.jsonl.gz"
+      },
+      {
+        "documents": 55985,
+        "part": "00140",
+        "path": "gigafida/00140.jsonl.gz"
+      },
+      {
+        "documents": 51030,
+        "part": "00141",
+        "path": "gigafida/00141.jsonl.gz"
+      },
+      {
+        "documents": 48795,
+        "part": "00142",
+        "path": "gigafida/00142.jsonl.gz"
+      },
+      {
+        "documents": 18207,
+        "part": "00143",
+        "path": "gigafida/00143.jsonl.gz"
+      },
+      {
+        "documents": 189350,
+        "part": "00144",
+        "path": "hplt/00144.jsonl.gz"
+      },
+      {
+        "documents": 234307,
+        "part": "00145",
+        "path": "hplt/00145.jsonl.gz"
+      },
+      {
+        "documents": 234443,
+        "part": "00146",
+        "path": "hplt/00146.jsonl.gz"
+      },
+      {
+        "documents": 244120,
+        "part": "00147",
+        "path": "hplt/00147.jsonl.gz"
+      },
+      {
+        "documents": 146600,
+        "part": "00148",
+        "path": "hplt/00148.jsonl.gz"
+      },
+      {
+        "documents": 149216,
+        "part": "00149",
+        "path": "hplt/00149.jsonl.gz"
+      },
+      {
+        "documents": 158010,
+        "part": "00150",
+        "path": "hplt/00150.jsonl.gz"
+      },
+      {
+        "documents": 134749,
+        "part": "00151",
+        "path": "hplt/00151.jsonl.gz"
+      },
+      {
+        "documents": 142428,
+        "part": "00152",
+        "path": "hplt/00152.jsonl.gz"
+      },
+      {
+        "documents": 152508,
+        "part": "00153",
+        "path": "hplt/00153.jsonl.gz"
+      },
+      {
+        "documents": 151936,
+        "part": "00154",
+        "path": "hplt/00154.jsonl.gz"
+      },
+      {
+        "documents": 145742,
+        "part": "00155",
+        "path": "hplt/00155.jsonl.gz"
+      },
+      {
+        "documents": 199505,
+        "part": "00156",
+        "path": "hplt/00156.jsonl.gz"
+      },
+      {
+        "documents": 189205,
+        "part": "00157",
+        "path": "hplt/00157.jsonl.gz"
+      },
+      {
+        "documents": 190944,
+        "part": "00158",
+        "path": "hplt/00158.jsonl.gz"
+      },
+      {
+        "documents": 193558,
+        "part": "00159",
+        "path": "hplt/00159.jsonl.gz"
+      },
+      {
+        "documents": 199104,
+        "part": "00160",
+        "path": "hplt/00160.jsonl.gz"
+      },
+      {
+        "documents": 200129,
+        "part": "00161",
+        "path": "hplt/00161.jsonl.gz"
+      },
+      {
+        "documents": 200973,
+        "part": "00162",
+        "path": "hplt/00162.jsonl.gz"
+      },
+      {
+        "documents": 188043,
+        "part": "00163",
+        "path": "hplt/00163.jsonl.gz"
+      },
+      {
+        "documents": 3989,
+        "part": "00164",
+        "path": "kas/00164.jsonl.gz"
+      },
+      {
+        "documents": 4103,
+        "part": "00165",
+        "path": "kas/00165.jsonl.gz"
+      },
+      {
+        "documents": 3772,
+        "part": "00166",
+        "path": "kas/00166.jsonl.gz"
+      },
+      {
+        "documents": 3808,
+        "part": "00167",
+        "path": "kas/00167.jsonl.gz"
+      },
+      {
+        "documents": 3763,
+        "part": "00168",
+        "path": "kas/00168.jsonl.gz"
+      },
+      {
+        "documents": 3870,
+        "part": "00169",
+        "path": "kas/00169.jsonl.gz"
+      },
+      {
+        "documents": 3690,
+        "part": "00170",
+        "path": "kas/00170.jsonl.gz"
+      },
+      {
+        "documents": 3935,
+        "part": "00171",
+        "path": "kas/00171.jsonl.gz"
+      },
+      {
+        "documents": 5154,
+        "part": "00172",
+        "path": "kas/00172.jsonl.gz"
+      },
+      {
+        "documents": 5566,
+        "part": "00173",
+        "path": "kas/00173.jsonl.gz"
+      },
+      {
+        "documents": 5666,
+        "part": "00174",
+        "path": "kas/00174.jsonl.gz"
+      },
+      {
+        "documents": 5772,
+        "part": "00175",
+        "path": "kas/00175.jsonl.gz"
+      },
+      {
+        "documents": 5561,
+        "part": "00176",
+        "path": "kas/00176.jsonl.gz"
+      },
+      {
+        "documents": 5545,
+        "part": "00177",
+        "path": "kas/00177.jsonl.gz"
+      },
+      {
+        "documents": 2428,
+        "part": "00178",
+        "path": "kas/00178.jsonl.gz"
+      },
+      {
+        "documents": 876,
+        "part": "00179",
+        "path": "kzb/00179.jsonl.gz"
+      },
+      {
+        "documents": 114763,
+        "part": "00180",
+        "path": "macocu_sl/00180.jsonl.gz"
+      },
+      {
+        "documents": 139400,
+        "part": "00181",
+        "path": "macocu_sl/00181.jsonl.gz"
+      },
+      {
+        "documents": 121158,
+        "part": "00182",
+        "path": "macocu_sl/00182.jsonl.gz"
+      },
+      {
+        "documents": 148409,
+        "part": "00183",
+        "path": "macocu_sl/00183.jsonl.gz"
+      },
+      {
+        "documents": 206522,
+        "part": "00184",
+        "path": "macocu_sl/00184.jsonl.gz"
+      },
+      {
+        "documents": 221472,
+        "part": "00185",
+        "path": "macocu_sl/00185.jsonl.gz"
+      },
+      {
+        "documents": 218740,
+        "part": "00186",
+        "path": "macocu_sl/00186.jsonl.gz"
+      },
+      {
+        "documents": 221508,
+        "part": "00187",
+        "path": "macocu_sl/00187.jsonl.gz"
+      },
+      {
+        "documents": 299299,
+        "part": "00188",
+        "path": "macocu_sl/00188.jsonl.gz"
+      },
+      {
+        "documents": 233736,
+        "part": "00189",
+        "path": "macocu_sl/00189.jsonl.gz"
+      },
+      {
+        "documents": 245760,
+        "part": "00190",
+        "path": "macocu_sl/00190.jsonl.gz"
+      },
+      {
+        "documents": 240547,
+        "part": "00191",
+        "path": "macocu_sl/00191.jsonl.gz"
+      },
+      {
+        "documents": 181772,
+        "part": "00192",
+        "path": "macocu_sl/00192.jsonl.gz"
+      },
+      {
+        "documents": 190338,
+        "part": "00193",
+        "path": "macocu_sl/00193.jsonl.gz"
+      },
+      {
+        "documents": 143217,
+        "part": "00194",
+        "path": "macocu_sl/00194.jsonl.gz"
+      },
+      {
+        "documents": 137179,
+        "part": "00195",
+        "path": "macocu_sl/00195.jsonl.gz"
+      },
+      {
+        "documents": 128098,
+        "part": "00196",
+        "path": "macocu_sl/00196.jsonl.gz"
+      },
+      {
+        "documents": 125429,
+        "part": "00197",
+        "path": "macocu_sl/00197.jsonl.gz"
+      },
+      {
+        "documents": 134800,
+        "part": "00198",
+        "path": "macocu_sl/00198.jsonl.gz"
+      },
+      {
+        "documents": 112333,
+        "part": "00199",
+        "path": "macocu_sl/00199.jsonl.gz"
+      },
+      {
+        "documents": 3701,
+        "part": "00200",
+        "path": "oss/00200.jsonl.gz"
+      },
+      {
+        "documents": 4438,
+        "part": "00201",
+        "path": "oss/00201.jsonl.gz"
+      },
+      {
+        "documents": 3977,
+        "part": "00202",
+        "path": "oss/00202.jsonl.gz"
+      },
+      {
+        "documents": 4436,
+        "part": "00203",
+        "path": "oss/00203.jsonl.gz"
+      },
+      {
+        "documents": 4068,
+        "part": "00204",
+        "path": "oss/00204.jsonl.gz"
+      },
+      {
+        "documents": 4506,
+        "part": "00205",
+        "path": "oss/00205.jsonl.gz"
+      },
+      {
+        "documents": 4070,
+        "part": "00206",
+        "path": "oss/00206.jsonl.gz"
+      },
+      {
+        "documents": 4521,
+        "part": "00207",
+        "path": "oss/00207.jsonl.gz"
+      },
+      {
+        "documents": 4015,
+        "part": "00208",
+        "path": "oss/00208.jsonl.gz"
+      },
+      {
+        "documents": 4723,
+        "part": "00209",
+        "path": "oss/00209.jsonl.gz"
+      },
+      {
+        "documents": 4005,
+        "part": "00210",
+        "path": "oss/00210.jsonl.gz"
+      },
+      {
+        "documents": 1603,
+        "part": "00211",
+        "path": "oss/00211.jsonl.gz"
+      },
+      {
+        "documents": 3751,
+        "part": "00212",
+        "path": "oss/00212.jsonl.gz"
+      },
+      {
+        "documents": 4608,
+        "part": "00213",
+        "path": "oss/00213.jsonl.gz"
+      },
+      {
+        "documents": 3828,
+        "part": "00214",
+        "path": "oss/00214.jsonl.gz"
+      },
+      {
+        "documents": 4406,
+        "part": "00215",
+        "path": "oss/00215.jsonl.gz"
+      },
+      {
+        "documents": 3639,
+        "part": "00216",
+        "path": "oss/00216.jsonl.gz"
+      },
+      {
+        "documents": 4447,
+        "part": "00217",
+        "path": "oss/00217.jsonl.gz"
+      },
+      {
+        "documents": 4932,
+        "part": "00218",
+        "path": "povejmo_vemo_med/00218.jsonl.gz"
+      },
+      {
+        "documents": 402740,
+        "part": "00219",
+        "path": "siparl/00219.jsonl.gz"
+      },
+      {
+        "documents": 258750,
+        "part": "00220",
+        "path": "siparl/00220.jsonl.gz"
+      },
+      {
+        "documents": 203855,
+        "part": "00221",
+        "path": "siparl/00221.jsonl.gz"
+      },
+      {
+        "documents": 143747,
+        "part": "00222",
+        "path": "slovenian_news/00222.jsonl.gz"
+      },
+      {
+        "documents": 157038,
+        "part": "00223",
+        "path": "slovenian_news/00223.jsonl.gz"
+      },
+      {
+        "documents": 144053,
+        "part": "00224",
+        "path": "slovenian_news/00224.jsonl.gz"
+      },
+      {
+        "documents": 138255,
+        "part": "00225",
+        "path": "slovenian_news/00225.jsonl.gz"
+      },
+      {
+        "documents": 155626,
+        "part": "00226",
+        "path": "slovenian_news/00226.jsonl.gz"
+      },
+      {
+        "documents": 137612,
+        "part": "00227",
+        "path": "slovenian_news/00227.jsonl.gz"
+      },
+      {
+        "documents": 126651,
+        "part": "00228",
+        "path": "slovenian_news/00228.jsonl.gz"
+      },
+      {
+        "documents": 147008,
+        "part": "00229",
+        "path": "slovenian_news/00229.jsonl.gz"
+      },
+      {
+        "documents": 156923,
+        "part": "00230",
+        "path": "slovenian_news/00230.jsonl.gz"
+      },
+      {
+        "documents": 184224,
+        "part": "00231",
+        "path": "slovenian_news/00231.jsonl.gz"
+      },
+      {
+        "documents": 189306,
+        "part": "00232",
+        "path": "slovenian_news/00232.jsonl.gz"
+      },
+      {
+        "documents": 184465,
+        "part": "00233",
+        "path": "slovenian_news/00233.jsonl.gz"
+      },
+      {
+        "documents": 177612,
+        "part": "00234",
+        "path": "slovenian_news/00234.jsonl.gz"
+      },
+      {
+        "documents": 193039,
+        "part": "00235",
+        "path": "slovenian_news/00235.jsonl.gz"
+      },
+      {
+        "documents": 196918,
+        "part": "00236",
+        "path": "slovenian_news/00236.jsonl.gz"
+      },
+      {
+        "documents": 187941,
+        "part": "00237",
+        "path": "slovenian_news/00237.jsonl.gz"
+      },
+      {
+        "documents": 180991,
+        "part": "00238",
+        "path": "slovenian_news/00238.jsonl.gz"
+      },
+      {
+        "documents": 203792,
+        "part": "00239",
+        "path": "slovenian_news/00239.jsonl.gz"
+      },
+      {
+        "documents": 199292,
+        "part": "00240",
+        "path": "slovenian_news/00240.jsonl.gz"
+      },
+      {
+        "documents": 130440,
+        "part": "00241",
+        "path": "slovenian_news/00241.jsonl.gz"
+      },
+      {
+        "documents": 5426,
+        "part": "00242",
+        "path": "solar/00242.jsonl.gz"
+      }
+    ]
+  },
+  "key": "sentence-dedup-looser/bpe-32000-modernbert-1024",
+  "settings": {
+    "formats": [
+      "mds",
+      "parquet"
+    ],
+    "max_seq_len": 1024,
+    "min_chunk_tokens": 8,
+    "min_validation_docs": 10000,
+    "seed": 13,
+    "tokenizer_digest": "sha256:5baea54ab54e2555cf82eadc8a06228d559cacbe4e19efad56265daa4d273ee1",
+    "validation_share": 0.001
+  },
+  "totals": {
+    "train": {
+      "documents": 32002189,
+      "dropped_chunks": 6652,
+      "dropped_tokens": 25011,
+      "samples": 50343013,
+      "tokens": 28369645371
+    },
+    "validation": {
+      "documents": 32185,
+      "dropped_chunks": 5,
+      "dropped_tokens": 15,
+      "samples": 50116,
+      "tokens": 27989403
+    }
+  },
+  "validation_share_used": 0.001
+}

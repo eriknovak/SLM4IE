@@ -1,0 +1,5 @@
+corpus,entry,test_documents,with_shared_text
+pilot,ner/ssj500k,88,10
+pilot,ner/suk,442,68
+new,ner/ssj500k,88,15
+new,ner/suk,442,72

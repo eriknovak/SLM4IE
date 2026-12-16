@@ -1,0 +1,77 @@
+{
+  "by_dataset": {
+    "c4": {
+      "doc_count": 3555932,
+      "word_count": 865287137
+    },
+    "cc100": {
+      "doc_count": 2852917,
+      "word_count": 429646686
+    },
+    "classla_web_sl": {
+      "doc_count": 3329871,
+      "word_count": 827659028
+    },
+    "classlawiki_sl": {
+      "doc_count": 131276,
+      "word_count": 17176715
+    },
+    "coleslaw": {
+      "doc_count": 434535,
+      "word_count": 268469146
+    },
+    "culturax": {
+      "doc_count": 3312053,
+      "word_count": 1094472299
+    },
+    "finepdf": {
+      "doc_count": 853735,
+      "word_count": 1579824010
+    },
+    "fineweb2": {
+      "doc_count": 5274548,
+      "word_count": 1147304203
+    },
+    "gigafida": {
+      "doc_count": 729281,
+      "word_count": 570855317
+    },
+    "hplt": {
+      "doc_count": 3644870,
+      "word_count": 874970321
+    },
+    "kas": {
+      "doc_count": 66622,
+      "word_count": 599976870
+    },
+    "kzb": {
+      "doc_count": 876,
+      "word_count": 16000959
+    },
+    "macocu_sl": {
+      "doc_count": 3564480,
+      "word_count": 530062661
+    },
+    "oss": {
+      "doc_count": 72742,
+      "word_count": 713621088
+    },
+    "povejmo_vemo_med": {
+      "doc_count": 4932,
+      "word_count": 10422893
+    },
+    "siparl": {
+      "doc_count": 865345,
+      "word_count": 111374928
+    },
+    "slovenian_news": {
+      "doc_count": 3334933,
+      "word_count": 482285817
+    },
+    "solar": {
+      "doc_count": 5426,
+      "word_count": 840750
+    }
+  },
+  "total_words": 10140250828
+}
