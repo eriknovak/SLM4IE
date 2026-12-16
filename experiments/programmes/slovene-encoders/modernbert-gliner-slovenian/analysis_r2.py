@@ -156,10 +156,10 @@ def runs_at_picked_thresholds(
 
 
 def source_metric(run: dict[str, Any]) -> float | None:
-    """Read the logged pooled validation F1 at 0.5 of the round-1 run a re-prediction came from.
+    """Read the logged pooled validation F1 at 0.5 of the run a re-prediction came from.
 
     Args:
-        run: A round-2 run.
+        run: A scored run, re-predicted or not.
 
     Returns:
         The source run's metric; none for a run that re-predicts nothing.
@@ -361,7 +361,7 @@ def suk_trained_readings(
     datasets: list[str],
     pooled: list[str],
     c1: dict[str, Any],
-) -> dict[str, list[dict[str, Any]]]:
+) -> dict[str, Any]:
     """Write round 2's tables and figure, and return its clause, verdict and audit rows.
 
     Args:

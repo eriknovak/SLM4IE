@@ -334,6 +334,35 @@ def trial_rows(config: dict[str, Any], groups: dict[str, list[dict[str, Any]]]) 
     return sorted(rows, key=lambda row: int(row["trial"].split()[-1]))
 
 
+def clause_row(
+    clause: str, qualifier: str, value: float, low: float, high: float, margin: float | None, outcome: str
+) -> dict[str, Any]:
+    """Build one row of the clause readings table.
+
+    Args:
+        clause: The clause id.
+        qualifier: What the reading is cut on.
+        value: The difference read.
+        low: Its interval's lower end.
+        high: Its interval's upper end.
+        margin: The clause's margin; none for a measured clause.
+        outcome: The clause's outcome word.
+
+    Returns:
+        The row.
+    """
+    return {
+        "clause": clause,
+        "qualifier": qualifier,
+        "value": value,
+        "ci_low": low,
+        "ci_high": high,
+        "bar": None,
+        "margin": margin,
+        "outcome": outcome,
+    }
+
+
 # ===============================
 # Figures
 # ===============================
@@ -410,35 +439,6 @@ def difference_forest(
     # a tick at every given step, so both bounds are labelled
     figure.axes[0].set_xticks(ticks, [f"{tick:+.0f}".replace("-", MINUS) if tick else "0" for tick in ticks])
     return figure
-
-
-def clause_row(
-    clause: str, qualifier: str, value: float, low: float, high: float, margin: float | None, outcome: str
-) -> dict[str, Any]:
-    """Build one row of the clause readings table.
-
-    Args:
-        clause: The clause id.
-        qualifier: What the reading is cut on.
-        value: The difference read.
-        low: Its interval's lower end.
-        high: Its interval's upper end.
-        margin: The clause's margin; none for a measured clause.
-        outcome: The clause's outcome word.
-
-    Returns:
-        The row.
-    """
-    return {
-        "clause": clause,
-        "qualifier": qualifier,
-        "value": value,
-        "ci_low": low,
-        "ci_high": high,
-        "bar": None,
-        "margin": margin,
-        "outcome": outcome,
-    }
 
 
 def c1_figure(rows: list[dict[str, Any]]) -> Any:

@@ -357,7 +357,7 @@ def test_repredict_skips_a_source_already_re_predicted_into_the_sets_variant(
 
     from slm4ie.evaluation import gliner_training
 
-    # a re-prediction logged under the run name an earlier version gave it
+    # a re-prediction logged under another run name
     client, stored, experiment = finished_source_run(tmp_path, monkeypatch, tmp_path / "model")
     source = client.search_runs([stored], filter_string="attributes.run_name = 'train-pilot-seed0'")[0]
     earlier = client.create_run(

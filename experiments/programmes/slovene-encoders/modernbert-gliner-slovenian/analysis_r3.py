@@ -32,7 +32,7 @@ from analysis_helpers import mean_sd, predictions_dir, score_predictions, seeded
 from analysis_r2 import PILOT_SUK, REFERENCE_SUK, SAME_SCORE, SLAVICNER, source_metric
 
 from slm4ie.evaluation.gliner_training import POOLED_METRIC
-from slm4ie.evaluation.scoring import Counts, seeded_paired_difference_interval
+from slm4ie.evaluation.scoring import Counts, DocumentScore, seeded_paired_difference_interval
 
 # ===============================
 # Defaults
@@ -45,7 +45,8 @@ REFERENCE_PROMPT = f"{REFERENCE_SUK}-{PROMPT_SET}"
 # each re-predicted variant beside the variant whose models it re-predicts
 PAIRS = {PILOT_PROMPT: PILOT_SUK, REFERENCE_PROMPT: REFERENCE_SUK}
 PERSON = "PER"
-LABEL_LISTS = {PILOT_SUK: "SlavicNER's", REFERENCE_SUK: "SlavicNER's", PILOT_PROMPT: "SUK's", REFERENCE_PROMPT: "SUK's"}
+# each variant's SlavicNER label list, in the order of the round's table rows
+LABEL_LISTS = {PILOT_PROMPT: "SUK's", REFERENCE_PROMPT: "SUK's", PILOT_SUK: "SlavicNER's", REFERENCE_SUK: "SlavicNER's"}
 # the runs the round's run plan launched: ten pilot and five SloBERTa models
 LAUNCHED_RUNS = 15
 
@@ -54,16 +55,16 @@ LAUNCHED_RUNS = 15
 # ===============================
 
 
-def person_counts(run: dict[str, Any]) -> dict[str, Counts]:
-    """Read a run's strict counts on SlavicNER's persons, per test document.
+def person_counts(scores: dict[str, dict[str, DocumentScore]]) -> dict[str, Counts]:
+    """Read strict counts on SlavicNER's persons, per test document.
 
     Args:
-        run: A scored run.
+        scores: One run's document scores per dataset.
 
     Returns:
         The person counts keyed by document.
     """
-    return {key: score.by_label.get(PERSON, Counts()) for key, score in run["scores"][SLAVICNER].items()}
+    return {key: score.by_label.get(PERSON, Counts()) for key, score in scores[SLAVICNER].items()}
 
 
 def prompted_runs(
@@ -105,9 +106,9 @@ def person_rows(groups: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]
     Returns:
         The rows, SUK's label list first, the pilot before SloBERTa.
     """
-    persons = {variant: [person_counts(run) for run in runs] for variant, runs in groups.items()}
+    persons = {variant: [person_counts(run["scores"]) for run in runs] for variant, runs in groups.items()}
     rows = []
-    for variant in (PILOT_PROMPT, REFERENCE_PROMPT, PILOT_SUK, REFERENCE_SUK):
+    for variant in LABEL_LISTS:
         totals = [sum(counts.values(), Counts()) for counts in persons[variant]]
         f1, sd = mean_sd([total.f1 for total in totals])
         interval = (
@@ -132,33 +133,32 @@ def person_rows(groups: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]
     return rows
 
 
-def person_run_rows(
-    groups: dict[str, list[dict[str, Any]]], gold: dict[str, list[dict[str, Any]]]
-) -> list[dict[str, Any]]:
+def person_run_rows(groups: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
     """Build one row per model and label list: its person scores at its threshold and its recall at the floor.
 
     Args:
-        groups: The SUK-trained variants under SlavicNER's labels and under SUK's, each run scored at its threshold.
-        gold: SlavicNER's test documents under its dataset name.
+        groups: The SUK-trained variants under SlavicNER's labels and under SUK's, each run scored at its
+            threshold and at the prediction floor.
 
     Returns:
         The rows, in the order of `person_rows`, then by seed.
     """
     rows = []
-    for variant in (PILOT_PROMPT, REFERENCE_PROMPT, PILOT_SUK, REFERENCE_SUK):
+    for variant in LABEL_LISTS:
         for run in groups[variant]:
-            total = sum(person_counts(run).values(), Counts())
-            floor = score_predictions(predictions_dir(run["run_id"], EXPERIMENT.data_dir), gold, "test")
+            total = sum(person_counts(run["scores"]).values(), Counts())
             rows.append(
                 {
                     "variant": variant,
                     "label_list": LABEL_LISTS[variant],
                     "seed": run["seed"],
-                    "threshold": run["threshold"],
+                    "run_id": run["run_id"],
+                    "source_run_id": run["params"].get("source_run_id"),
+                    "picked_threshold": run["threshold"],
                     "person_strict_f1": total.f1,
                     "person_strict_precision": total.precision,
                     "person_strict_recall": total.recall,
-                    "person_strict_recall_at_floor": sum(person_counts({"scores": floor}).values(), Counts()).recall,
+                    "person_strict_recall_at_floor": sum(person_counts(run["floor_scores"]).values(), Counts()).recall,
                 }
             )
     return rows
@@ -185,10 +185,12 @@ def suk_prompt_readings(
     gold = {SLAVICNER: test_gold[SLAVICNER]}
     prompted = prompted_runs(groups, gold)
     both = {variant: groups[variant] for variant in PAIRS.values()} | prompted
+    for run in (run for runs in both.values() for run in runs):
+        run["floor_scores"] = score_predictions(predictions_dir(run["run_id"], EXPERIMENT.data_dir), gold, "test")
     rows = person_rows(both)
     write_table("train-backbone-suk-prompt-slavicner-person-f1-by-variant", rows)
     write_table("train-backbone-suk-prompt-slavicner-f1-by-label", label_rows(both, gold, [SLAVICNER]))
-    write_table("train-backbone-suk-prompt-slavicner-person-f1-by-run", person_run_rows(both, gold))
+    write_table("train-backbone-suk-prompt-slavicner-person-f1-by-run", person_run_rows(both))
 
     # the clause reading: the pilot minus SloBERTa on persons under SUK's labels
     c5 = next(row for row in rows if row["variant"] == PILOT_PROMPT)
