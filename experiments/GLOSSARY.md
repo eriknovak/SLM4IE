@@ -158,7 +158,7 @@ The repository's own vocabulary — tier, stage, entry, slug, backend and the re
 
 - **NER** (named-entity recognition): labelling spans of text with the kind of entity they name — a person, a place, a drug, a diagnosis. One of the information-extraction tasks the project targets.
 - **Entity span** (span, IE spans, extraction spans): a named entity's character range and label, `[start, end, label]`, `end` exclusive; labels such as `PER`, `LOC`, `ORG`, `MISC` or `DERIV-PER` (derived from a person's name). Decoded from IOB tags: `B-` opens, `I-` continues, `O` is outside.
-- **Entity labels** (PER, LOC, ORG, MISC, EVT, PRO): the named-entity classes of the four test sets: persons, locations, organisations, other names (miscellaneous), events and products; SlavicNER uses events and products in place of miscellaneous.
+- **Entity labels** (PER, LOC, ORG, MISC, DERIV-PER, EVT, PRO): the named-entity classes of the test sets: persons, locations, organisations, other names, adjectives derived from person names, events and products; SlavicNER has events and products in place of the other two.
 - **Fine-tuning**: further training of a pretrained model on labelled examples of the target task.
 - **IE** (information extraction): pulling structured facts — entities, relations, attributes — out of running text. The project's target task family.
 - **KAS-term**: a terminology-identification dataset built from KAS, the corpus of Slovene academic theses, with the spans of technical terms marked in each text.

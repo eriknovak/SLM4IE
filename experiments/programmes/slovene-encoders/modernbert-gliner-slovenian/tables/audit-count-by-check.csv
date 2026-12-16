@@ -10,3 +10,6 @@ round 2: fewest rows per cell,442,,"documents in the SUK test split, the cell C3
 round 2: fewest seeds per configuration,5,5,"ten for the SUK-trained pilot, five for every other configuration"
 round 2: tracked runs,25,25,the SUK-trained seeds and the re-predicted round-1 models
 round 2: re-predictions matching their round-1 run at 0.5,10,10,pooled validation strict span F1 from the saved predictions against the source run's metric
+round 3: fewest rows per cell,138,,"documents in the SlavicNER test split, holding 3867 gold persons, the cell C5 reads"
+round 3: tracked runs,15,15,the SUK-trained models re-predicted with SlavicNER prompted by SUK's labels
+round 3: re-predictions matching their round-2 run at 0.5,15,15,"logged pooled validation strict span F1, which the prompt change does not touch"

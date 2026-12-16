@@ -9,7 +9,10 @@ beside that model's own SlavicNER predictions, and writes:
 - each SUK-trained variant's SlavicNER person F1 under each label list, with
   its spread across seeds, and the pilot minus SloBERTa under SUK's labels
   with its paired interval (C5);
-- strict span F1 per label on SlavicNER for the four variants.
+- strict span F1 per label on SlavicNER for the four variants;
+- each model's person scores under each label list, with its person recall at
+  the prediction floor, to tell persons never predicted from persons scored
+  under the threshold.
 
 Its clause and audit rows go back to `analysis.py`, which writes the shared
 tables; run that script, which runs this one:
@@ -129,6 +132,38 @@ def person_rows(groups: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]
     return rows
 
 
+def person_run_rows(
+    groups: dict[str, list[dict[str, Any]]], gold: dict[str, list[dict[str, Any]]]
+) -> list[dict[str, Any]]:
+    """Build one row per model and label list: its person scores at its threshold and its recall at the floor.
+
+    Args:
+        groups: The SUK-trained variants under SlavicNER's labels and under SUK's, each run scored at its threshold.
+        gold: SlavicNER's test documents under its dataset name.
+
+    Returns:
+        The rows, in the order of `person_rows`, then by seed.
+    """
+    rows = []
+    for variant in (PILOT_PROMPT, REFERENCE_PROMPT, PILOT_SUK, REFERENCE_SUK):
+        for run in groups[variant]:
+            total = sum(person_counts(run).values(), Counts())
+            floor = score_predictions(predictions_dir(run["run_id"], EXPERIMENT.data_dir), gold, "test")
+            rows.append(
+                {
+                    "variant": variant,
+                    "label_list": LABEL_LISTS[variant],
+                    "seed": run["seed"],
+                    "threshold": run["threshold"],
+                    "person_strict_f1": total.f1,
+                    "person_strict_precision": total.precision,
+                    "person_strict_recall": total.recall,
+                    "person_strict_recall_at_floor": sum(person_counts({"scores": floor}).values(), Counts()).recall,
+                }
+            )
+    return rows
+
+
 # ===============================
 # The round's readings
 # ===============================
@@ -153,6 +188,7 @@ def suk_prompt_readings(
     rows = person_rows(both)
     write_table("train-backbone-suk-prompt-slavicner-person-f1-by-variant", rows)
     write_table("train-backbone-suk-prompt-slavicner-f1-by-label", label_rows(both, gold, [SLAVICNER]))
+    write_table("train-backbone-suk-prompt-slavicner-person-f1-by-run", person_run_rows(both, gold))
 
     # the clause reading: the pilot minus SloBERTa on persons under SUK's labels
     c5 = next(row for row in rows if row["variant"] == PILOT_PROMPT)
