@@ -8,7 +8,7 @@ base_commit: 6e9a993
 status: concluded
 kind:
 ticket: "#102"
-pr:
+pr: https://github.com/eriknovak/SLM4IE/pull/104
 mlflow: http://localhost:5555/#/experiments/21
 builds_on: [gliner-backbones-slovenian, modernbert-pilot-slovenian]
 varies: [encoder-transformers/modernbert]
