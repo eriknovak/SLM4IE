@@ -96,7 +96,7 @@ concluded:
 - **Tests**: whether the persons the SUK-trained pilot misses on SlavicNER follow the label prompt it trained with, or the persons themselves.
 - **Clauses**: C5
 - **Budget**: 0.5 GPU-hours on ijs-black, one GPU: minutes to re-predict the fifteen SUK-trained models, with room for a smoke run and a rerun.
-- **Pre-registered at**:
+- **Pre-registered at**: 6a69acf
 - **Earlier decisive**: C1 stands; C3 stands
 - **Closed**:
 
