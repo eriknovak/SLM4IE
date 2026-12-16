@@ -50,7 +50,8 @@ concluded:
   - **C2 · diagnostic · measured — How far this pilot sits from mmBERT-base, the multilingual encoder of the same design**: read on the table of pooled test strict span F1 per variant; reported as the pilot minus mmBERT-base with its paired interval, and whether that interval excludes zero. The two differ in pretraining languages, tokenizer, corpus and size, so the reading places the pilot beside its nearest design and does not isolate Slovene-only pretraining ([D1]; measured by [M4]).
   - **C3 · R2 — `modernbert-pilot-suk` against `sloberta-ijs-black-suk` on strict span F1 after SUK training, read on the SUK test split**: better if the interval of the pilot minus SloBERTa, both trained on Pile-NER with the SUK training split added, the pilot over ten seeds and SloBERTa over five, each run predicting at the threshold it scores best at on validation, lies above +Δ, with Δ = 2 points; worse if it lies below −Δ — equivalent inside ±Δ, undecided when it straddles a bound. It tells a weak encoder from weak transfer from English, the reading the round-1 result left open ([D5], [D7], [D8]; measured by [M5]).
   - **C4 · diagnostic · measured · R2 — How far the pilot sits from SloBERTa zero-shot once each round-1 model predicts at a threshold picked on validation**: read on the table of pooled test strict span F1 per variant at the picked thresholds; reported as the pilot minus SloBERTa with its paired interval, beside C1's reading at the fixed threshold of 0.5. It shows how much of the zero-shot gap the fixed threshold makes ([D8]; measured by [M6]).
-  - **Verdict rule**: C1 better or equivalent is confirmed: the pilot scores as well as SloBERTa or better. C1 undecided with the interval straddling +Δ is also confirmed, since its lower bound then lies above −Δ. C1 worse is refuted. C1 undecided with the interval straddling −Δ is inconclusive, and opens round R2, which retrains the pilot and SloBERTa with the SUK training split added. Amended 2026-12-15 for R2: C1 stands at undecided, and C3 now carries the word. C3 better or equivalent, or undecided with its interval straddling +Δ, is partial: the pilot is not shown as good as SloBERTa zero-shot, but it matches SloBERTa once Slovene labels are seen, so the recipe is kept. C3 worse is refuted: the pilot trails SloBERTa even with Slovene training, so the recipe goes back. C3 undecided with its interval straddling −Δ is inconclusive.
+  - **C5 · diagnostic · measured · R3 — How many of SlavicNER's persons the SUK-trained pilot finds when SlavicNER is prompted with SUK's labels**: read on the table of SlavicNER test strict span F1 per label for every SUK-trained model, under SlavicNER's own labels and under SUK's, each run at the threshold round 2 picked for it; reported as the pilot's person F1 under each label list with its spread across seeds, beside SloBERTa's, and the pilot minus SloBERTa on person F1 under SUK's labels with its paired interval. It tells a prompt the pilot tied to SUK's labels, the reading [F8] leaves open, apart from persons it lost ([D9]; measured by [M7]).
+  - **Verdict rule**: C1 better or equivalent is confirmed: the pilot scores as well as SloBERTa or better. C1 undecided with the interval straddling +Δ is also confirmed, since its lower bound then lies above −Δ. C1 worse is refuted. C1 undecided with the interval straddling −Δ is inconclusive, and opens round R2, which retrains the pilot and SloBERTa with the SUK training split added. Amended 2026-12-15 for R2: C1 stands at undecided, and C3 now carries the word. C3 better or equivalent, or undecided with its interval straddling +Δ, is partial: the pilot is not shown as good as SloBERTa zero-shot, but it matches SloBERTa once Slovene labels are seen, so the recipe is kept. C3 worse is refuted: the pilot trails SloBERTa even with Slovene training, so the recipe goes back. C3 undecided with its interval straddling −Δ is inconclusive. Amended 2026-12-16 for R3: the round adds no decisive clause; C1 and C3 stand, and C3 carries the word.
   - **Read beside the clauses, not as clauses**: the pilot's strict span F1 per test set, ssj500k and SUK apart, and on Janes-Tag and SlavicNER, beside the four earlier encoders; relaxed and per-label F1; the spread across seeds; the pilot's picked training settings beside SloBERTa's; parameters, peak inference memory and documents per second, measured on a different GPU from the earlier encoders; the pilot's validation score at steps 4,000 and 5,000, which shows whether the fixed schedule cut it short; whether its picked settings sit on a bound of the search range; windows truncated against the pilot's 1,024-token position limit, expected none; pooled test sentences found verbatim in the pilot's pretraining corpus; SloBERTa's five runs on ijs-black against its five stored runs, the shift the machine adds ([D3]).
 - **Outcome**: open
 
@@ -81,12 +82,23 @@ concluded:
 - **Budget**: 5 GPU-hours on ijs-black, at most two GPUs at once: about 2 for the pilot's ten seeds, 1 for SloBERTa's five and a quarter for re-predicting the ten round-1 models, with room for a rerun.
 - **Pre-registered at**: 1f30f1a
 - **Earlier decisive**: C1 stands
-- **Closed**:
+- **Closed**: 2026-12-16 pivot — C3 is equivalent, but after SUK training the pilot loses SlavicNER's persons, the one test set prompted with another label set; the user chose to test whether SUK's labels bring them back before the verdict, citing [F6], [F8]
 - **Variants**: <!-- generated by labflow_report derive from variants.yaml and the clause readings: edit those and rerun derive -->
   - `sloberta-ijs-black-suk` (from `sloberta-ijs-black`) — SloBERTa retrained over five seeds on ijs-black with the SUK training split added, each run at the threshold it scores best at on validation, the reference of C3. Changes: training data = Pile-NER plus the SUK training split, threshold = picked on validation.
   - `modernbert-pilot-suk` (from `sloberta-ijs-black-suk`) — GLiNER on the pilot at its round-1 settings, retrained over ten seeds with the SUK training split added, each run at the threshold it scores best at on validation. Changes: backbone = ModernBERT-base pilot from modernbert-pilot-slovenian, seeds = ten. Outcome: equivalent against `sloberta-ijs-black-suk` (C3).
   - `sloberta-ijs-black-val-threshold` (from `sloberta-ijs-black`) — SloBERTa's five round-1 models re-predicted, each at the threshold it scores best at on validation, the reference of C4. Changes: threshold = picked on validation.
   - `modernbert-pilot-val-threshold` (from `sloberta-ijs-black-val-threshold`) — the pilot's five round-1 models re-predicted, each at the threshold it scores best at on validation. Changes: backbone = ModernBERT-base pilot from modernbert-pilot-slovenian.
+
+### R3 — SlavicNER prompted with SUK's labels
+
+- **Opened**: 2026-12-16
+- **Motivated by**: [F8], the SUK-trained pilot's lost SlavicNER persons
+- **Tests**: whether the persons the SUK-trained pilot misses on SlavicNER follow the label prompt it trained with, or the persons themselves.
+- **Clauses**: C5
+- **Budget**: 0.5 GPU-hours on ijs-black, one GPU: minutes to re-predict the fifteen SUK-trained models, with room for a smoke run and a rerun.
+- **Pre-registered at**:
+- **Earlier decisive**: C1 stands; C3 stands
+- **Closed**:
 
 ## Design
 
@@ -169,8 +181,20 @@ concluded:
   1. Re-predict each round-1 model as [M5] step 3 does, in a run of its own that names the run it re-predicts.
   2. For each run and each threshold t from 0.05 to 0.95 in steps of 0.05, keep the spans scored over t and score strict span F1 over the pooled ssj500k and SUK validation documents.
   3. Take the t with the highest score, the lower on a tie, and score the test splits at it; no test score enters the pick.
-- **Code**: `slm4ie/evaluation/gliner_training.py::repredict` for the re-predictions; the pick is part of the round's analysis script, written at its first analysis pass
+- **Code**: `slm4ie/evaluation/gliner_training.py::repredict` for the re-predictions; `analysis_r2.py::pick_threshold` for the pick and `analysis_r2.py::runs_at_picked_thresholds` for the test scores at it
 - **Round**: R2
+
+### M7 — Re-predict the SUK-trained models with SlavicNER prompted by SUK's labels
+
+- **Input**: the fifteen models [M5] trained and saved, the pilot's ten and SloBERTa's five.
+- **Output**: per model, predictions on every validation and test split down to the floor of 0.05, SlavicNER prompted with SUK's five label strings and every other set with its own; scored at the threshold round 2 picked for the model ([M6]).
+- **How**:
+  1. Load each SUK-trained model from the folder its training run saved it to, in a run of its own that names the run it re-predicts, as [M6] step 1 does.
+  2. Predict every split as [M5] step 3 does, prompting SlavicNER with person, location, organization, miscellaneous entity and adjective derived from a person's name, in SUK's order.
+  3. Score SlavicNER's test documents per label at the model's round-2 threshold, against SlavicNER's own gold labels; event and product gold spans have no prompt and count as misses.
+- **Code**: `slm4ie/evaluation/gliner_training.py::repredict` with `--set suk-prompt`, `predict_entry` for the prompt
+- **Settings**: `repredictions.suk-prompt` (source round, training data, the prompted entries) in `configs/train-backbone.yaml`
+- **Round**: R3
 
 ## Decisions
 
@@ -248,6 +272,18 @@ concluded:
 - **History**:
   - 2026-12-15 (after runs; user) chosen when R2 opened.
 - **Round**: R2
+
+### D9 — Prompt SlavicNER alone with SUK's labels, at round-2 thresholds
+
+- **Decision**: R3 re-predicts the fifteen SUK-trained models with SlavicNER prompted by SUK's five label strings and every other set unchanged; each model keeps the threshold round 2 picked for it on pooled validation, which SlavicNER does not enter. The clause is measured and diagnostic, so the verdict stays with C3.
+- **Why**: SlavicNER is the one test set prompted with another label list, and ssj500k and Janes-Tag, prompted with SUK's, show no drop ([F8]). Changing only the prompt, on the same models at the same thresholds, isolates it.
+- **Alternatives**:
+  - Compare persons against SloBERTa with a margin, decisive: an outcome word, but a margin for persons on one test set has no earlier experiment to set it from.
+  - Also re-predict the ten zero-shot models: shows the prompt effect without SUK training, which [F8] does not ask about.
+  - Pick a new threshold under SUK's labels: the pick reads ssj500k and SUK validation, which the prompt change does not touch.
+- **History**:
+  - 2026-12-16 (before runs; user) chosen when R3 opened.
+- **Round**: R3
 
 ## Findings
 

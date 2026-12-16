@@ -117,6 +117,20 @@ prediction_floor: 0.05
 # variants.yaml declares it; {backbone} is the backbone key
 suk_variant: "{backbone}-suk"
 
+# named re-predictions of an earlier round's saved models; each run's variant
+# gets the set's name after it (M6, M7)
+repredictions:
+  # round 1's models at the floor, so a threshold is picked on validation (D8)
+  val-threshold:
+    source_round: R1
+    training_data: pile-ner
+  # round 2's SUK-trained models with SlavicNER prompted by SUK's labels (D9)
+  suk-prompt:
+    source_round: R2
+    training_data: pile-ner+suk
+    prompt_labels:
+      ner/slavicner: ner/suk
+
 # scoring every model on the Slovene splits
 evaluation:
   threshold: 0.5

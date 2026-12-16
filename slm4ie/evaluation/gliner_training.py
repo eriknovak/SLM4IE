@@ -90,8 +90,6 @@ FIXED_SETTINGS = "config"
 SUK_TRAIN_ENTRY = "ner/suk"
 SUK_ADDED_VARIANT = "suk-added"
 RELEASED_VARIANT = "gliner-multi-released"
-# the variant suffix of a model re-predicted for a threshold picked on validation
-REPREDICTED_SUFFIX = "val-threshold"
 STREAMING_SPAN = "streaming span"
 SPLITS = ("val", "test")
 POOLED_METRIC = "val_pooled_span_f1"
@@ -590,6 +588,9 @@ def predict_entry(
 ) -> Any:
     """Predict the documents of one entry's split with the entry's label strings.
 
+    An entry the config's `prompt_labels` maps to another entry is prompted with that entry's label strings
+    instead, in its order.
+
     Args:
         model: The GLiNER model, on its GPU.
         config: The experiment config.
@@ -604,7 +605,7 @@ def predict_entry(
     return predict_documents(
         model,
         examples,
-        entry_label_strings(config, entry),
+        entry_label_strings(config, config.get("prompt_labels", {}).get(entry, entry)),
         threshold=threshold,
         batch_size=settings["batch_size"],
         max_chars=config["window_chars"],
@@ -1268,16 +1269,18 @@ def repredict(
     config_path: Path,
     data_dir: Path,
     backbones: list[str],
-    source_round: str,
+    prediction_set: str,
     tier: str,
     worker: tuple[int, int],
 ) -> None:
     """Re-predict the saved models of an earlier round's seeded runs, each in a run of its own.
 
-    Each finished run of the tier, from `source_round`, trained on Pile-NER alone, is loaded from the folder
-    `train` saved it to, `final/models/<run name>-<tier>/` in the data folder, and predicts every split as
-    `predict_entries` does, so its predictions reach the config's `prediction_floor`. A source run already
-    re-predicted at this tier is skipped.
+    The config's `repredictions` names each set: the round whose runs it re-predicts, their training data,
+    and optionally `prompt_labels`, which prompts an entry with another entry's label strings. Each finished
+    run of the tier the set selects is loaded from the folder `train` saved it to,
+    `final/models/<run name>-<tier>/` in the data folder, and predicts every split as `predict_entries` does,
+    so its predictions reach the config's `prediction_floor`. The new run's variant is the source's with the
+    set's name after it. A source run already re-predicted by the set at this tier is skipped.
 
     Args:
         experiment: The experiment the runs belong to.
@@ -1285,18 +1288,24 @@ def repredict(
         config_path: Where the config was read from.
         data_dir: The experiment's data folder.
         backbones: Backbone keys whose runs are re-predicted.
-        source_round: The round whose runs are re-predicted.
+        prediction_set: The name of a set in the config's `repredictions`.
         tier: The run tier tag, of both the source runs and the new ones.
         worker: This worker's index and the worker count.
 
     Raises:
+        KeyError: If the config names no such set.
         ValueError: If the experiment has no MLflow experiment yet.
         FileNotFoundError: If a source run's saved model folder is missing.
     """
     import mlflow
     from gliner import GLiNER
 
-    # find the source runs, then skip those already re-predicted
+    # read the set, then find its source runs and skip those already re-predicted
+    sets = config.get("repredictions", {})
+    if prediction_set not in sets:
+        raise KeyError(f"re-prediction set {prediction_set!r} is not in the config; known: {sorted(sets)}")
+    spec = sets[prediction_set]
+    run_config = {**config, "prompt_labels": spec.get("prompt_labels", {})}
     client = mlflow.MlflowClient(resolve_tracking_uri(None))
     stored = client.get_experiment_by_name(experiment.mlflow_experiment)
     if stored is None:
@@ -1307,8 +1316,8 @@ def repredict(
         for source in client.search_runs(
             [stored.experiment_id],
             filter_string=(
-                f"tags.tier = '{tier}' and tags.round = '{source_round}' and tags.type = 'baseline' "
-                f"and params.training_data = '{PILE_NER}' and attributes.status = 'FINISHED'"
+                f"tags.tier = '{tier}' and tags.round = '{spec['source_round']}' and tags.type = 'baseline' "
+                f"and params.training_data = '{spec['training_data']}' and attributes.status = 'FINISHED'"
             ),
             max_results=10_000,
         )
@@ -1316,7 +1325,7 @@ def repredict(
     ]
     finished = finished_run_names(experiment, tier)
     planned = sorted(
-        (source for source in sources if f"repredict-{source.info.run_name}" not in finished),
+        (source for source in sources if f"repredict-{prediction_set}-{source.info.run_name}" not in finished),
         key=lambda source: source.info.run_name,
     )
     logger.info("repredict %d of %d source runs", len(planned), len(sources))
@@ -1325,23 +1334,27 @@ def repredict(
         model_dir = data_dir / "final" / "models" / f"{source.info.run_name}-{tier}"
         if not model_dir.is_dir():
             raise FileNotFoundError(f"run {source.info.run_name!r} has no saved model at {model_dir}")
-        variant = f"{source.data.tags['variant']}-{REPREDICTED_SUFFIX}"
+        variant = f"{source.data.tags['variant']}-{prediction_set}"
         tags = {
             **run_tags(experiment, variant, "baseline", tier),
             "backbone": source.data.tags["backbone"],
             "seed": source.data.tags["seed"],
             "source_run_id": source.info.run_id,
         }
-        with mlflow_run(f"repredict-{source.info.run_name}", tags=tags):
+        with mlflow_run(f"repredict-{prediction_set}-{source.info.run_name}", tags=tags):
             log_run_inputs(
-                config,
+                run_config,
                 config_path,
-                {"source_run_id": source.info.run_id, "model_dir": str(model_dir.resolve())},
+                {
+                    "source_run_id": source.info.run_id,
+                    "model_dir": str(model_dir.resolve()),
+                    "prediction_set": prediction_set,
+                },
                 None,
             )
             model = GLiNER.from_pretrained(str(model_dir)).to("cuda").eval()
             with tempfile.TemporaryDirectory() as out_dir:
-                log_metrics(predict_entries(model, config, Path(out_dir)))
+                log_metrics(predict_entries(model, run_config, Path(out_dir)))
                 log_artifacts(Path(out_dir), artifact_path="predictions")
             model = None
             free_gpu()
@@ -1386,7 +1399,7 @@ def run(
     tier: str = "scratch",
     seed_set: str | None = None,
     training_data: str = PILE_NER,
-    source_round: str = "R1",
+    prediction_set: str | None = None,
 ) -> int:
     """Check the inputs, then run one step, once per GPU when several are named.
 
@@ -1406,7 +1419,7 @@ def run(
         tier: `scratch` for a test run, `tracked` for a run a conclusion cites.
         seed_set: A seed list of the config for `train`; `compared` for `pile-ner+suk`, `default` otherwise.
         training_data: `pile-ner`, or `pile-ner+suk` for `train` with the SUK training split added.
-        source_round: The round whose runs `repredict` re-predicts.
+        prediction_set: The config's re-prediction set `repredict` runs.
 
     Returns:
         The exit code: 0, or 1 when a worker failed.
@@ -1414,7 +1427,8 @@ def run(
     Raises:
         ValueError: If the command is unknown, `search` is given a backbone with fixed settings, a tracked run
             has no MLflow server, several GPUs come without a worker command, `score-released` is given
-            several GPUs, or `repredict` finds no MLflow experiment.
+            several GPUs, `repredict` is given no set, or `repredict` finds no MLflow experiment.
+        KeyError: If `repredict` is given a set the config does not name.
         FileNotFoundError: If `repredict` finds a source run without its saved model.
     """
     if command not in COMMANDS:
@@ -1422,6 +1436,8 @@ def run(
     gpu_ids = gpus.split(",") if gpus else []
     if len(gpu_ids) > 1 and worker_command is None:
         raise ValueError(f"several GPUs ({gpus}) need a worker_command to start once per GPU")
+    if command == "repredict" and prediction_set is None:
+        raise ValueError("repredict needs a prediction_set, a set of the config's repredictions")
     if command == "score-released" and len(gpu_ids) > 1:
         raise ValueError(f"score-released scores one model once; give it one GPU, not {gpus}")
     if tier == "tracked" and not os.environ.get(TRACKING_URI_ENV, "").startswith(("http://", "https://")):
@@ -1472,7 +1488,7 @@ def run(
         seeds = config["seeds"][seed_set or ("compared" if training_data == PILE_NER_SUK else "default")]
         train(experiment, config, config_path, data_dir, backbones, seeds, training_data, tier, worker)
     elif command == "repredict":
-        repredict(experiment, config, config_path, data_dir, backbones, source_round, tier, worker)
+        repredict(experiment, config, config_path, data_dir, backbones, prediction_set, tier, worker)
     else:
         score_released(experiment, config, config_path, tier)
     return 0

@@ -9,6 +9,7 @@ import pytest
 from slm4ie.evaluation.gliner_training import (
     GlinerExperiment,
     backbone_settings,
+    predict_entry,
     prepare_backbone,
     repredict,
     run,
@@ -22,6 +23,20 @@ pytestmark = pytest.mark.dependency_groups("evaluation")
 # ===============================
 
 WEIGHTS = b"pretend weights"
+REPREDICTIONS = {
+    "val-threshold": {"source_round": "R1", "training_data": "pile-ner"},
+    "suk-prompt": {
+        "source_round": "R2",
+        "training_data": "pile-ner+suk",
+        "prompt_labels": {"ner/slavicner": "ner/suk"},
+    },
+}
+REPREDICT_CONFIG = {
+    "window_chars": 1000,
+    "evaluation": {"threshold": 0.5},
+    "pile_ner": {"revision": "r"},
+    "repredictions": REPREDICTIONS,
+}
 FIXED = {"lr_encoder": 2.0e-5, "lr_others": 1.0e-4, "warmup_ratio": 0.1, "weight_decay": 0.05}
 
 
@@ -163,12 +178,14 @@ def test_repredict_logs_its_runs_to_the_experiment(tmp_path: Path, monkeypatch: 
         raise RuntimeError("no model in a test")
 
     monkeypatch.setattr(gliner.GLiNER, "from_pretrained", refuse)
-    config = {"window_chars": 1000, "evaluation": {"threshold": 0.5}, "pile_ner": {"revision": "r"}}
+    config = REPREDICT_CONFIG
 
     with pytest.raises(RuntimeError, match="no model"):
-        repredict(experiment, config, tmp_path / "config.yaml", tmp_path, ["pilot"], "R1", "scratch", (0, 1))
+        repredict(experiment, config, tmp_path / "config.yaml", tmp_path, ["pilot"], "val-threshold", "scratch", (0, 1))
 
-    runs = client.search_runs([stored], filter_string="attributes.run_name = 'repredict-train-pilot-seed0'")
+    runs = client.search_runs(
+        [stored], filter_string="attributes.run_name = 'repredict-val-threshold-train-pilot-seed0'"
+    )
     assert len(runs) == 1
 
 
@@ -188,11 +205,11 @@ def test_repredict_loads_the_model_train_saved_in_the_data_folder(
         raise RuntimeError("no model in a test")
 
     monkeypatch.setattr(gliner.GLiNER, "from_pretrained", record)
-    config = {"window_chars": 1000, "evaluation": {"threshold": 0.5}, "pile_ner": {"revision": "r"}}
+    config = REPREDICT_CONFIG
     experiment = GlinerExperiment(slug="pilot-gliner", folder=tmp_path, repo_root=tmp_path, round="R2")
 
     with pytest.raises(RuntimeError, match="no model"):
-        repredict(experiment, config, tmp_path / "config.yaml", tmp_path, ["pilot"], "R1", "scratch", (0, 1))
+        repredict(experiment, config, tmp_path / "config.yaml", tmp_path, ["pilot"], "val-threshold", "scratch", (0, 1))
 
     assert loaded == [str(saved)]
 
@@ -235,11 +252,87 @@ def test_repredict_selects_only_the_source_rounds_pile_ner_runs(
 
     monkeypatch.setattr(gliner.GLiNER, "from_pretrained", lambda path: Loaded())
     monkeypatch.setattr(gliner_training, "predict_entries", lambda model, config, out_dir: {})
-    config = {"window_chars": 1000, "evaluation": {"threshold": 0.5}, "pile_ner": {"revision": "r"}}
+    config = REPREDICT_CONFIG
 
-    repredict(experiment, config, tmp_path / "config.yaml", tmp_path, ["pilot"], "R1", "scratch", (0, 1))
+    repredict(experiment, config, tmp_path / "config.yaml", tmp_path, ["pilot"], "val-threshold", "scratch", (0, 1))
 
     runs = client.search_runs([stored], filter_string="attributes.run_name LIKE 'repredict-%'")
     assert [(run.info.run_name, run.data.tags["variant"]) for run in runs] == [
-        ("repredict-train-pilot-seed0", "pilot-val-threshold")
+        ("repredict-val-threshold-train-pilot-seed0", "pilot-val-threshold")
     ]
+
+
+def test_repredict_takes_the_round_and_training_data_its_set_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The suk-prompt set re-predicts the round-2 run trained with SUK, prompts SlavicNER with SUK's labels."""
+    import gliner
+
+    from slm4ie.evaluation import gliner_training
+
+    # a round-1 run and a round-2 run trained with the SUK split
+    client, stored, experiment = finished_source_run(tmp_path, monkeypatch, tmp_path / "model")
+    other = client.create_run(
+        stored,
+        run_name="train-pilot-suk-seed0",
+        tags={
+            "tier": "scratch",
+            "round": "R2",
+            "type": "baseline",
+            "backbone": "pilot",
+            "variant": "pilot-suk",
+            "seed": "0",
+        },
+    )
+    client.log_param(other.info.run_id, "training_data", "pile-ner+suk")
+    client.set_terminated(other.info.run_id)
+    for name in ("train-pilot-seed0-scratch", "train-pilot-suk-seed0-scratch"):
+        (tmp_path / "final" / "models" / name).mkdir(parents=True)
+
+    class Loaded:
+        """A stand-in model that moves to a device and to eval mode."""
+
+        def to(self, device: str) -> "Loaded":
+            return self
+
+        def eval(self) -> "Loaded":
+            return self
+
+    prompts = []
+    monkeypatch.setattr(gliner.GLiNER, "from_pretrained", lambda path: Loaded())
+    monkeypatch.setattr(
+        gliner_training, "predict_entries", lambda model, config, out_dir: prompts.append(config["prompt_labels"]) or {}
+    )
+
+    repredict(
+        experiment, REPREDICT_CONFIG, tmp_path / "config.yaml", tmp_path, ["pilot"], "suk-prompt", "scratch", (0, 1)
+    )
+
+    runs = client.search_runs([stored], filter_string="attributes.run_name LIKE 'repredict-%'")
+    assert [(run.info.run_name, run.data.tags["variant"]) for run in runs] == [
+        ("repredict-suk-prompt-train-pilot-suk-seed0", "pilot-suk-suk-prompt")
+    ]
+    assert prompts == [{"ner/slavicner": "ner/suk"}]
+
+
+def test_predict_entry_prompts_an_entry_with_the_labels_of_the_entry_it_is_mapped_to(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """SlavicNER mapped to SUK is prompted with SUK's five label strings, in SUK's order."""
+    from slm4ie.evaluation import gliner_training
+
+    prompted = []
+    monkeypatch.setattr(
+        gliner_training, "predict_documents", lambda model, examples, labels, **kwargs: prompted.append(labels)
+    )
+    tags = ["PER", "LOC", "ORG", "MISC", "DERIV-PER", "EVT", "PRO"]
+    config = {
+        "label_strings": {tag: tag.lower() for tag in tags},
+        "evaluation": {"batch_size": 1},
+        "window_chars": 1000,
+        "prompt_labels": {"ner/slavicner": "ner/suk"},
+    }
+
+    predict_entry(None, config, "ner/slavicner", [], 0.05)
+
+    assert list(prompted[0]) == ["PER", "LOC", "ORG", "MISC", "DERIV-PER"]

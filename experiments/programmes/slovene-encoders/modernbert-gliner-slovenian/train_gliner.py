@@ -16,9 +16,11 @@ trained its encoders with (D1):
   predictions on every validation and test split (M3, D3). With
   `--training-data pile-ner+suk` it adds the SUK training split, as round R2
   does (M5, D5).
-- `repredict`: load round 1's saved models and predict every split again, with
-  each span's score down to the prediction floor, so a threshold is picked on
-  validation (M6, D8).
+- `repredict`: load an earlier round's saved models and predict every split
+  again, with each span's score down to the prediction floor, as a set of the
+  config's `repredictions` names: `val-threshold` re-predicts round 1's models
+  so a threshold is picked on validation (M6, D8); `suk-prompt` re-predicts
+  round 2's SUK-trained models with SlavicNER prompted by SUK's labels (M7, D9).
 
 Every setting comes from `configs/train-backbone.yaml` beside this script. Each
 run sits on one GPU. With `--gpus` naming several GPUs the script starts one
@@ -32,7 +34,8 @@ Args:
     train --backbones KEY ...           backbones to train; every backbone when omitted
     train --training-data NAME          pile-ner, or pile-ner+suk to add the SUK training split
     train --seed-set NAME               default, compared or pilot_suk; compared with SUK, default otherwise
-    repredict --backbones KEY ...       backbones whose round-1 runs are re-predicted; every one when omitted
+    repredict --set NAME                the config's re-prediction set: val-threshold or suk-prompt
+    repredict --backbones KEY ...       backbones whose runs are re-predicted; every one when omitted
     --gpus IDS                          comma-separated GPU ids, e.g. 0,3; one worker per GPU
     --tier NAME                         scratch for a test run, tracked for a run a conclusion cites
 
@@ -71,7 +74,7 @@ logger = logging.getLogger(__name__)
 # Defaults
 # ===============================
 
-EXPERIMENT = GlinerExperiment.from_script(__file__, round="R2")
+EXPERIMENT = GlinerExperiment.from_script(__file__, round="R3")
 PILOT = "modernbert-pilot"
 # a Slovene sentence with names, split into words as GLiNER splits it
 PROBE_WORDS = ["Ana", "Novak", "živi", "v", "Ljubljani", "in", "dela", "za", "Univerzo", "v", "Mariboru", "."]
@@ -158,7 +161,8 @@ def get_args() -> argparse.Namespace:
         choices=["default", "compared", "pilot_suk"],
         help="a seed list of the config; compared with SUK, default otherwise",
     )
-    repredict = commands.add_parser("repredict", help="re-predict round 1's saved models at the prediction floor")
+    repredict = commands.add_parser("repredict", help="re-predict an earlier round's saved models at the floor")
+    repredict.add_argument("--set", dest="prediction_set", required=True, help="a set of the config's repredictions")
     repredict.add_argument("--backbones", nargs="+", help="backbones whose runs are re-predicted; every one if omitted")
     return parser.parse_args()
 
@@ -188,6 +192,7 @@ def main(args: argparse.Namespace) -> None:
             tier=args.tier,
             seed_set=getattr(args, "seed_set", None),
             training_data=getattr(args, "training_data", PILE_NER),
+            prediction_set=getattr(args, "prediction_set", None),
         )
     )
 

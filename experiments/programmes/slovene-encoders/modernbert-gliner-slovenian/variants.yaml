@@ -45,3 +45,13 @@ variants:
     parent: sloberta-ijs-black-val-threshold
     what: the pilot's five round-1 models re-predicted, each at the threshold it scores best at on validation
     changes: {backbone: ModernBERT-base pilot from modernbert-pilot-slovenian}
+  sloberta-ijs-black-suk-suk-prompt:
+    round: R3
+    parent: sloberta-ijs-black-suk
+    what: SloBERTa's five SUK-trained models re-predicted with SlavicNER prompted by SUK's five labels, each at its round-2 threshold, the reference of C5
+    changes: {SlavicNER prompt: SUK's five labels}
+  modernbert-pilot-suk-suk-prompt:
+    round: R3
+    parent: sloberta-ijs-black-suk-suk-prompt
+    what: the pilot's ten SUK-trained models re-predicted with SlavicNER prompted by SUK's five labels, each at its round-2 threshold
+    changes: {backbone: ModernBERT-base pilot from modernbert-pilot-slovenian, seeds: ten}
