@@ -1280,7 +1280,8 @@ def repredict(
     run of the tier the set selects is loaded from the folder `train` saved it to,
     `final/models/<run name>-<tier>/` in the data folder, and predicts every split as `predict_entries` does,
     so its predictions reach the config's `prediction_floor`. The new run's variant is the source's with the
-    set's name after it. A source run already re-predicted by the set at this tier is skipped.
+    set's name after it. A source run that a finished run of this tier already re-predicted into that variant,
+    by its `source_run_id` tag, is skipped.
 
     Args:
         experiment: The experiment the runs belong to.
@@ -1293,7 +1294,6 @@ def repredict(
         worker: This worker's index and the worker count.
 
     Raises:
-        KeyError: If the config names no such set.
         ValueError: If the experiment has no MLflow experiment yet.
         FileNotFoundError: If a source run's saved model folder is missing.
     """
@@ -1301,10 +1301,7 @@ def repredict(
     from gliner import GLiNER
 
     # read the set, then find its source runs and skip those already re-predicted
-    sets = config.get("repredictions", {})
-    if prediction_set not in sets:
-        raise KeyError(f"re-prediction set {prediction_set!r} is not in the config; known: {sorted(sets)}")
-    spec = sets[prediction_set]
+    spec = config["repredictions"][prediction_set]
     run_config = {**config, "prompt_labels": spec.get("prompt_labels", {})}
     client = mlflow.MlflowClient(resolve_tracking_uri(None))
     stored = client.get_experiment_by_name(experiment.mlflow_experiment)
@@ -1323,9 +1320,20 @@ def repredict(
         )
         if source.data.tags.get("backbone") in backbones
     ]
-    finished = finished_run_names(experiment, tier)
+    done = {
+        (run.data.tags.get("source_run_id"), run.data.tags.get("variant"))
+        for run in client.search_runs(
+            [stored.experiment_id],
+            filter_string=f"tags.tier = '{tier}' and attributes.status = 'FINISHED'",
+            max_results=10_000,
+        )
+    }
     planned = sorted(
-        (source for source in sources if f"repredict-{prediction_set}-{source.info.run_name}" not in finished),
+        (
+            source
+            for source in sources
+            if (source.info.run_id, f"{source.data.tags['variant']}-{prediction_set}") not in done
+        ),
         key=lambda source: source.info.run_name,
     )
     logger.info("repredict %d of %d source runs", len(planned), len(sources))
@@ -1427,8 +1435,8 @@ def run(
     Raises:
         ValueError: If the command is unknown, `search` is given a backbone with fixed settings, a tracked run
             has no MLflow server, several GPUs come without a worker command, `score-released` is given
-            several GPUs, `repredict` is given no set, or `repredict` finds no MLflow experiment.
-        KeyError: If `repredict` is given a set the config does not name.
+            several GPUs, `repredict` is given no set or one the config's `repredictions` does not name, or
+            `repredict` finds no MLflow experiment.
         FileNotFoundError: If `repredict` finds a source run without its saved model.
     """
     if command not in COMMANDS:
@@ -1436,8 +1444,6 @@ def run(
     gpu_ids = gpus.split(",") if gpus else []
     if len(gpu_ids) > 1 and worker_command is None:
         raise ValueError(f"several GPUs ({gpus}) need a worker_command to start once per GPU")
-    if command == "repredict" and prediction_set is None:
-        raise ValueError("repredict needs a prediction_set, a set of the config's repredictions")
     if command == "score-released" and len(gpu_ids) > 1:
         raise ValueError(f"score-released scores one model once; give it one GPU, not {gpus}")
     if tier == "tracked" and not os.environ.get(TRACKING_URI_ENV, "").startswith(("http://", "https://")):
@@ -1447,6 +1453,9 @@ def run(
     config_path = config_path or experiment.config_path
     data_dir = data_dir or experiment.data_dir
     config = load_yaml(config_path)
+    sets = sorted(config.get("repredictions", {}))
+    if command == "repredict" and prediction_set not in sets:
+        raise ValueError(f"repredict needs a set of the config's repredictions, one of {sets}; got {prediction_set!r}")
     tunable = [key for key, spec in config["backbones"].items() if "settings" not in spec]
     defaults = {"smoke": config["smoke"]["backbones"], "search": tunable}
     backbones = backbones or defaults.get(command, list(config["backbones"]))

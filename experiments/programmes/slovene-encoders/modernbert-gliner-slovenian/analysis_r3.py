@@ -7,8 +7,8 @@ test predictions at the threshold round 2 picked for the model it re-predicts,
 beside that model's own SlavicNER predictions, and writes:
 
 - each SUK-trained variant's SlavicNER person F1 under each label list, with
-  its spread across seeds and the pilot minus SloBERTa with its paired
-  interval (C5);
+  its spread across seeds, and the pilot minus SloBERTa under SUK's labels
+  with its paired interval (C5);
 - strict span F1 per label on SlavicNER for the four variants.
 
 Its clause and audit rows go back to `analysis.py`, which writes the shared
@@ -18,15 +18,18 @@ tables; run that script, which runs this one:
         python experiments/programmes/slovene-encoders/modernbert-gliner-slovenian/analysis.py
 """
 
+import math
 import statistics
-from dataclasses import replace
 from typing import Any
 
-from analysis import EXPERIMENT, difference, label_rows, logger, write_table
-from analysis_helpers import mean_sd, predictions_dir, score_predictions, seeded_runs
-from analysis_r2 import PILOT_SUK, REFERENCE_SUK, SLAVICNER
+from analysis import EXPERIMENT, clause_row, label_rows, logger, write_table
 
-from slm4ie.evaluation.scoring import Counts, DocumentScore
+# found on the path analysis.py sets for experiments/tools/
+from analysis_helpers import mean_sd, predictions_dir, score_predictions, seeded_runs
+from analysis_r2 import PILOT_SUK, REFERENCE_SUK, SAME_SCORE, SLAVICNER, source_metric
+
+from slm4ie.evaluation.gliner_training import POOLED_METRIC
+from slm4ie.evaluation.scoring import Counts, seeded_paired_difference_interval
 
 # ===============================
 # Defaults
@@ -48,21 +51,16 @@ LAUNCHED_RUNS = 15
 # ===============================
 
 
-def person_scores(run: dict[str, Any]) -> dict[str, dict[str, DocumentScore]]:
-    """Keep a run's SlavicNER document scores with their strict counts cut to persons, for the paired bootstrap.
+def person_counts(run: dict[str, Any]) -> dict[str, Counts]:
+    """Read a run's strict counts on SlavicNER's persons, per test document.
 
     Args:
         run: A scored run.
 
     Returns:
-        SlavicNER's document scores, each with its person counts as its strict counts.
+        The person counts keyed by document.
     """
-    return {
-        SLAVICNER: {
-            key: replace(score, strict=score.by_label.get(PERSON, Counts()))
-            for key, score in run["scores"][SLAVICNER].items()
-        }
-    }
+    return {key: score.by_label.get(PERSON, Counts()) for key, score in run["scores"][SLAVICNER].items()}
 
 
 def prompted_runs(
@@ -93,7 +91,10 @@ def prompted_runs(
 
 
 def person_rows(groups: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
-    """Build one row per variant: SlavicNER person F1 under its label list, and the pilot minus SloBERTa.
+    """Build one row per variant: SlavicNER person F1 under its label list, and C5's difference.
+
+    The pilot's row under SUK's labels carries C5: its person F1 minus SloBERTa's under SUK's labels, with
+    the two-level paired bootstrap over documents and seeds.
 
     Args:
         groups: The SUK-trained variants under SlavicNER's labels and under SUK's.
@@ -101,26 +102,25 @@ def person_rows(groups: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]
     Returns:
         The rows, SUK's label list first, the pilot before SloBERTa.
     """
-    persons = {variant: [person_scores(run) for run in runs] for variant, runs in groups.items()}
+    persons = {variant: [person_counts(run) for run in runs] for variant, runs in groups.items()}
     rows = []
     for variant in (PILOT_PROMPT, REFERENCE_PROMPT, PILOT_SUK, REFERENCE_SUK):
-        counts = [scores[SLAVICNER] for scores in persons[variant]]
-        f1, sd = mean_sd([sum((s.strict for s in c.values()), Counts()).f1 for c in counts])
-        reference = REFERENCE_PROMPT if variant == PILOT_PROMPT else REFERENCE_SUK if variant == PILOT_SUK else None
-        interval = difference(persons[variant], persons[reference], [SLAVICNER]) if reference else None
+        totals = [sum(counts.values(), Counts()) for counts in persons[variant]]
+        f1, sd = mean_sd([total.f1 for total in totals])
+        interval = (
+            seeded_paired_difference_interval(persons[PILOT_PROMPT], persons[REFERENCE_PROMPT])
+            if variant == PILOT_PROMPT
+            else None
+        )
         rows.append(
             {
                 "variant": variant,
                 "label_list": LABEL_LISTS[variant],
-                "seeds": len(counts),
+                "seeds": len(totals),
                 "person_strict_f1": f1,
                 "person_strict_f1_sd": sd,
-                "person_strict_precision": statistics.mean(
-                    sum((s.strict for s in c.values()), Counts()).precision for c in counts
-                ),
-                "person_strict_recall": statistics.mean(
-                    sum((s.strict for s in c.values()), Counts()).recall for c in counts
-                ),
+                "person_strict_precision": statistics.mean(total.precision for total in totals),
+                "person_strict_recall": statistics.mean(total.recall for total in totals),
                 "minus_reference": interval.estimate if interval else None,
                 "minus_reference_low": interval.low if interval else None,
                 "minus_reference_high": interval.high if interval else None,
@@ -151,8 +151,8 @@ def suk_prompt_readings(
     prompted = prompted_runs(groups, gold)
     both = {variant: groups[variant] for variant in PAIRS.values()} | prompted
     rows = person_rows(both)
-    write_table("repredict-suk-prompt-slavicner-person-f1-by-variant", rows)
-    write_table("repredict-suk-prompt-slavicner-f1-by-label", label_rows(both, gold, [SLAVICNER]))
+    write_table("train-backbone-suk-prompt-slavicner-person-f1-by-variant", rows)
+    write_table("train-backbone-suk-prompt-slavicner-f1-by-label", label_rows(both, gold, [SLAVICNER]))
 
     # the clause reading: the pilot minus SloBERTa on persons under SUK's labels
     c5 = next(row for row in rows if row["variant"] == PILOT_PROMPT)
@@ -164,21 +164,21 @@ def suk_prompt_readings(
         c5["minus_reference_high"],
     )
     clauses = [
-        {
-            "clause": "C5",
-            "qualifier": "persons",
-            "value": c5["minus_reference"],
-            "ci_low": c5["minus_reference_low"],
-            "ci_high": c5["minus_reference_high"],
-            "bar": None,
-            "margin": None,
-            "outcome": "answered",
-        }
+        clause_row(
+            "C5",
+            "persons",
+            c5["minus_reference"],
+            c5["minus_reference_low"],
+            c5["minus_reference_high"],
+            None,
+            "answered",
+        )
     ]
 
-    # the audit counts: the cell, the runs, each run paired with its source
+    # the audit counts: the cell, the runs, and each run's validation score against its source's
     persons = sum(1 for e in gold[SLAVICNER] for span in e["spans"] if span["label"] == PERSON)
-    runs = sum(len(group) for group in prompted.values())
+    runs = [run for group in prompted.values() for run in group]
+    matching = sum(math.isclose(run["metrics"][POOLED_METRIC], source_metric(run), abs_tol=SAME_SCORE) for run in runs)
     audit = [
         {
             "check": "round 3: fewest rows per cell",
@@ -188,9 +188,15 @@ def suk_prompt_readings(
         },
         {
             "check": "round 3: tracked runs",
-            "count": runs,
+            "count": len(runs),
             "expected": LAUNCHED_RUNS,
             "note": "the SUK-trained models re-predicted with SlavicNER prompted by SUK's labels",
+        },
+        {
+            "check": "round 3: re-predictions matching their round-2 run at 0.5",
+            "count": matching,
+            "expected": len(runs),
+            "note": "logged pooled validation strict span F1, which the prompt change does not touch",
         },
     ]
     return {"clauses": clauses, "audit": audit}

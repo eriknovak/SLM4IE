@@ -25,20 +25,24 @@ shared tables; run that script, which runs this one:
 
 import math
 import statistics
+from pathlib import Path
 from typing import Any
 
 from analysis import (
     EXPERIMENT,
     F1_POINTS,
     FIGURES_DIR,
-    MINUS,
     PILOT,
     REFERENCE,
+    clause_row,
     difference,
+    difference_forest,
     label_rows,
     logger,
     write_table,
 )
+
+# found on the path analysis.py sets for experiments/tools/
 from analysis_helpers import (
     comparison_outcome,
     mean_sd,
@@ -48,11 +52,11 @@ from analysis_helpers import (
     score_predictions,
     seeded_runs,
 )
-from create_assets import ONE_COLUMN, Claim, save_figure
-from datachart.charts import ForestChart
-from datachart.constants import LEGEND_LOCATION, LINE_STYLE, SHOW_GRID
+from create_assets import Claim, save_figure
+from mlflow import MlflowClient
 
 from slm4ie.evaluation.gliner_training import POOLED_METRIC, SUK_TRAIN_ENTRY, load_split
+from slm4ie.utils.mlflow import resolve_tracking_uri
 
 # ===============================
 # Defaults
@@ -72,9 +76,11 @@ HIGHEST_THRESHOLD = 0.95
 THRESHOLD_STEP = 0.05
 # the threshold every round-1 run predicted at, against which a re-predicted model is checked
 ROUND_ONE_THRESHOLD = 0.5
+# two F1 values this close are the same value, scored twice
+SAME_SCORE = 1e-9
 # the runs the round's run plan launched: ten pilot and five SloBERTa seeds, ten re-predictions
 LAUNCHED_RUNS = 25
-C3_FIGURE = "train-suk-added-difference-by-test-set"
+C3_FIGURE = "train-backbone-suk-added-difference-by-test-set"
 # the C3 figure's axis, in points: wide enough for the margin and every interval but SlavicNER's
 C3_AXIS = 6.0
 TEST_SET_NAMES = {"ssj500k": "ssj500k", "suk": "SUK", "janes_tag": "Janes-Tag", "slavicner": "SlavicNER"}
@@ -98,7 +104,7 @@ def threshold_grid(floor: float) -> list[float]:
 
 
 def pick_threshold(
-    folder: Any, val_gold: dict[str, list[dict[str, Any]]], pooled: list[str], grid: list[float]
+    folder: Path, val_gold: dict[str, list[dict[str, Any]]], pooled: list[str], grid: list[float]
 ) -> tuple[float, float]:
     """Pick the threshold with the highest pooled validation strict span F1, the lower on a tie.
 
@@ -158,10 +164,6 @@ def source_metric(run: dict[str, Any]) -> float | None:
     Returns:
         The source run's metric; none for a run that re-predicts nothing.
     """
-    from mlflow import MlflowClient
-
-    from slm4ie.utils.mlflow import resolve_tracking_uri
-
     source = run["params"].get("source_run_id")
     if source is None:
         return None
@@ -195,7 +197,7 @@ def threshold_rows(groups: dict[str, list[dict[str, Any]]], pooled: list[str]) -
                     "val_pooled_strict_f1_at_0_5": run["val_f1_at_0_5"],
                     "matches_source_at_0_5": None
                     if source is None
-                    else ("yes" if math.isclose(source, run["val_f1_at_0_5"], abs_tol=1e-9) else "no"),
+                    else ("yes" if math.isclose(source, run["val_f1_at_0_5"], abs_tol=SAME_SCORE) else "no"),
                     "pooled_strict_f1": counts.f1,
                     "pooled_strict_precision": counts.precision,
                     "pooled_strict_recall": counts.recall,
@@ -238,6 +240,8 @@ def variant_rows(
             "threshold_max": max(thresholds),
             "pooled_strict_f1": pooled_f1,
             "pooled_strict_f1_sd": pooled_sd,
+            "pooled_relaxed_f1": statistics.mean(pooled_counts(r["scores"], pooled, "relaxed").f1 for r in group),
+            "pooled_partial_f1": statistics.mean(pooled_counts(r["scores"], pooled, "partial").f1 for r in group),
             "pooled_strict_precision": statistics.mean(pooled_counts(r["scores"], pooled).precision for r in group),
             "pooled_strict_recall": statistics.mean(pooled_counts(r["scores"], pooled).recall for r in group),
             "suk_strict_precision": statistics.mean(pooled_counts(r["scores"], [SUK]).precision for r in group),
@@ -333,36 +337,17 @@ def suk_difference_figure(rows: list[dict[str, Any]]) -> Any:
         for r in rows
     ]
     margin = F1_POINTS * SUK_MARGIN
-
-    # the margin band, the zero line, and both margin bounds as strong as the zero line
-    bound = {"plot_vline_style": LINE_STYLE.DASHED, "plot_vline_alpha": 1.0}
-    figure = ForestChart(
+    return difference_forest(
         records,
         title="ModernBERT pilot minus SloBERTa, SUK-trained",
         xlabel="Test strict span F1 difference (points)",
         ylabel="Test set (SloBERTa's F1, points)",
-        vspans={"xmin": -margin, "xmax": margin, "label": f"equivalence margin for SUK (±{margin:.0f} points)"},
-        vlines=[
-            {"x": 0.0, "label": "SloBERTa, SUK-trained"},
-            {"x": -margin, "style": bound},
-            {"x": margin, "style": bound},
-        ],
-        show_values=True,
-        values_title="Difference [95% interval]",
-        value_format="{x:.1f}",
-        style={"plot_forest_interval_width": 1.5},
-        xmin=-C3_AXIS,
-        xmax=C3_AXIS,
-        figsize=ONE_COLUMN,
-        show_grid=SHOW_GRID.X,
-        show_legend=True,
-        legend={"location": LEGEND_LOCATION.OUTSIDE_BOTTOM},
+        margin=margin,
+        band_label=f"equivalence margin for SUK (\u00b1{margin:.0f} points)",
+        zero_label="SloBERTa, SUK-trained",
+        xlim=(-C3_AXIS, C3_AXIS),
+        ticks=[-2 * margin, -margin, 0.0, margin, 2 * margin],
     )
-
-    # a tick at every margin step, so both bounds are labelled
-    ticks = [-2 * margin, -margin, 0.0, margin, 2 * margin]
-    figure.axes[0].set_xticks(ticks, [f"{tick:+.0f}".replace("-", MINUS) if tick else "0" for tick in ticks])
-    return figure
 
 
 # ===============================
@@ -387,15 +372,16 @@ def suk_trained_readings(
         c1: Round 1's variants-table row of the pilot, for C1's reading at 0.5.
 
     Returns:
-        `clauses`, `verdict` and `audit` rows for the shared tables `analysis.py` writes.
+        `clauses`, `verdict` and `audit` rows for the shared tables `analysis.py` writes, and `groups`, the
+        round's runs of each variant with their picked thresholds and test scores, which round 3 reads.
     """
     # pick every run's threshold, then the run and variant tables
     groups = runs_at_picked_thresholds(config, test_gold, pooled)
     runs = threshold_rows(groups, pooled)
-    write_table("threshold-picked-by-run", runs)
+    write_table("train-backbone-picked-threshold-by-run", runs)
     rows = variant_rows(groups, datasets, pooled, c1)
-    write_table("train-suk-added-test-f1-by-variant", rows)
-    write_table("train-suk-added-slavicner-f1-by-label", label_rows(groups, test_gold, [SLAVICNER]))
+    write_table("train-backbone-suk-added-test-f1-by-variant", rows)
+    write_table("train-backbone-suk-added-slavicner-f1-by-label", label_rows(groups, test_gold, [SLAVICNER]))
     by_variant = {row["variant"]: row for row in rows}
 
     # the C3 figure and the table it draws
@@ -409,26 +395,24 @@ def suk_trained_readings(
     c3, c4 = by_variant[PILOT_SUK], by_variant[PILOT_VAL]
     c3_outcome = comparison_outcome(c3["minus_reference_low"], c3["minus_reference_high"], SUK_MARGIN)
     clauses = [
-        {
-            "clause": "C3",
-            "qualifier": SUK,
-            "value": c3["minus_reference"],
-            "ci_low": c3["minus_reference_low"],
-            "ci_high": c3["minus_reference_high"],
-            "bar": None,
-            "margin": SUK_MARGIN,
-            "outcome": c3_outcome,
-        },
-        {
-            "clause": "C4",
-            "qualifier": "pooled",
-            "value": c4["minus_reference"],
-            "ci_low": c4["minus_reference_low"],
-            "ci_high": c4["minus_reference_high"],
-            "bar": None,
-            "margin": None,
-            "outcome": "answered",
-        },
+        clause_row(
+            "C3",
+            SUK,
+            c3["minus_reference"],
+            c3["minus_reference_low"],
+            c3["minus_reference_high"],
+            SUK_MARGIN,
+            c3_outcome,
+        ),
+        clause_row(
+            "C4",
+            "pooled",
+            c4["minus_reference"],
+            c4["minus_reference_low"],
+            c4["minus_reference_high"],
+            None,
+            "answered",
+        ),
     ]
     logger.info(
         "C3 %s: %.4f [%.4f, %.4f]",
@@ -443,7 +427,8 @@ def suk_trained_readings(
         c4["minus_reference_low"],
         c4["minus_reference_high"],
     )
-    # the baseline row names no clause, since C3 reads the pilot against it
+
+    # the verdict rows: the baseline names no clause, since C3 reads the pilot against it
     verdict = [
         {
             "variant": variant,
@@ -505,4 +490,4 @@ def suk_trained_readings(
             "note": "pooled validation strict span F1 from the saved predictions against the source run's metric",
         },
     ]
-    return {"clauses": clauses, "verdict": verdict, "audit": audit}
+    return {"clauses": clauses, "verdict": verdict, "audit": audit, "groups": groups}

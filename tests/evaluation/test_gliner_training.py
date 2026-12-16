@@ -40,6 +40,18 @@ REPREDICT_CONFIG = {
 FIXED = {"lr_encoder": 2.0e-5, "lr_others": 1.0e-4, "warmup_ratio": 0.1, "weight_decay": 0.05}
 
 
+class Loaded:
+    """A stand-in model that moves to a device and to eval mode."""
+
+    def to(self, device: str) -> "Loaded":
+        """Stay put, as no device is used."""
+        return self
+
+    def eval(self) -> "Loaded":
+        """Stay as it is, as nothing trains."""
+        return self
+
+
 def local_config(sha256: str) -> dict:
     """Build a config whose one backbone is a local checkpoint folder.
 
@@ -178,10 +190,18 @@ def test_repredict_logs_its_runs_to_the_experiment(tmp_path: Path, monkeypatch: 
         raise RuntimeError("no model in a test")
 
     monkeypatch.setattr(gliner.GLiNER, "from_pretrained", refuse)
-    config = REPREDICT_CONFIG
 
     with pytest.raises(RuntimeError, match="no model"):
-        repredict(experiment, config, tmp_path / "config.yaml", tmp_path, ["pilot"], "val-threshold", "scratch", (0, 1))
+        repredict(
+            experiment,
+            REPREDICT_CONFIG,
+            tmp_path / "config.yaml",
+            tmp_path,
+            ["pilot"],
+            "val-threshold",
+            "scratch",
+            (0, 1),
+        )
 
     runs = client.search_runs(
         [stored], filter_string="attributes.run_name = 'repredict-val-threshold-train-pilot-seed0'"
@@ -205,11 +225,19 @@ def test_repredict_loads_the_model_train_saved_in_the_data_folder(
         raise RuntimeError("no model in a test")
 
     monkeypatch.setattr(gliner.GLiNER, "from_pretrained", record)
-    config = REPREDICT_CONFIG
     experiment = GlinerExperiment(slug="pilot-gliner", folder=tmp_path, repo_root=tmp_path, round="R2")
 
     with pytest.raises(RuntimeError, match="no model"):
-        repredict(experiment, config, tmp_path / "config.yaml", tmp_path, ["pilot"], "val-threshold", "scratch", (0, 1))
+        repredict(
+            experiment,
+            REPREDICT_CONFIG,
+            tmp_path / "config.yaml",
+            tmp_path,
+            ["pilot"],
+            "val-threshold",
+            "scratch",
+            (0, 1),
+        )
 
     assert loaded == [str(saved)]
 
@@ -241,20 +269,12 @@ def test_repredict_selects_only_the_source_rounds_pile_ner_runs(
     for name in ("train-pilot-seed0-scratch", "train-pilot-suk-seed0-scratch"):
         (tmp_path / "final" / "models" / name).mkdir(parents=True)
 
-    class Loaded:
-        """A stand-in model that moves to a device and to eval mode."""
-
-        def to(self, device: str) -> "Loaded":
-            return self
-
-        def eval(self) -> "Loaded":
-            return self
-
     monkeypatch.setattr(gliner.GLiNER, "from_pretrained", lambda path: Loaded())
     monkeypatch.setattr(gliner_training, "predict_entries", lambda model, config, out_dir: {})
-    config = REPREDICT_CONFIG
 
-    repredict(experiment, config, tmp_path / "config.yaml", tmp_path, ["pilot"], "val-threshold", "scratch", (0, 1))
+    repredict(
+        experiment, REPREDICT_CONFIG, tmp_path / "config.yaml", tmp_path, ["pilot"], "val-threshold", "scratch", (0, 1)
+    )
 
     runs = client.search_runs([stored], filter_string="attributes.run_name LIKE 'repredict-%'")
     assert [(run.info.run_name, run.data.tags["variant"]) for run in runs] == [
@@ -288,15 +308,6 @@ def test_repredict_takes_the_round_and_training_data_its_set_names(
     client.set_terminated(other.info.run_id)
     for name in ("train-pilot-seed0-scratch", "train-pilot-suk-seed0-scratch"):
         (tmp_path / "final" / "models" / name).mkdir(parents=True)
-
-    class Loaded:
-        """A stand-in model that moves to a device and to eval mode."""
-
-        def to(self, device: str) -> "Loaded":
-            return self
-
-        def eval(self) -> "Loaded":
-            return self
 
     prompts = []
     monkeypatch.setattr(gliner.GLiNER, "from_pretrained", lambda path: Loaded())
@@ -336,3 +347,44 @@ def test_predict_entry_prompts_an_entry_with_the_labels_of_the_entry_it_is_mappe
     predict_entry(None, config, "ner/slavicner", [], 0.05)
 
     assert list(prompted[0]) == ["PER", "LOC", "ORG", "MISC", "DERIV-PER"]
+
+
+def test_repredict_skips_a_source_already_re_predicted_into_the_sets_variant(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A finished re-prediction of the source into the set's variant, whatever its run name, is not redone."""
+    import gliner
+
+    from slm4ie.evaluation import gliner_training
+
+    # a re-prediction logged under the run name an earlier version gave it
+    client, stored, experiment = finished_source_run(tmp_path, monkeypatch, tmp_path / "model")
+    source = client.search_runs([stored], filter_string="attributes.run_name = 'train-pilot-seed0'")[0]
+    earlier = client.create_run(
+        stored,
+        run_name="repredict-train-pilot-seed0",
+        tags={"tier": "scratch", "variant": "pilot-val-threshold", "source_run_id": source.info.run_id},
+    )
+    client.set_terminated(earlier.info.run_id)
+    (tmp_path / "final" / "models" / "train-pilot-seed0-scratch").mkdir(parents=True)
+    loaded = []
+    monkeypatch.setattr(gliner.GLiNER, "from_pretrained", lambda path: loaded.append(path) or Loaded())
+    monkeypatch.setattr(gliner_training, "predict_entries", lambda model, config, out_dir: {})
+
+    repredict(
+        experiment, REPREDICT_CONFIG, tmp_path / "config.yaml", tmp_path, ["pilot"], "val-threshold", "scratch", (0, 1)
+    )
+
+    assert loaded == []
+
+
+def test_run_refuses_a_re_prediction_set_the_config_does_not_name(tmp_path: Path) -> None:
+    """An unknown set fails before any worker starts or any model loads."""
+    import yaml
+
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(yaml.safe_dump({"backbones": {"pilot": {"model": "m"}}, "repredictions": REPREDICTIONS}))
+    experiment = GlinerExperiment(slug="pilot-gliner", folder=tmp_path, repo_root=tmp_path, round="R3")
+
+    with pytest.raises(ValueError, match="suk-promt"):
+        run(experiment, "repredict", config_path=config_path, data_dir=tmp_path, prediction_set="suk-promt")

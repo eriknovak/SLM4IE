@@ -15,8 +15,8 @@ saved, and writes:
   settings against the ends of the search range;
 - the audit counts, and the C1 figure.
 
-It then runs round R2's `analysis_r2.py`, whose clause, verdict and audit rows
-join round 1's in the shared tables.
+It then runs round R2's `analysis_r2.py` and round R3's `analysis_r3.py`, whose
+clause, verdict and audit rows join round 1's in the shared tables.
 
 The dataset tables the record's `## Datasets` rows link are the backbone
 experiment's, whose inputs these runs read byte for byte; that experiment's
@@ -351,6 +351,96 @@ def row_name(row: dict[str, Any]) -> str:
     return f"{NAMES[row['variant']]} ({F1_POINTS * row['pooled_strict_f1']:.1f})"
 
 
+def difference_forest(
+    records: list[dict[str, Any]],
+    *,
+    title: str,
+    xlabel: str,
+    ylabel: str,
+    margin: float,
+    band_label: str,
+    zero_label: str,
+    xlim: tuple[float, float],
+    ticks: list[float],
+    sort: SORT | None = None,
+) -> Any:
+    """Draw differences from a reference as a forest chart against an equivalence band.
+
+    The band spans the margin, the zero line names the reference, and both
+    bounds are dashed as strong as the zero line. A value column prints each
+    difference with its interval, and the given ticks are signed.
+
+    Args:
+        records: One record per row, with `label`, `estimate`, `low`, `high` and `emphasis`, in points.
+        title: The figure title.
+        xlabel: The x-axis label.
+        ylabel: The y-axis label.
+        margin: The equivalence margin, in points.
+        band_label: The band's legend entry.
+        zero_label: The zero line's legend entry.
+        xlim: The x-axis limits; a row past them keeps its numbers in the value column.
+        ticks: The x-axis ticks.
+        sort: The row order; the records' own when omitted.
+
+    Returns:
+        The datachart figure.
+    """
+    # the margin band, the zero line, and both margin bounds as strong as the zero line
+    bound = {"plot_vline_style": LINE_STYLE.DASHED, "plot_vline_alpha": 1.0}
+    figure = ForestChart(
+        records,
+        title=title,
+        xlabel=xlabel,
+        ylabel=ylabel,
+        vspans={"xmin": -margin, "xmax": margin, "label": band_label},
+        vlines=[{"x": 0.0, "label": zero_label}, {"x": -margin, "style": bound}, {"x": margin, "style": bound}],
+        sort=sort,
+        show_values=True,
+        values_title="Difference [95% interval]",
+        value_format="{x:.1f}",
+        style={"plot_forest_interval_width": 1.5},
+        xmin=xlim[0],
+        xmax=xlim[1],
+        figsize=ONE_COLUMN,
+        show_grid=SHOW_GRID.X,
+        show_legend=True,
+        legend={"location": LEGEND_LOCATION.OUTSIDE_BOTTOM},
+    )
+
+    # a tick at every given step, so both bounds are labelled
+    figure.axes[0].set_xticks(ticks, [f"{tick:+.0f}".replace("-", MINUS) if tick else "0" for tick in ticks])
+    return figure
+
+
+def clause_row(
+    clause: str, qualifier: str, value: float, low: float, high: float, margin: float | None, outcome: str
+) -> dict[str, Any]:
+    """Build one row of the clause readings table.
+
+    Args:
+        clause: The clause id.
+        qualifier: What the reading is cut on.
+        value: The difference read.
+        low: Its interval's lower end.
+        high: Its interval's upper end.
+        margin: The clause's margin; none for a measured clause.
+        outcome: The clause's outcome word.
+
+    Returns:
+        The row.
+    """
+    return {
+        "clause": clause,
+        "qualifier": qualifier,
+        "value": value,
+        "ci_low": low,
+        "ci_high": high,
+        "bar": None,
+        "margin": margin,
+        "outcome": outcome,
+    }
+
+
 def c1_figure(rows: list[dict[str, Any]]) -> Any:
     """Draw every encoder's pooled test strict F1 minus SloBERTa on ijs-black against the margin (C1).
 
@@ -380,36 +470,19 @@ def c1_figure(rows: list[dict[str, Any]]) -> Any:
     baseline = next(r["pooled_strict_f1"] for r in rows if r["variant"] == REFERENCE)
     margin = F1_POINTS * MARGIN
 
-    # the margin band, the zero line, and both margin bounds as strong as the zero line
-    bound = {"plot_vline_style": LINE_STYLE.DASHED, "plot_vline_alpha": 1.0}
-    figure = ForestChart(
+    ticks = [-2 * margin, -margin, 0.0, margin]
+    return difference_forest(
         records,
         title="Encoders minus SloBERTa",
         xlabel="Pooled test strict span F1 minus SloBERTa on ijs-black (points)",
         ylabel="Encoder (own F1, points)",
-        vspans={"xmin": -margin, "xmax": margin, "label": f"equivalence margin (\u00b1{margin:.0f} points)"},
-        vlines=[
-            {"x": 0.0, "label": f"{NAMES[REFERENCE]} ({F1_POINTS * baseline:.1f})"},
-            {"x": -margin, "style": bound},
-            {"x": margin, "style": bound},
-        ],
+        margin=margin,
+        band_label=f"equivalence margin (\u00b1{margin:.0f} points)",
+        zero_label=f"{NAMES[REFERENCE]} ({F1_POINTS * baseline:.1f})",
+        xlim=(-10.0, margin + 2.5),
+        ticks=ticks,
         sort=SORT.DESCENDING,
-        show_values=True,
-        values_title="Difference [95% interval]",
-        value_format="{x:.1f}",
-        style={"plot_forest_interval_width": 1.5},
-        xmin=-10.0,
-        xmax=margin + 2.5,
-        figsize=ONE_COLUMN,
-        show_grid=SHOW_GRID.X,
-        show_legend=True,
-        legend={"location": LEGEND_LOCATION.OUTSIDE_BOTTOM},
     )
-
-    # a tick at every margin step, so both bounds are labelled
-    ticks = [-2 * margin, -margin, 0.0, margin]
-    figure.axes[0].set_xticks(ticks, [f"{tick:+.0f}".replace("-", MINUS) if tick else "0" for tick in ticks])
-    return figure
 
 
 # ===============================
@@ -450,11 +523,14 @@ def main(args: argparse.Namespace) -> None:
     write_table("train-backbone-test-f1-by-seed", seed_rows(groups, pooled))
     write_table("search-modernbert-pilot-val-f1-by-trial", trial_rows(config, groups))
 
-    # round 2's tables and figure, and its rows for the shared tables
+    # the later rounds' tables and figures, and their rows for the shared tables
+    # imported here: each round script imports this one's helpers
     from analysis_r2 import suk_trained_readings
+    from analysis_r3 import suk_prompt_readings
 
     by_variant = {row["variant"]: row for row in rows}
     round_two = suk_trained_readings(config, gold, datasets, pooled, by_variant[PILOT])
+    round_three = suk_prompt_readings(round_two["groups"], gold)
 
     # the clause readings and the verdict table
     c1 = by_variant[PILOT]
@@ -463,27 +539,18 @@ def main(args: argparse.Namespace) -> None:
     write_table(
         "clause-readings",
         [
-            {
-                "clause": "C1",
-                "qualifier": POOLED,
-                "value": c1["minus_reference"],
-                "ci_low": c1["minus_reference_low"],
-                "ci_high": c1["minus_reference_high"],
-                "bar": None,
-                "margin": MARGIN,
-                "outcome": c1_outcome,
-            },
-            {
-                "clause": "C2",
-                "qualifier": POOLED,
-                "value": c2.estimate,
-                "ci_low": c2.low,
-                "ci_high": c2.high,
-                "bar": None,
-                "margin": None,
-                "outcome": "answered",
-            },
+            clause_row(
+                "C1",
+                POOLED,
+                c1["minus_reference"],
+                c1["minus_reference_low"],
+                c1["minus_reference_high"],
+                MARGIN,
+                c1_outcome,
+            ),
+            clause_row("C2", POOLED, c2.estimate, c2.low, c2.high, None, "answered"),
             *round_two["clauses"],
+            *round_three["clauses"],
         ],
     )
     # the pilot as C1 read it, then round 2's rows: the amended Verdict rule gives C3 the word
@@ -570,6 +637,7 @@ def main(args: argparse.Namespace) -> None:
             },
             {"check": "scratch runs", "count": 0, "expected": None, "note": "the run search reads tracked runs only"},
             *round_two["audit"],
+            *round_three["audit"],
         ],
     )
 
