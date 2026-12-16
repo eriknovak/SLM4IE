@@ -5,11 +5,11 @@ short: ModernBERT corpus and length
 category: methods
 branch: exp/modernbert-corpus-length-slovenian
 base_commit: 6e9a993
-status: draft
+status: running
 kind:
 ticket: "#103"
 pr:
-mlflow:
+mlflow: http://localhost:5555/#/experiments/22
 builds_on: [modernbert-pilot-slovenian, modernbert-gliner-slovenian]
 varies: [pretraining-recipes/over-training-small-models]
 uses: [encoder-transformers/modernbert, subword-tokenizers/byte-level-bpe]
@@ -53,7 +53,7 @@ concluded:
 - **Tests**: whether the rebuilt corpus and a longer run give a better GLiNER backbone than the pilot, now that the looser corpus exists and before the full-scale run fixes its budget.
 - **Clauses**: C1, C2, C3, Q1, Q2
 - **Budget**: about 290 GPU-hours: 247 for pretraining on two GPUs, 30 for the backbone runs, the margin check included, and a few hours of slack. Ends early if, after warmup, the gradient norm's 500-batch mean stays above twice the pilot's 0.29 for 1,000 batches.
-- **Pre-registered at**:
+- **Pre-registered at**: 5b4ee60
 - **Closed**:
 
 ## Design
