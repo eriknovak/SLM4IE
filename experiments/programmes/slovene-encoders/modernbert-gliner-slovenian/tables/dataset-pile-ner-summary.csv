@@ -1,0 +1,8 @@
+statistic,value,note
+records,19724,"English passages, one training record each"
+labels,19246,distinct free-form label names
+spans,252816,after dropping bad spans
+dropped_spans,378,an index past the words
+median_record_words,238,
+max_record_words,711,the model reads at most 512
+records_over_512_words,2,cut at 512 words in training

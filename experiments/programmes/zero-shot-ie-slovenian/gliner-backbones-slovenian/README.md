@@ -113,7 +113,7 @@ concluded: 2026-12-06
   3. Train 300 optimizer steps at the shared training settings ([D12]). A batch the trainer skips for lack of GPU memory fails the run.
   4. Compare the mean of the first three logged losses with the last three, one logged every 25 steps.
   5. Predict each probe record against its own labels at the library's default threshold, 0.5. A decoder passes when the loss falls and at least one span is predicted.
-- **Code**: `train_gliner.py::smoke`, with `train_gliner.py::prepare_backbone`, `build_model` and `train_model`
+- **Code**: `slm4ie/evaluation/gliner_training.py::smoke`, with `slm4ie/evaluation/gliner_training.py::prepare_backbone`, `build_model` and `train_model`
 - **Settings**: `smoke.records` (training records, 2,000), `smoke.steps` (optimizer steps, 300), `smoke.log_every` (steps between logged losses, 25), `smoke.probe_records` (probe records, 50), `smoke.seed` (seed of the draw and the trainer, 0), in `configs/train-backbone.yaml`
 
 ### M2 — Tune each backbone's training settings in its own Optuna study
@@ -126,7 +126,7 @@ concluded: 2026-12-06
   3. Every `eval_every` steps, predict the pooled ssj500k and SUK validation documents in sentence windows ([M5]) and score strict span F1 over all of them.
   4. Stop the trial when its best score so far falls below the median of the completed trials at the same step, once `startup_trials` trials have completed; the last step is never stopped.
   5. A completed trial's value is its score at the last step. The study ends at `trials` completed or stopped trials.
-- **Code**: `train_gliner.py::search`, with `make_validation_callback` and `score_pooled`
+- **Code**: `slm4ie/evaluation/gliner_training.py::search`, with `make_validation_callback` and `score_pooled`
 - **Settings**: `search.trials` (trials per study, 8), `search.startup_trials` (random trials before TPE and before stopping, 3), `search.sampler_seed` (0), `search.seed` (training seed of every trial, 0), `search.space` (each setting's range and scale), `schedule.eval_every` (steps between validation scores, 1,000), in `configs/train-backbone.yaml`
 
 ### M3 — Train every backbone at its picked settings over seeds
@@ -137,7 +137,7 @@ concluded: 2026-12-06
   1. Load the best trial's settings from the backbone's study.
   2. Train the backbone at those settings for the fixed schedule, once per seed: three seeds, five for the two compared backbones ([D5]).
   3. Predict every split with [M5]; validation is scored in the run, test only after the pick ([D3]).
-- **Code**: `train_gliner.py::train`, with `tuned_settings` and `train_model`
+- **Code**: `slm4ie/evaluation/gliner_training.py::train`, with `tuned_settings` and `train_model`
 - **Settings**: `seeds.default` (0, 1, 2), `seeds.compared` (0 to 4), `schedule.steps` (optimizer steps, 5,000), in `configs/train-backbone.yaml`
 
 ### M4 — Retrain the compared pair with the SUK training split added
@@ -148,7 +148,7 @@ concluded: 2026-12-06
   1. Cut each SUK training document into sentence windows of at most `window_chars` characters and split them into words as GLiNER does.
   2. Turn each character span into the word span that starts and ends on the same characters, and refuse a span that splits a word or crosses a window; 21,198 of the 21,200 spans convert, and 2 cross a window edge. Each window record is trained against every SUK label string, so a window without a name teaches the model to predict none.
   3. Add the 3,359 window records to Pile-NER and train as [M3] does, at each backbone's [M2] settings.
-- **Code**: `train_gliner.py::train` with `--training-data pile-ner+suk`, through `training_records` and `slm4ie/evaluation/gliner_models.py::task_examples_to_gliner`
+- **Code**: `slm4ie/evaluation/gliner_training.py::train` with `--training-data pile-ner+suk`, through `training_records` and `slm4ie/evaluation/gliner_models.py::task_examples_to_gliner`
 
 ### M5 — Score every model on the Slovene splits and record memory and speed
 
@@ -161,7 +161,7 @@ concluded: 2026-12-06
   4. Count a window as truncated when its words exceed the model's cap of 512 words, or its backbone tokens with the label prompt exceed the backbone's token cap.
   5. Score validation with the shared span scorer; save the spans of every split, one line per document, as the run's artifacts.
   6. Before predicting, run one warm-up window and reset the GPU memory peak. Peak inference memory is the most GPU memory allocated while predicting every split, weights included, in float32. Documents per second divides the documents of every split by the summed time of the model's inference calls alone.
-- **Code**: `slm4ie/evaluation/gliner_models.py::predict_documents`; `train_gliner.py::predict_entries`; `train_gliner.py::score_released` for the public multilingual GLiNER; `analysis.py::results_tables` with `slm4ie/evaluation/scoring.py::seeded_paired_difference_interval` for the test scores and intervals
+- **Code**: `slm4ie/evaluation/gliner_models.py::predict_documents`; `slm4ie/evaluation/gliner_training.py::predict_entries`; `slm4ie/evaluation/gliner_training.py::score_released` for the public multilingual GLiNER; `analysis.py::results_tables` with `slm4ie/evaluation/scoring.py::seeded_paired_difference_interval` for the test scores and intervals
 - **Settings**: `window_chars` (longest window, 1,000), `evaluation.threshold` (lowest span score kept, 0.5), `evaluation.batch_size` (windows per forward pass, 8), `evaluation.entries` (the entries scored, four), `evaluation.pooled` (the entries pooled for the clauses, ssj500k and SUK), `released.revision` (the public model's pinned commit), in `configs/train-backbone.yaml`
 
 ## Decisions

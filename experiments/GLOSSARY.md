@@ -158,7 +158,7 @@ The repository's own vocabulary — tier, stage, entry, slug, backend and the re
 
 - **NER** (named-entity recognition): labelling spans of text with the kind of entity they name — a person, a place, a drug, a diagnosis. One of the information-extraction tasks the project targets.
 - **Entity span** (span, IE spans, extraction spans): a named entity's character range and label, `[start, end, label]`, `end` exclusive; labels such as `PER`, `LOC`, `ORG`, `MISC` or `DERIV-PER` (derived from a person's name). Decoded from IOB tags: `B-` opens, `I-` continues, `O` is outside.
-- **Entity labels** (PER, LOC, ORG, MISC, EVT, PRO): the named-entity classes of the four test sets: persons, locations, organisations, other names (miscellaneous), events and products; SlavicNER uses events and products in place of miscellaneous.
+- **Entity labels** (PER, LOC, ORG, MISC, DERIV-PER, EVT, PRO): the named-entity classes of the test sets: persons, locations, organisations, other names, adjectives derived from person names, events and products; SlavicNER has events and products in place of the other two.
 - **Fine-tuning**: further training of a pretrained model on labelled examples of the target task.
 - **IE** (information extraction): pulling structured facts — entities, relations, attributes — out of running text. The project's target task family.
 - **KAS-term**: a terminology-identification dataset built from KAS, the corpus of Slovene academic theses, with the spans of technical terms marked in each text.
@@ -170,7 +170,7 @@ The repository's own vocabulary — tier, stage, entry, slug, backend and the re
 - **GaMS** (GaMS 9B, GaMS3 12B, GaMS-1B): open LLMs trained further on Slovene text by the University of Ljubljana, the larger ones from Gemma base models and GaMS-1B from OPT.
 - **Silver labels** (silver annotation, silver data): labels assigned by a model rather than a person, used to train a smaller model where human labels are too few.
 - **SUK** (SUK 1.1): the Slovene training corpus SUK 1.1 from CLARIN.SI, which joins ssj500k, Ambiga, ElexisWSD and SentiCoref under one annotation scheme; `ner/suk` holds its documents outside ssj500k.
-- **Zero-shot** (zero-shot prompting): asking a model to do a task from instructions alone, with no labelled example of the task in the prompt and no training on it.
+- **Zero-shot** (zero-shot prompting): doing a task with no labelled example of it; for an LLM, from instructions alone, and for a GLiNER model, after training on English Pile-NER only, with no Slovene labels.
 - **Task registry entry** (entry): one dataset converted for one task, named `<task>/<dataset>` such as `ner/suk`, with its splits and its role; a held-out entry is never read for training.
 - **Extractor**: the project's converter from one dataset's downloaded files to its plain text and annotations, the step before a task registry entry can be built.
 - **SentiNews**: a CLARIN.SI corpus of Slovene news articles labelled for sentiment.
@@ -223,7 +223,25 @@ The repository's own vocabulary — tier, stage, entry, slug, backend and the re
 - **OPT** (Open Pre-trained Transformer): Meta's family of open decoder LLMs from 2022; GaMS-1B is an OPT model trained further on Slovene text.
 - **Qwen3** (Qwen3-0.6B, Qwen3.5-0.8B): Alibaba's open decoder LLMs; the 0.6B and 0.8B models are the smallest, and Qwen3.5 mixes linear-attention layers into its stack.
 - **Optuna** (TPE, median pruning): a hyperparameter search library; its TPE sampler proposes settings near those that scored well, and median pruning stops a trial whose score falls below the median of earlier trials at the same step.
+- **Prediction threshold** (GLiNER threshold): the score a span must exceed for GLiNER to return it as an entity; 0.5 unless a run picks its own on validation; a model that scores spans lower returns fewer entities at higher precision.
 - **Training seed** (seed): the number that fixes a run's random choices, such as weight initialisation and data order; reruns with other seeds show how much a score moves by chance.
+
+## Experiment records
+
+- **Clause** (diagnostic, measured): one prediction a record reads; a diagnostic clause explains a result without moving the verdict, and a measured one reports a quantity with its spread instead of testing a bar.
+- **Decisive clause** (decisive, stands): a clause whose outcome sets the record's verdict; a decisive clause of an earlier round stands when a later round still relies on its result.
+- **Outcome word** (carries the word): the one word a clause's reading or a verdict ends in, such as equivalent, undecided, answered or partial; the clause that carries the word sets the verdict's.
+- **Round** (continue, pivot, conclude): one set of runs under one set of clauses; it closes with continue (more runs, same clauses), pivot (a new round with changed clauses) or conclude (the verdict).
+- **Run tier** (tracked, scratch): a tracked run is one a record cites, launched from a committed snapshot of the code; a scratch run only tests the code and is never cited.
+- **Factor kinds** (scientific factor, nuisance factor, fixed factor): a scientific factor is what an experiment compares; a nuisance factor is set well for each setup but not compared, such as tuned training settings; a fixed factor stays at one value.
+- **Design review**: a check of a record's clauses and design by a reviewer who did not write them, before any tracked run.
+- **Adoption candidate** (carries, stays out): a change to the project's shared code that a verdict suggests, naming the code it would carry over and what stays experiment-only; a separate task adopts it.
+- **Pre-registration** (pre-registered at): fixing a round's clauses in a pushed commit before its first tracked run; the row gives that commit's hash.
+- **Variant** (from): one setup a record compares; `from X` names the variant it differs from by the listed changes.
+- **Overturn condition** (would overturn it): a finding's last Reading bullet, naming the result that would reverse the finding's claim.
+- **Label strings**: the names of the entity types a GLiNER model is prompted with, such as person or location, one per type.
+- **The user**: the researcher who owns an experiment and approves its design, each new round and its verdict.
+- **ijs-black**: the project's shared GPU host, with RTX PRO 6000 GPUs, on which the GLiNER pilot experiment trained and scored its runs.
 
 ## Other
 
@@ -248,4 +266,3 @@ The repository's own vocabulary — tier, stage, entry, slug, backend and the re
 - **Cache tokens** (fresh, cache-written, cache-read): Claude's three billed kinds of input token: read for the first time, stored for reuse, or read back from that store at a lower price.
 - **QAT** (quantisation-aware training): training a model with its low-precision format simulated, so its 4-bit checkpoint loses less accuracy than one quantised afterwards.
 - **KV cache** (KV, KV bytes per token): the stored attention keys and values of every token read so far, which grows with the prompt and answer and takes GPU memory beside the weights.
-- **Clause** (diagnostic, measured): one prediction a record reads; a diagnostic clause explains a result without moving the verdict, and a measured one reports a quantity with its spread instead of testing a bar.

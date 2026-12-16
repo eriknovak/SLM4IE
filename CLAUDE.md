@@ -80,7 +80,7 @@ experiments/
   README.md                        the findings book: one chapter per programme
   GLOSSARY.md                      metrics, abbreviations, project terms
   report.html                      generated and gitignored; never hand-edited
-  tools/                           create_assets.py, table_rules.py (shared helpers)
+  tools/                           create_assets.py, table_rules.py, analysis_helpers.py (shared helpers)
   reference/                       reference entries on methods and datasets
   programmes/<programme>/
     README.md                      the programme page: question, threads, beliefs

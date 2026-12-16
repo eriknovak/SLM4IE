@@ -1,0 +1,4 @@
+variant,clause,role,adopted,test_split,strict_f1,minus_reference,minus_reference_low,minus_reference_high
+modernbert-pilot,C1,variant,no,pooled,0.6862565829642322,-0.04457980579477694,-0.07164521870507452,-0.019601636898979837
+modernbert-pilot-suk,C3,variant,no,suk,0.9575438938907945,0.006366262390734234,0.0013235487267950388,0.011780264008221217
+sloberta-ijs-black-suk,,baseline,no,suk,0.9511776315000603,,,

@@ -1,0 +1,57 @@
+variants:
+  sloberta:
+    round: R1
+    parent: gliner-backbones-slovenian#sloberta
+    what: GLiNER on SloBERTa from the backbone experiment, its five seeded runs read as stored, against which the machine's shift is measured
+  xlm-r-base:
+    round: R1
+    parent: gliner-backbones-slovenian#xlm-r-base
+    what: GLiNER on XLM-R base from the backbone experiment, its three seeded runs read as stored
+  mdeberta-v3-base:
+    round: R1
+    parent: gliner-backbones-slovenian#mdeberta-v3-base
+    what: GLiNER on mDeBERTa-v3-base from the backbone experiment, its three seeded runs read as stored
+  mmbert-base:
+    round: R1
+    parent: gliner-backbones-slovenian#mmbert-base
+    what: GLiNER on mmBERT-base from the backbone experiment, its three seeded runs read as stored, the reference of C2
+  modernbert-pilot:
+    round: R1
+    parent: sloberta-ijs-black
+    what: GLiNER on the project's ModernBERT-base pilot, pretrained on the curated Slovene corpus, tuned and trained over five seeds
+    changes: {backbone: ModernBERT-base pilot from modernbert-pilot-slovenian}
+  sloberta-ijs-black:
+    round: R1
+    parent: sloberta
+    what: SloBERTa retrained over five seeds on ijs-black at its stored settings, the reference of C1
+    changes: {host: ijs-black}
+  sloberta-ijs-black-suk:
+    round: R2
+    parent: sloberta-ijs-black
+    what: SloBERTa retrained over five seeds on ijs-black with the SUK training split added, each run at the threshold it scores best at on validation, the reference of C3
+    changes: {training data: Pile-NER plus the SUK training split, threshold: picked on validation}
+  modernbert-pilot-suk:
+    round: R2
+    parent: sloberta-ijs-black-suk
+    what: GLiNER on the pilot at its round-1 settings, retrained over ten seeds with the SUK training split added, each run at the threshold it scores best at on validation
+    changes: {backbone: ModernBERT-base pilot from modernbert-pilot-slovenian, seeds: ten}
+  sloberta-ijs-black-val-threshold:
+    round: R2
+    parent: sloberta-ijs-black
+    what: SloBERTa's five round-1 models re-predicted, each at the threshold it scores best at on validation, the reference of C4
+    changes: {threshold: picked on validation}
+  modernbert-pilot-val-threshold:
+    round: R2
+    parent: sloberta-ijs-black-val-threshold
+    what: the pilot's five round-1 models re-predicted, each at the threshold it scores best at on validation
+    changes: {backbone: ModernBERT-base pilot from modernbert-pilot-slovenian}
+  sloberta-ijs-black-suk-suk-prompt:
+    round: R3
+    parent: sloberta-ijs-black-suk
+    what: SloBERTa's five SUK-trained models re-predicted with SlavicNER prompted by SUK's five labels, each at its round-2 threshold, the reference of C5
+    changes: {SlavicNER prompt: SUK's five labels}
+  modernbert-pilot-suk-suk-prompt:
+    round: R3
+    parent: sloberta-ijs-black-suk-suk-prompt
+    what: the pilot's ten SUK-trained models re-predicted with SlavicNER prompted by SUK's five labels, each at its round-2 threshold
+    changes: {backbone: ModernBERT-base pilot from modernbert-pilot-slovenian, seeds: ten}

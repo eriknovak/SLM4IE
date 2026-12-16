@@ -178,3 +178,12 @@ def test_predict_documents_returns_one_span_list_per_document_in_document_offset
         for span in spans:
             assert span["label"] in LABEL_STRINGS
             assert span["start"] in starts and span["end"] in ends
+
+
+def test_predict_documents_keeps_each_span_score(tiny_gliner) -> None:
+    """Each predicted span carries the score GLiNER gave it, so a higher threshold can be applied later."""
+    predictions = predict_documents(tiny_gliner, DOCUMENTS, LABEL_STRINGS, threshold=0.0, batch_size=8, max_chars=30)
+
+    spans = [span for document in predictions.spans for span in document]
+    assert spans
+    assert all(0.0 <= span["score"] <= 1.0 for span in spans)

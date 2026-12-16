@@ -1,0 +1,6 @@
+variant,source,parameters_millions,seeds,tuning_gpu_hours,seeded_gpu_hours,pooled_test_strict_f1,minus_sloberta,minus_sloberta_interval_width,note
+sloberta,gliner-backbones-slovenian,135.4,5,2.7,3.9,0.727,,,the reference of C1; 16 GB local GPU; pooled test set of 530 documents and 5335 mentions
+xlm-r-base,gliner-backbones-slovenian,302.8,3,2.8,2.0,0.714,-0.014,0.039,the narrowest measured paired interval against SloBERTa
+mdeberta-v3-base,gliner-backbones-slovenian,302.3,3,8.6,4.7,0.673,-0.055,0.042,
+mmbert-base,gliner-backbones-slovenian,331.7,3,3.3,2.4,0.670,-0.058,0.045,the reference of C2; the same ModernBERT design
+modernbert-pilot,this experiment (projected),about 140,5,about 3,about 4,,,,projected from mmbert-base at under half its parameters; 2 GPUs on ijs-black

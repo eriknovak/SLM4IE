@@ -1,0 +1,8 @@
+statistic,value,note
+windows,3359,one training record per sentence window
+documents,1937,"SUK training documents, no ssj500k ones"
+converted_spans,21198,on word edges
+refused_spans,2,cross a window edge
+windows_without_spans,717,teach the model to predict none
+median_window_words,99,
+max_window_words,240,
