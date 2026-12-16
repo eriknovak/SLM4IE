@@ -210,7 +210,7 @@ def margin_tables(groups: dict[str, list[dict[str, Any]]], pooled: list[str]) ->
                 "margin": margin,
             }
         ],
-        TABLES / "train-backbone-calibration-margin.csv",
+        TABLES / "train-backbone-calibration-margin-by-comparison.csv",
     )
     return margin
 

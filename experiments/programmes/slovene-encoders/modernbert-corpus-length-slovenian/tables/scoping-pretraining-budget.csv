@@ -19,4 +19,4 @@ test documents,530,documents,pooled ssj500k and SUK test splits (gliner-backbone
 paired-difference interval width,3.8-4.3,points of strict span F1,95% interval of encoder pairs on the 530 test documents (gliner-backbones-slovenian pooled-difference table)
 encoder seed SD of strict span F1,0.4-0.7,points,four encoders over 3-5 seeds (gliner-backbones-slovenian train-backbone-test-f1-by-variant table)
 pilot seed SD of strict span F1,0.9,points,five seeds at thresholds picked on validation; 2.9 at 0.5 (modernbert-gliner-slovenian F3 and F7)
-comparison margin,set before pre-registration,points of strict span F1,half the measured paired width of two pilot checkpoints (D6)
+comparison margin,1.5,points of strict span F1,half the 2.36-point paired width of the pilot and its half-length checkpoint rounded up (D6)
