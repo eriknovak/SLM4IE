@@ -90,22 +90,27 @@ def predictions_dir(run_id: str, data_dir: Path) -> Path:
     return target / "predictions"
 
 
-def score_test_predictions(
-    folder: Path, gold: Mapping[str, list[dict[str, Any]]]
+def score_predictions(
+    folder: Path, gold: Mapping[str, list[dict[str, Any]]], split: str = "test", threshold: float | None = None
 ) -> dict[str, dict[str, DocumentScore]]:
-    """Score one run's test predictions per document.
+    """Score one run's saved predictions of one split per document.
 
     Args:
         folder: The run's predictions folder.
-        gold: Test documents per dataset name.
+        gold: The split's documents per dataset name.
+        split: `test` or `val`.
+        threshold: Keep only spans scored over it, for predictions saved down to a floor with their scores;
+            every saved span is scored when omitted.
 
     Returns:
         Per dataset, each document's counts keyed by `<dataset>/<id>`.
     """
     scores = {}
     for dataset, examples in gold.items():
-        with gzip.open(folder / f"test-{dataset}.jsonl.gz", "rt", encoding="utf-8") as lines:
+        with gzip.open(folder / f"{split}-{dataset}.jsonl.gz", "rt", encoding="utf-8") as lines:
             predicted = {line["id"]: line["spans"] for line in map(json.loads, lines)}
+        if threshold is not None:
+            predicted = {key: [s for s in spans if s["score"] > threshold] for key, spans in predicted.items()}
         scores[dataset] = {
             f"{dataset}/{example['id']}": score_document(predicted[example["id"]], example["spans"])
             for example in examples

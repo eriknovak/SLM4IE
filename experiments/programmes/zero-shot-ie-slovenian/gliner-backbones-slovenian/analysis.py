@@ -81,7 +81,7 @@ from analysis_helpers import (  # noqa: E402  — path set above
     normalised_hash,
     pooled_counts,
     predictions_dir,
-    score_test_predictions,
+    score_predictions,
     seeded_runs,
     strict_counts,
 )
@@ -577,7 +577,7 @@ def results_tables(config: dict[str, Any], data_dir: Path) -> None:
     gold = {task_entry(entry).dataset: load_split(entry, "test") for entry in entries}
     runs = seeded_runs(EXPERIMENT.mlflow_experiment)
     for run in runs:
-        run["scores"] = score_test_predictions(predictions_dir(run["run_id"], data_dir), gold)
+        run["scores"] = score_predictions(predictions_dir(run["run_id"], data_dir), gold)
     logger.info("scored %d tracked runs on %d test sets", len(runs), len(gold))
 
     # group the runs: Pile-NER seeds per backbone, SUK-added seeds per backbone, the released model

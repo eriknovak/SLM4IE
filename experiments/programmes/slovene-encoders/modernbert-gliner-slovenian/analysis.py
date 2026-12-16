@@ -15,6 +15,9 @@ saved, and writes:
   settings against the ends of the search range;
 - the audit counts, and the C1 figure.
 
+It then runs round R2's `analysis_r2.py`, whose clause, verdict and audit rows
+join round 1's in the shared tables.
+
 The dataset tables the record's `## Datasets` rows link are the backbone
 experiment's, whose inputs these runs read byte for byte; that experiment's
 `analysis.py data` writes them.
@@ -51,7 +54,7 @@ from analysis_helpers import (  # noqa: E402  — path set above
     normalised_hash,
     pooled_counts,
     predictions_dir,
-    score_test_predictions,
+    score_predictions,
     seeded_runs,
     strict_counts,
 )
@@ -134,7 +137,7 @@ def scored_runs(gold: dict[str, list[dict[str, Any]]]) -> dict[str, list[dict[st
             if run["variant"] not in ((PILOT, REFERENCE) if ours else PARENT_VARIANTS):
                 continue
             run["source"] = "this experiment" if data_dir == EXPERIMENT.data_dir else "backbone experiment"
-            run["scores"] = score_test_predictions(predictions_dir(run["run_id"], data_dir), gold)
+            run["scores"] = score_predictions(predictions_dir(run["run_id"], data_dir), gold)
             groups.setdefault(run["variant"], []).append(run)
     for runs in groups.values():
         runs.sort(key=lambda run: run["seed"])
@@ -447,8 +450,13 @@ def main(args: argparse.Namespace) -> None:
     write_table("train-backbone-test-f1-by-seed", seed_rows(groups, pooled))
     write_table("search-modernbert-pilot-val-f1-by-trial", trial_rows(config, groups))
 
-    # the clause readings and the verdict table
+    # round 2's tables and figure, and its rows for the shared tables
+    from analysis_r2 import suk_trained_readings
+
     by_variant = {row["variant"]: row for row in rows}
+    round_two = suk_trained_readings(config, gold, datasets, pooled, by_variant[PILOT])
+
+    # the clause readings and the verdict table
     c1 = by_variant[PILOT]
     c2 = difference(groups[PILOT], groups[MULTILINGUAL], pooled)
     c1_outcome = comparison_outcome(c1["minus_reference_low"], c1["minus_reference_high"], MARGIN)
@@ -475,22 +483,25 @@ def main(args: argparse.Namespace) -> None:
                 "margin": None,
                 "outcome": "answered",
             },
+            *round_two["clauses"],
         ],
     )
+    # the pilot as C1 read it, then round 2's rows: the amended Verdict rule gives C3 the word
     write_table(
         "verdict-by-variant",
         [
             {
-                "variant": variant,
+                "variant": PILOT,
                 "clause": "C1",
-                "role": role,
+                "role": "variant",
                 "adopted": "no",
-                "pooled_strict_f1": by_variant[variant]["pooled_strict_f1"],
-                "minus_reference": by_variant[variant]["minus_reference"],
-                "minus_reference_low": by_variant[variant]["minus_reference_low"],
-                "minus_reference_high": by_variant[variant]["minus_reference_high"],
-            }
-            for variant, role in ((PILOT, "variant"), (REFERENCE, "baseline"))
+                "test_split": POOLED,
+                "strict_f1": c1["pooled_strict_f1"],
+                "minus_reference": c1["minus_reference"],
+                "minus_reference_low": c1["minus_reference_low"],
+                "minus_reference_high": c1["minus_reference_high"],
+            },
+            *round_two["verdict"],
         ],
     )
     logger.info(
@@ -558,6 +569,7 @@ def main(args: argparse.Namespace) -> None:
                 "note": f"plus {stored} stored seeded runs of the backbone experiment's encoders",
             },
             {"check": "scratch runs", "count": 0, "expected": None, "note": "the run search reads tracked runs only"},
+            *round_two["audit"],
         ],
     )
 
