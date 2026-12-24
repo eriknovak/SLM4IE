@@ -123,9 +123,9 @@ def test_missing_root_rejected(tmp_path: Path):
 
 
 def test_committed_registry_loads():
-    """The committed registry loads and declares the ModernSloBERT entry."""
+    """The committed registry loads and declares the ModernSloBERT entry of the looser-filter corpus."""
     config = load_pretokenize_config(Path(__file__).parents[3] / "configs" / "data" / "pretokenize.yaml")
-    assert "sentence-dedup/bpe-32000-modernbert-1024" in config.entries
+    assert "sentence-dedup-looser/bpe-32000-modernbert-1024" in config.entries
 
 
 def test_workers_absent_leave_memory_unset(tmp_path: Path):

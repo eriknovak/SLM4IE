@@ -36,30 +36,44 @@ planned:
 
 Can the project assemble, from open sources, a Slovene dataset large and clean enough to train its tokenizers and small language models, and to fine-tune them for information extraction? The project needs this because every later experiment trains or evaluates on it, and the proposal behind the project commits to minimum amounts of text and examples per domain. An answer says which sources the dataset draws on, how much each domain holds once low-quality text is removed, and where examples have to be built rather than found.
 
-## What we now believe
-
-- **Open Slovene text is enough to pretrain on in medicine and science, before curation**: the survey of open datasets found medicine's new native sources far past the token target ([data-landscape-slovenian:F2]) and science past both targets on text written in Slovene ([data-landscape-slovenian:F3]).
-- **The curation pipeline cannot yet be trusted with that domain text**: what it keeps is clean ([curation-quality-slovenian:F3]), but every content filter drops mostly good text ([curation-quality-slovenian:F1]), how well a filter decides swings with the source ([curation-quality-slovenian:F2]), and the quality filter removes most of the medical source ([curation-quality-slovenian:F7]).
-- **Figure**: ![Share of bad text among the documents each stage drops and keeps, at the lenient bar](curation-quality-slovenian/figures/judge-rubric-drop-precision-by-stage.svg)
-- **Per-source filter settings win back good text without a measurable rise in bad text**: the loosened routes keep about a quarter more good documents than the baseline, with a rise in bad text the draws cannot place above two points ([curation-thresholds-slovenian:F12]), and the gain matched its estimate on every route ([curation-thresholds-slovenian:F10]). Whether each filter now drops what it targets stays uncalled, since the judge never reached the agreement gate ([curation-thresholds-slovenian:F9]).
-- **Figure**: ![Rise in the volume-weighted share of kept documents the judge calls bad text, per new build against the baseline, with its 95% interval and the two-point bar](curation-thresholds-slovenian/figures/residual-bad-rate-rise-by-build.svg)
-- **The curated corpus meets every data target once documents carry their own domain**: the loosened build clears the corpus, per-domain token and per-domain document targets, and medicine clears the document target only through the medical pages inside the web crawls ([kpi-coverage-slovenian:F1]). Under source labels medicine falls short because its one source never held ten thousand distinct texts ([kpi-coverage-slovenian:F2]).
-- **Figure**: ![Each data target's count as a multiple of its target, under source labels and under document-level labels, per build, with the target itself as the vertical line](kpi-coverage-slovenian/figures/kpi-target-multiple-by-rule.svg)
-- **Medical extraction examples have to be built**: almost all of medicine's open documents are translation or machine output ([data-landscape-slovenian:F1]), and the machine-written sets gather in medicine rather than across the catalogue ([data-landscape-slovenian:F6]). Medical documents exist in the corpus, but none carries extraction annotation in native Slovene ([kpi-coverage-slovenian:F5]).
-- **Figure**: ![Share of each domain's openly downloadable documents that were written in Slovene; medicine sits near zero](data-landscape-slovenian/figures/documents-by-domain-and-provenance.svg)
-
 ## Threads
 
 - **Pretraining text per domain**: whether open native text is enough to train tokenizers and models in each domain — [data-landscape-slovenian:H1], [data-landscape-slovenian:H3], [kpi-coverage-slovenian:H1], [kpi-coverage-slovenian:H2]
-  - **Standing**: answered, [data-landscape-slovenian:F2], [data-landscape-slovenian:F3], [kpi-coverage-slovenian:F1]
+  - **Standing**: answered — [data-landscape-slovenian:F2], [data-landscape-slovenian:F3], [kpi-coverage-slovenian:F1]
 - **Information-extraction examples**: whether native examples exist to fine-tune and evaluate extraction in each domain — [data-landscape-slovenian:H2], [data-landscape-slovenian:H4], [kpi-coverage-slovenian:H3], [kpi-coverage-slovenian:H4]
-  - **Standing**: in part, [data-landscape-slovenian:F2], [kpi-coverage-slovenian:F1], [kpi-coverage-slovenian:F2]
+  - **Standing**: in part — [data-landscape-slovenian:F2], [kpi-coverage-slovenian:F1], [kpi-coverage-slovenian:F2]
 - **Curation of the corpus**: whether the pipeline removes bad text while keeping good domain text, per stage and per source — [curation-quality-slovenian:H1], [curation-quality-slovenian:H2], [curation-quality-slovenian:H3], [curation-quality-slovenian:H4], [kpi-coverage-slovenian:Q1]
-  - **Standing**: answered, [curation-quality-slovenian:F1], [curation-quality-slovenian:F2], [curation-quality-slovenian:F3], [curation-quality-slovenian:F7]
+  - **Standing**: answered — [curation-quality-slovenian:F1], [curation-quality-slovenian:F2], [curation-quality-slovenian:F3], [curation-quality-slovenian:F7]
 - **Filter tuning per source**: whether settings chosen per source let each content filter drop what it targets, and mostly bad text — [curation-thresholds-slovenian:H1], [curation-thresholds-slovenian:H2], [curation-thresholds-slovenian:H3], [curation-thresholds-slovenian:H4], [curation-thresholds-slovenian:H5], [curation-thresholds-slovenian:Q1]
   - **Standing**: open
 - **Provenance of the text**: how much of the supply was written in Slovene rather than translated or generated — [data-landscape-slovenian:F1], [data-landscape-slovenian:F6]
-  - **Standing**: answered, [data-landscape-slovenian:F1], [data-landscape-slovenian:F6]
+  - **Standing**: answered — [data-landscape-slovenian:F1], [data-landscape-slovenian:F6]
+
+## Results
+
+<!-- generated by labflow_report derive: edit the records and rerun -->
+
+- [data-landscape-slovenian:F1](2026-09-28-data-landscape-slovenian/#f1--open-slovene-medicine-is-mostly-not-written-in-slovene--key) — Open Slovene medicine is mostly not written in Slovene. Medicine holds 3.04M open documents, of which 24,757 were written in Slovene; the rest is translation and machine output.
+- [data-landscape-slovenian:F2](2026-09-28-data-landscape-slovenian/#f2--medicines-new-native-supply-is-large-in-words-and-small-in-documents--key) — Medicine's new native supply is large in words and small in documents. The four new native medical sources counted by this experiment hold about 7.9M words, thirty times KPI 4, in under four thousand documents.
+- [data-landscape-slovenian:F3](2026-09-28-data-landscape-slovenian/#f3--science-clears-both-kpis-on-native-prose-alone--key) — Science clears both KPIs on native prose alone. Native science outside the download registry reaches 147,291 open documents and 33.6M estimated tokens, both far past their thresholds.
+- [curation-quality-slovenian:F1](2026-09-30-curation-quality-slovenian/#f1--every-content-filter-drops-mostly-text-worth-keeping--key) — Every content filter drops mostly text worth keeping. More than half of what each content filter drops is text the judge would keep.
+- [curation-quality-slovenian:F2](2026-09-30-curation-quality-slovenian/#f2--a-filters-precision-depends-heavily-on-the-source--key) — A filter's precision depends heavily on the source. The spam filter drops mostly real spam on the fineweb2 web crawl and almost nothing but good text on every curated source.
+- [curation-quality-slovenian:F3](2026-09-30-curation-quality-slovenian/#f3--what-the-stages-keep-is-clean--key) — What the stages keep is clean. Fewer than one in ten documents that any stage keeps is bad text at the lenient bar.
+- [curation-quality-slovenian:F7](2026-09-30-curation-quality-slovenian/#f7--curated-domain-sources-lose-most-of-their-text-to-a-filter-the-judge-does-not-confirm--key) — Curated domain sources lose most of their text to a filter the judge does not confirm. The quality filter removes most of the medical source, and the judge calls none of the sampled drops bad text.
+- [curation-thresholds-slovenian:F12](2026-10-20-curation-thresholds-slovenian/#f12--the-loosened-build-keeps-more-good-text-and-the-draws-cannot-place-its-rise-in-bad-text-above-the-bar--key) — The loosened build keeps more good text, and the draws cannot place its rise in bad text above the bar. The loosened build keeps about a quarter more good documents than the baseline, and the interval on its rise in bad text spans the bar.
+- [kpi-coverage-slovenian:F1](2026-10-21-kpi-coverage-slovenian/#f1--every-data-target-clears-under-document-level-labels-and-under-source-labels-only-the-medical-examples-target-misses--key) — Every data target clears under document-level labels, and under source labels only the medical examples target misses. Medical documents miss the examples target under source labels and clear it a hundredfold under document labels, while every other count clears under both.
+- [kpi-coverage-slovenian:F2](2026-10-21-kpi-coverage-slovenian/#f2--the-medical-shortfall-under-source-labels-is-a-source-gap-since-the-medical-source-never-held-enough-distinct-texts--key) — The medical shortfall under source labels is a source gap, since the medical source never held enough distinct texts. The medical source falls below the examples target at exact dedup, which removes only copies, so only a new dataset can close the gap.
+
+## Experiments
+
+<!-- generated by labflow_report derive: edit the records and rerun -->
+
+| Opened | Experiment | Question | Status | Clauses | Answer |
+|---|---|---|---|---|---|
+| 2026-09-28 | [Open Slovene data survey](2026-09-28-data-landscape-slovenian/) | Do open Slovene text sources hold enough native medical and scientific text and documents to meet KPI 2 and KPI 4 without synthetic data? | concluded | H1 ✓ · H2 ✗ · H3 ✓ · H4 ✓ | Open native Slovene text covers science on both KPIs ([data-landscape-slovenian:F3]) and medicine on tokens, but not medicine on examples. Medicine has plenty of native words and too few native documents to count as examples ([data-landscape-slovenian:F2]). |
+| 2026-09-30 | [Curation quality](2026-09-30-curation-quality-slovenian/) | Does the eight-stage curation pipeline remove low-quality Slovene text without discarding valid domain-specific text? | concluded | H1 ✗ · H2 ✗ · H3 ✓ · H4 ✗ | What the pipeline keeps can be used as is ([curation-quality-slovenian:F3]); what it drops cannot be discarded unchecked. Most of what it drops is good Slovene text ([curation-quality-slovenian:F1]). The loss falls hardest on the curated domain sources the hypothesis set out to protect ([curation-quality-slovenian:F7]). |
+| 2026-10-20 | [Curation thresholds](2026-10-20-curation-thresholds-slovenian/) | Do filter settings chosen per source let each content filter drop mostly the text it targets, and mostly bad text, on a fresh draw held back from tuning? | concluded | H1 ~ · H2 ~ · H3 ~ · H4 ~ · H5 ~ · Q1 ✓ | Whether each filter now drops what it targets cannot be told, but the loosened settings keep a quarter more good text. No clause is called, since every judge run sits below the agreement gate ([curation-thresholds-slovenian:F9]). The amended question ([D17]) is answered yes ([curation-thresholds-slovenian:F12]), and the gain landed where the per-route estimate put it ([curation-thresholds-slovenian:F10]). |
+| 2026-10-21 | [KPI coverage check](2026-10-21-kpi-coverage-slovenian/) | Does the curated Slovene corpus meet the project's four data targets, under source labels and under document-level domain labels? | concluded | H1 ✓ · H2 ✓ · H3 ✓ · H4 ✓ · Q1 ~ | Yes, the curated corpus meets all four data targets once each document carries its own domain label ([kpi-coverage-slovenian:F1]). Tokens clear by wide margins under either labelling rule. Only the medical examples target depends on the rule, and it clears only when the web crawls' medical pages are counted ([kpi-coverage-slovenian:F3]). |
 
 ## Open
 

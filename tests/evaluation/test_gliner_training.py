@@ -81,6 +81,16 @@ def test_from_script_names_the_experiment_after_its_folder(tmp_path: Path) -> No
     assert experiment.data_dir == tmp_path / "data" / "experiments" / "pilot-gliner"
 
 
+def test_from_script_leaves_the_opening_date_out_of_the_slug(tmp_path: Path) -> None:
+    """A folder named `<date opened>-<slug>` keeps its config path and gives the bare slug."""
+    script = tmp_path / "experiments" / "programmes" / "encoders" / "2026-12-11-pilot-gliner" / "train_gliner.py"
+
+    experiment = GlinerExperiment.from_script(script)
+
+    assert experiment.slug == "pilot-gliner"
+    assert experiment.config_path == script.parent / "configs" / "train-backbone.yaml"
+
+
 def test_prepare_backbone_returns_the_local_checkpoint_folder(tmp_path: Path) -> None:
     """A local backbone whose weights match the pinned hash is used in place."""
     folder = tmp_path / "raw" / "pilot"
@@ -127,6 +137,20 @@ def test_search_refuses_a_backbone_with_fixed_settings(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="fixed settings"):
         run(experiment, "search", config_path=config_path, data_dir=tmp_path, backbones=["sloberta"])
+
+
+def test_train_refuses_a_local_backbone_that_pins_no_hash(tmp_path: Path) -> None:
+    """A local checkpoint not yet exported pins no sha256, so `train` refuses it before any run."""
+    config_path = tmp_path / "train-backbone.yaml"
+    config_path.write_text(
+        "backbones:\n  six-pass: {model: a later export, local: final/six-pass, settings: {lr_encoder: 2.0e-5}}\n"
+        "schedule: {steps: 10, eval_every: 5}\nsmoke: {backbones: []}\n",
+        encoding="utf-8",
+    )
+    experiment = GlinerExperiment(slug="pilot-gliner", folder=tmp_path, repo_root=tmp_path)
+
+    with pytest.raises(KeyError, match="pin no sha256"):
+        run(experiment, "train", config_path=config_path, data_dir=tmp_path, backbones=["six-pass"])
 
 
 def test_spans_above_keeps_only_spans_scored_over_the_threshold() -> None:

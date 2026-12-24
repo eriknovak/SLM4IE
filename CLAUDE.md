@@ -77,20 +77,21 @@ Records are stored by programme (labflow's programme layout):
 
 ```text
 experiments/
-  README.md                        the findings book: one chapter per programme
+  README.md                        the index: each programme's question and progress (generated)
   GLOSSARY.md                      metrics, abbreviations, project terms
   report.html                      generated and gitignored; never hand-edited
   tools/                           create_assets.py, table_rules.py, analysis_helpers.py (shared helpers)
   reference/                       reference entries on methods and datasets
   programmes/<programme>/
-    README.md                      the programme page: question, threads, beliefs
+    README.md                      the programme page: question, threads, generated results and experiments
     figures/                       programme figures
-    <slug>/
-      README.md                    the record: hypothesis → decisions → findings → verdict
+    <date opened>-<slug>/          e.g. 2026-10-25-morph-gold-slovenian
+      README.md                    the record: hypothesis → answer → findings
+      DESIGN.md                    how it was run: rounds, design, datasets, methods, decisions, reproduce
       configs/<type>-<factor>.yaml this experiment's dials
       analysis.py                  pulls MLflow runs → tables/ + figures/
       tables/*.csv  figures/*.svg  static, committed, linked from the record
-  programmes/unassigned/<slug>/    an experiment in no programme (no page)
+  programmes/unassigned/<date opened>-<slug>/  an experiment in no programme (no page)
 ```
 
 An experiment belongs to the programme whose folder holds it; the programme page
@@ -114,6 +115,7 @@ Naming derives from one choice, the slug, so it stays consistent everywhere:
 | Thing  | Convention                                       | Example                                    |
 | ------ | ------------------------------------------------ | ------------------------------------------ |
 | Slug   | 2–4 kebab words naming what is under test        | `tokenizer-sweep-slovenian`                |
+| Folder | `<date opened>-<slug>`                           | `2026-10-25-morph-gold-slovenian`          |
 | Branch | `exp/<slug>`                                     | `exp/tokenizer-sweep-slovenian`            |
 | MLflow | `slm4ie/<slug>`                                  | `slm4ie/tokenizer-sweep-slovenian`         |
 | Config | `<type>-<factor>.yaml`, or `<type>-<setting>`    | `sweep-vocab-size.yaml`                    |
@@ -357,8 +359,8 @@ checks structure but not semantic agreement with the code.
 - Configs are YAML; never hardcode dataset URLs, paths, or hyperparameters in
   Python. Shared **registries** — anything every experiment reuses — live in
   `configs/`; an experiment's **dials** live in
-  `experiments/programmes/<programme>/<slug>/configs/`. A shared registry is named for the
-  subcommand that reads it, so `prepare_datasets.py curate` reads
+  `experiments/programmes/<programme>/<date opened>-<slug>/configs/`. A shared
+  registry is named for the subcommand that reads it, so `prepare_datasets.py curate` reads
   `configs/data/curate.yaml`. Among the data registries the one exception is
   `configs/data/datasets.yaml`, the dataset catalog: `download` and `extract`
   take their settings from it, `curate`, `tasks` and `lexicons` also read it, and
@@ -455,5 +457,3 @@ Single-context: `CONTEXT.md` at the root is the only domain doc. There is no
 decisions in the record's `## Decisions`.
 
 ## labflow
-
-archetype: project-repo

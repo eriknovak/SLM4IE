@@ -8,47 +8,6 @@ part_of:
 couples_to: [{entry: subword-tokenizers/byte-level-bpe, as: tokenizer}]
 ---
 
-## Description
-
-RoBERTa is BERT trained differently. The layers, the widths, the absolute
-position table and the masking rule are all BERT's. What changes is how the
-training examples are made and how long and how large the training runs.
-The paper's point is that these choices, which BERT left under-explored, are
-worth as much as a new architecture.
-
-- **The mask is drawn anew every time a sequence is seen.** BERT fixed the
-  mask when the corpus was prepared. RoBERTa draws it when the sequence is
-  fed to the model, so every pass over the data hides different tokens.
-- **Inputs are full sentences packed to 512 tokens.** Sentences are taken in
-  order from the stream of documents until the input is full. When a document
-  ends, a separator is added and the next document continues in the same
-  input. There is no second segment and no next-sentence label.
-- **Text is cut by byte-level BPE.** The vocabulary of 50,000 pieces is
-  GPT-2's, learned over bytes, so no character is ever unknown.
-- **Training is longer and wider.** 160GB of text instead of 16GB, batches of
-  8,000 sequences instead of 256, 500,000 steps, and every step at the full
-  length of 512 tokens.
-
-## What the paper adds
-
-The paper is a controlled study of BERT's training recipe. It reruns BERT with
-one change at a time and shows which of them move the benchmarks: dynamic
-masking slightly, dropping next-sentence prediction slightly, larger batches
-and more data and longer training considerably. The byte-level vocabulary
-costs a little on some tasks but removes unknown tokens, which the authors
-take as worth it. The resulting recipe became the default for most encoders
-that followed.
-
-## Why it matters here
-
-The Slovenian encoder most often used as a baseline, SloBERTa, is a RoBERTa
-trained with the CamemBERT recipe, so RoBERTa is the closest published design
-to what a Slovenian-only encoder has looked like. Its lesson for a small
-model is that data, batch size and training length are the first dials to
-set, before any change to the layers. Its byte-level vocabulary is also the
-byte-level BPE of this project's tokenizer sweep, so the sweep's finding on
-Slovenian morphology applies to this design directly.
-
 ## Facts
 
 - **Position encoding**: learned absolute — as in BERT
@@ -95,31 +54,3 @@ Slovenian morphology applies to this design directly.
 \State $L_{MLM} \gets \sum_{i \in M}$ cross-entropy of the prediction head against the original $x_i$
 \Changed \Return $L_{MLM}$
 ```
-
-- **1**: An input is filled with consecutive sentences until the length is reached, so almost every input is 512 tokens of text that belongs together. A document boundary inside the input is marked by a separator and not avoided. The paper also tried stopping at the document boundary, which scored slightly higher but gave batches of uneven size, and kept the packed form for the fixed batch size.
-- **2**: The input $x$ has one segment, so the segment embedding carries no information. The special tokens are the start and end markers of the byte-level vocabulary.
-- **3-5**: The mask $M$ is drawn at the moment the sequence enters the model. Across the 500,000 steps the same sentence is hidden in a different place each time it is seen. The replacement rule inside the mask is BERT's.
-- **6-7**: The encoder, which gives $h$, and the prediction head are BERT's. Only the masked positions are scored, in $L_{MLM}$.
-- **8**: There is no second loss. The paper found that removing next-sentence prediction matched or improved every task it measured.
-
-## Limits
-
-### The encoder is BERT's
-
-Position is still absolute and told once, attention still spans every token,
-and the context is still 512. The paper changes nothing a later entry would
-call architecture.
-
-### A byte-level vocabulary spends pieces on bytes
-
-The 256 byte symbols and the merges built from them are learned on English
-web text. A character of a language that is not English costs several bytes
-before it becomes a piece of its own, so a vocabulary learned on English
-spells Slovenian text in more tokens than a vocabulary learned on Slovenian.
-
-### The recipe is expensive
-
-A batch of 8,000 sequences of 512 tokens for 500,000 steps is about two
-trillion tokens seen, over 1,000 GPUs. A small model trained on a small
-corpus repeats the data many times instead, and the paper does not say what
-happens then.

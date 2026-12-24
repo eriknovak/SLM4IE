@@ -256,7 +256,7 @@ def _add_pretokenize_parser(subparsers: argparse._SubParsersAction) -> None:
     add_keys(
         parser,
         "entries",
-        "Entry keys to convert, e.g. 'sentence-dedup/bpe-32000-modernbert-1024'.",
+        "Entry keys to convert, e.g. 'sentence-dedup-looser/bpe-32000-modernbert-1024'.",
         "Convert every entry declared in pretokenize.yaml.",
     )
     parser.add_argument("--config", type=Path, default=None, help="Path to pretokenize.yaml.")

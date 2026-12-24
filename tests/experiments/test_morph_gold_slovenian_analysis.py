@@ -14,7 +14,7 @@ _SCRIPT = (
     / "experiments"
     / "programmes"
     / "tokenizer-choice-slovenian"
-    / "morph-gold-slovenian"
+    / "2026-10-25-morph-gold-slovenian"
     / "analysis.py"
 )
 

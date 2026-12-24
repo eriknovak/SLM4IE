@@ -8,47 +8,6 @@ part_of:
 couples_to: [{entry: subword-tokenizers/wordpiece, as: tokenizer}]
 ---
 
-## Description
-
-BERT is an encoder: it reads a whole text at once and gives every token one
-vector that depends on the tokens to its left and to its right. The model is
-a stack of identical Transformer layers. Each layer lets every token gather
-information from every other token through attention, then passes the result
-through a small feed-forward network. Position is told to the model only once,
-at the input, by adding a learned vector for each of the 512 positions to the
-token's embedding.
-
-- **Pretraining teaches the encoder two things.** Masked language modelling
-  hides 15% of the tokens and asks the model to name them from the rest of the
-  text. Next-sentence prediction shows the model two segments and asks whether
-  the second followed the first in the source document.
-- **Fine-tuning adds one layer on top.** For a tagging task such as named
-  entity recognition, a linear layer over every token vector gives the tag.
-  For a sentence task, the vector of the leading `[CLS]` token stands for the
-  whole input.
-- **Two sizes were released.** Base has 12 layers of width 768 with 12
-  attention heads and 110M parameters. Large has 24 layers of width 1024 with
-  16 heads and 340M parameters.
-
-## What the paper adds
-
-Before BERT, pretrained language models read text in one direction, so a
-token's vector could only see what came before it. The paper's claim is that
-masking makes a bidirectional encoder trainable: the model cannot cheat by
-copying the token it is asked to predict, because the token is hidden. The
-paper also fixes the input convention that later encoders kept, a `[CLS]`
-token in front, a `[SEP]` token between segments, and a segment embedding that
-tells the two apart.
-
-## Why it matters here
-
-Every encoder in this topic is a change to BERT, and the Slovenian encoders
-that benchmark results are usually reported with, CroSloEngual BERT and the
-multilingual BERT, are BERT itself trained on other text. An information
-extraction model that tags spans reads the per-token vectors BERT produces,
-so BERT is the baseline design any small Slovenian encoder is measured
-against.
-
 ## Facts
 
 - **Position encoding**: learned absolute — one vector per position added to the token embedding at the input, 512 positions
@@ -71,7 +30,6 @@ against.
 - **Paper**: BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding, Devlin et al., NAACL 2019, arXiv:1810.04805
 - **Paper**: Attention Is All You Need, Vaswani et al., NeurIPS 2017, arXiv:1706.03762, the encoder layer BERT stacks
 - **Code**: none in this repository; the reference implementation is the `BertModel` of the HuggingFace transformers library
-- **Example**: `experiments/reference/encoder-transformers/examples.py`
 - **Paper vs code**: not checked; the project has no encoder code yet
 
 ## Algorithm
@@ -90,12 +48,6 @@ against.
 \Return $h^L$
 ```
 
-- **1**: Each token $x_i$ starts as the sum of three learned vectors: what the token is $E_{tok}[x_i]$, in which of the two segments it belongs $E_{seg}[s_i]$ and where it stands $E_{pos}[i]$. A layer norm, which rescales every vector to a fixed spread, turns the sum into $h^0_i$. Position enters only here, so a later layer knows where a token is only through what this sum carried.
-- **2-3**: Every layer begins with attention. A token builds a query from its own vector and compares it with a key built from every other token, so the weights say how much each token matters to it. The weighted sum of value vectors, $a$, is what the token gathers. The division by the square root of the head width keeps the comparisons from growing with the width.
-- **4**: The gathered information is added back to the token's own vector, and the sum is normalised into $u$. The norm sits after the addition, which is the post-norm arrangement.
-- **5-6**: A feed-forward network, the same for every token, widens the vector four times, applies the GELU activation and narrows it back to $f$. It is added to the token's vector $u$ and normalised again into the layer's output $h^\ell$. This is where most of the model's parameters sit.
-- **7**: After the last layer every token has a vector that reflects the whole input. A tagging model reads these vectors one by one.
-
 ```algorithm
 \caption{BERT pretraining example: masked language modelling with next-sentence prediction}
 \Require a corpus of documents split into sentences, WordPiece vocabulary $V$, maximum length $T = 512$
@@ -111,50 +63,3 @@ against.
 \State $L_{NSP} \gets$ cross-entropy of a two-way classifier on $\tanh(W_p h_1)$ against the label
 \Return $L_{MLM} + L_{NSP}$
 ```
-
-- **1**: Half of the examples pair a segment with its true continuation, half with text from elsewhere. The label is what next-sentence prediction has to recover. The two segments together fill the 512 positions, minus the three special tokens.
-- **2**: The two segments are laid out as one sequence $x$ with the special tokens between them. The segment ids are the only thing that tells the model where A ends and B begins, besides the separator.
-- **3-5**: The positions to hide, $M$, are chosen once per example, when the corpus is prepared, and the same mask is reused on every pass over the data. Most hidden positions get the `[MASK]` token. One in ten gets a random token, and one in ten is left as it is, so that the model cannot assume an unmasked token is right and keeps a useful vector for every position. `[MASK]` never appears in fine-tuning, which is the mismatch the two smaller cases soften.
-- **6**: The encoder of Algorithm 1 runs over the corrupted sequence and gives one vector $h_i$ per token.
-- **7**: Only the chosen positions are scored, and their cross-entropy sums to $L_{MLM}$. The head transforms the token vector once more and scores it against the input embedding table, so the output and input vocabularies share one set of vectors.
-- **8**: The vector of the leading `[CLS]` token is passed through a small pooling layer and a two-way classifier that says IsNext or NotNext; its cross-entropy is $L_{NSP}$.
-- **9**: The two losses are added with equal weight.
-
-## Worked example
-
-The topic's example script holds no BERT example. BERT's two mechanisms that
-later entries change, the absolute position table and the fixed mask, have
-nothing to compute: the position of token $i$ is row $i$ of the table, and the
-mask is a draw. The DeBERTa V2 entry shows the table that replaces the first,
-and the RoBERTa entry explains what replaces the second.
-
-## Limits
-
-### Position is told once and absolutely
-
-The model learns one vector per position and never sees the distance between
-two tokens directly. A pattern learned at positions 10 and 12 has to be
-learned again at 300 and 302, and no input can be longer than the 512 rows of
-the table.
-
-### The mask is fixed when the corpus is prepared
-
-Every pass over the data hides the same tokens of the same sentence, so forty
-passes give forty views of one masking. RoBERTa draws the mask anew each time.
-
-### Next-sentence prediction costs half the input
-
-Half of the examples pair a segment with unrelated text, so the second half of
-those inputs teaches the encoder little about language. RoBERTa measured no
-loss from dropping the task.
-
-### The `[MASK]` token is never seen downstream
-
-Pretraining sees `[MASK]` at 12% of the positions and fine-tuning never does,
-so the model is trained on an input distribution it will not meet. The 10%
-random and 10% unchanged cases reduce the mismatch but do not remove it.
-
-### Short training at full length
-
-Nine tenths of the steps run on sequences of 128 tokens, so the position
-vectors for positions 129 to 512 are trained on one tenth of the data.

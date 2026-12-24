@@ -1,0 +1,22 @@
+quantity,value,unit,note
+pilot training tokens,16.71,billion tokens,pilot pretokenize manifest
+pilot corpus words,6.62,billion words,curated stage 06 before the rebuild (commit ae8a61e message)
+new corpus words,10.14,billion words,curated stage 07 statistics after the rebuild
+new corpus documents,32.03,million documents,curated stage 07 statistics after the rebuild
+new training tokens per pass (estimate),25.6,billion tokens,pilot tokens per word (2.52) times new words; replaced by the count below
+new training tokens per pass,28.37,billion tokens,pretokenize manifest of the rebuilt corpus
+pilot-length branch start,60.1,billion tokens,90% of the pilot's 66.8B length; decays to 66.8B
+four-pass branch start,102.1,billion tokens,90% of 4 passes; decays to 113.5B
+six-pass run length,170.2,billion tokens,6 passes
+pilot throughput,423,thousand tokens per second,2 RTX PRO 6000 GPUs (pilot run-system table)
+main run hours,112,hours on 2 GPUs,170.2B tokens at pilot throughput
+pilot-length decay branch hours,4.4,hours on 2 GPUs,6.7B tokens of decay
+four-pass decay branch hours,7.5,hours on 2 GPUs,11.3B tokens of decay
+pretraining GPU-hours,247,GPU-hours,main run plus both branches on 2 GPUs
+GLiNER runs,30,runs,10 calibration runs plus 4 checkpoints x 5 seeds; the pilot's study is reused from modernbert-gliner-slovenian (D3)
+GLiNER GPU-hours (estimate),30,GPU-hours,about 1 h per 5000-step encoder run on one GPU (assumed from gliner-backbones-slovenian)
+test documents,530,documents,pooled ssj500k and SUK test splits (gliner-backbones-slovenian)
+paired-difference interval width,3.8-4.3,points of strict span F1,95% interval of encoder pairs on the 530 test documents (gliner-backbones-slovenian pooled-difference table)
+encoder seed SD of strict span F1,0.4-0.7,points,four encoders over 3-5 seeds (gliner-backbones-slovenian train-backbone-test-f1-by-variant table)
+pilot seed SD of strict span F1,0.9,points,five seeds at thresholds picked on validation; 2.9 at 0.5 (modernbert-gliner-slovenian F3 and F7)
+comparison margin,1.5,points of strict span F1,half the 2.36-point paired width of the pilot and its half-length checkpoint rounded up (D6)

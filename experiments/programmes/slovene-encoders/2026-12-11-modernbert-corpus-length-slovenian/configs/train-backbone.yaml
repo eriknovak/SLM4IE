@@ -1,0 +1,125 @@
+# GLiNER on each ModernBERT checkpoint (modernbert-corpus-length-slovenian).
+# Read by train_gliner.py beside this record, which runs slm4ie/evaluation/gliner_training.py.
+# Every setting but the backbones, the seeds and the smoke test is that of
+# modernbert-gliner-slovenian, so scores compare with its pilot and SloBERTa (D3).
+# The checkpoint is the factor under test.
+
+# English GLiNER training data, pinned to one revision
+pile_ner:
+  repo_id: urchade/pile-mistral-v0.1
+  revision: 7ce9b4f5612e8f451bd45c4a4eb95dbe5b164415
+
+# the prompt string each Slovene tag is scored against, as in gliner-backbones-slovenian
+label_strings:
+  PER: person
+  LOC: location
+  ORG: organization
+  MISC: miscellaneous entity
+  DERIV-PER: adjective derived from a person's name
+  EVT: event
+  PRO: product
+
+# longest sentence window, in characters, that training and prediction read
+window_chars: 1000
+
+# each checkpoint's HuggingFace export under the data folder's final/, with the sha256 of its
+# weights; a checkpoint not yet exported pins none, so the library refuses to train it.
+# Every checkpoint trains at the settings the pilot's study in modernbert-gliner-slovenian
+# picked, trial 0, run 62b7fa9051734bcf8fc463a3ab5705e9 (D3)
+backbones:
+  pilot:
+    model: ModernBERT-base pilot, modernbert-pilot-slovenian
+    local: final/modernbert-checkpoints/pilot
+    sha256: bc7b9dc9b42492edd39babcaffca9819201906c948e53c11c478da05317b4bac
+    architecture: span
+    settings: &pilot_settings
+      lr_encoder: 2.588170214937917e-05
+      lr_others: 0.00016409119617016155
+      warmup_ratio: 0.09041450641074658
+      weight_decay: 0.05448831829968969
+  # the pilot's constant-rate checkpoint nearest 33B tokens, scored only to set the margin (D6)
+  pilot-half:
+    model: ModernBERT-base pilot at 33B tokens, modernbert-pilot-slovenian
+    local: final/modernbert-checkpoints/pilot-half
+    sha256: 43d3b13818fe7f581a2c01bef42131f7527139f62b2808c60aa20055978dd7c7
+    architecture: span
+    settings: *pilot_settings
+  pilot-length:
+    model: ModernBERT-base on the rebuilt corpus, decayed at the pilot's length
+    local: final/modernbert-checkpoints/pilot-length
+    architecture: span
+    settings: *pilot_settings
+  four-pass:
+    model: ModernBERT-base on the rebuilt corpus, decayed after four passes
+    local: final/modernbert-checkpoints/four-pass
+    architecture: span
+    settings: *pilot_settings
+  six-pass:
+    model: ModernBERT-base on the rebuilt corpus, six passes
+    local: final/modernbert-checkpoints/six-pass
+    architecture: span
+    settings: *pilot_settings
+
+# GLiNER model settings, as in gliner-backbones-slovenian
+architectures:
+  span:
+    model_type: gliner_uni_encoder_span
+    span_mode: markerV0
+    hidden_size: 768
+    dropout: 0.3
+    fine_tune: true
+    subtoken_pooling: first
+    max_width: 12
+    max_types: 100
+    max_len: 512
+    max_neg_type_ratio: 1
+
+# trainer settings every run shares; the backbone's settings above replace the learning rates,
+# warm-up share and weight decay; two records per forward pass on every checkpoint (D3)
+training:
+  global_batch_size: 8
+  device_batch_size: 2
+  optimizer: adamw_bnb_8bit
+  scheduler: cosine
+  warmup_ratio: 0.05
+  lr_encoder: 1.0e-5
+  lr_others: 3.0e-5
+  weight_decay_encoder: 0.01
+  weight_decay_other: 0.01
+  max_grad_norm: 10.0
+  focal_loss_alpha: 0.75
+  focal_loss_gamma: 0
+  loss_reduction: sum
+  negatives: 1.0
+  bf16: true
+
+# the smoke test: the pilot's export trains and predicts spans; at 300 steps it predicted none yet
+smoke:
+  backbones: [pilot]
+  records: 8000
+  steps: 1000
+  log_every: 25
+  probe_records: 50
+  seed: 0
+
+# the fixed training schedule of every seeded run
+schedule:
+  steps: 5000
+  eval_every: 1000
+  log_every: 50
+
+# training seeds; seed 0 is left out, since the study's winning trial trained the pilot at it (D3)
+seeds:
+  default: [1, 2, 3, 4, 5]
+
+# every span is saved with its score down to this floor, so each run's threshold is picked
+# on validation (D7)
+prediction_floor: 0.05
+
+# scoring every model on the Slovene splits; validation scores inside a run use the threshold,
+# the clauses use each run's picked one (D7)
+evaluation:
+  threshold: 0.5
+  batch_size: 8
+  entries: [ner/ssj500k, ner/suk, ner/janes_tag, ner/slavicner]
+  pooled: [ner/ssj500k, ner/suk]
