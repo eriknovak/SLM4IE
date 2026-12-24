@@ -81,6 +81,16 @@ def test_from_script_names_the_experiment_after_its_folder(tmp_path: Path) -> No
     assert experiment.data_dir == tmp_path / "data" / "experiments" / "pilot-gliner"
 
 
+def test_from_script_leaves_the_opening_date_out_of_the_slug(tmp_path: Path) -> None:
+    """A folder named `<date opened>-<slug>` keeps its config path and gives the bare slug."""
+    script = tmp_path / "experiments" / "programmes" / "encoders" / "2026-12-11-pilot-gliner" / "train_gliner.py"
+
+    experiment = GlinerExperiment.from_script(script)
+
+    assert experiment.slug == "pilot-gliner"
+    assert experiment.config_path == script.parent / "configs" / "train-backbone.yaml"
+
+
 def test_prepare_backbone_returns_the_local_checkpoint_folder(tmp_path: Path) -> None:
     """A local backbone whose weights match the pinned hash is used in place."""
     folder = tmp_path / "raw" / "pilot"

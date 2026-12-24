@@ -50,7 +50,8 @@ Examples:
     Search the settings of one encoder on one entry with the dial's search block:
 
         uv run --group evaluation python scripts/finetune_encoders.py search pos/ssj500k \
-            --encoder EMBEDDIA/sloberta --dial experiments/programmes/<programme>/<slug>/configs/search-lr.yaml \
+            --encoder EMBEDDIA/sloberta \
+            --dial experiments/programmes/<programme>/<date opened>-<slug>/configs/search-lr.yaml \
             --storage sqlite:////abs/path/optuna.db --experiment slm4ie/<slug> --tag tier=scratch
 """
 

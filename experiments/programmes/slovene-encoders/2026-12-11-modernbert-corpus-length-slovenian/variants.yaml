@@ -1,0 +1,25 @@
+variants:
+  pilot:
+    round: R1
+    parent: modernbert-pilot-slovenian#modernbert-base
+    what: the pilot's final checkpoint, 66.8 billion tokens on the corpus before the looser filters
+  pilot-half:
+    round: R1
+    parent: pilot
+    what: the pilot's constant-rate checkpoint nearest 33 billion tokens, scored only to set the margin (D6)
+    changes: {max_duration: 33 billion tokens without decay}
+  pilot-length:
+    round: R1
+    parent: pilot
+    what: the new run decayed from 60.1 to 66.8 billion tokens on the rebuilt corpus, the pilot's length and schedule
+    changes: {corpus: rebuilt with looser filters}
+  four-pass:
+    round: R1
+    parent: pilot
+    what: the new run decayed at four passes over the rebuilt corpus
+    changes: {corpus: rebuilt with looser filters, max_duration: 4 passes}
+  six-pass:
+    round: R1
+    parent: pilot
+    what: the new run decayed at the end of six passes over the rebuilt corpus
+    changes: {corpus: rebuilt with looser filters, max_duration: 6 passes}

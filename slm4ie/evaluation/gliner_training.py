@@ -28,6 +28,7 @@ import json
 import logging
 import os
 import random
+import re
 import shutil
 import socket
 import subprocess
@@ -77,6 +78,8 @@ logger = logging.getLogger(__name__)
 # the repository's one task registry, which every GLiNER experiment reads its splits from
 TASKS_CONFIG = Path(__file__).resolve().parents[2] / "configs" / "data" / "tasks.yaml"
 CONFIG_NAME = Path("configs") / "train-backbone.yaml"
+# the date an experiment opened, which its folder name puts before the slug
+OPENED_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2}-")
 # how many of the first and of the last logged losses a smoke run averages
 LOSS_WINDOW = 3
 PILE_NER = "pile-ner"
@@ -114,7 +117,7 @@ class GlinerExperiment:
     """The experiment a GLiNER run belongs to: its name, round, config and data folder.
 
     Attributes:
-        slug: The experiment's slug, the name of its folder.
+        slug: The experiment's slug, the name of its folder without the opening date.
         folder: The experiment's folder under `experiments/`.
         repo_root: The repository that holds the `experiments/` folder and the `data/` link.
         round: The record's open round, tagged on every run.
@@ -127,7 +130,7 @@ class GlinerExperiment:
 
     @classmethod
     def from_script(cls, script: str | Path, round: str = "R1") -> "GlinerExperiment":
-        """Name the experiment after the folder that holds its script.
+        """Name the experiment after the folder that holds its script, `<date opened>-<slug>` or `<slug>`.
 
         Args:
             script: Path of the experiment's `train_gliner.py`.
@@ -143,7 +146,8 @@ class GlinerExperiment:
         experiments = next((parent for parent in folder.parents if parent.name == "experiments"), None)
         if experiments is None:
             raise ValueError(f"script {script} sits in no experiments/ folder")
-        return cls(slug=folder.name, folder=folder, repo_root=experiments.parent, round=round)
+        slug = OPENED_PREFIX.sub("", folder.name)
+        return cls(slug=slug, folder=folder, repo_root=experiments.parent, round=round)
 
     @property
     def mlflow_experiment(self) -> str:

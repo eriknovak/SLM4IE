@@ -304,7 +304,7 @@ def test_answers_file_name_changes_with_the_label_descriptions():
 
 MODELS_CONFIG = (
     Path(__file__).parents[2]
-    / "experiments/programmes/zero-shot-ie-slovenian/ie-benchmark-slovenian/configs/benchmark-models.yaml"
+    / "experiments/programmes/zero-shot-ie-slovenian/2026-11-06-ie-benchmark-slovenian/configs/benchmark-models.yaml"
 )
 
 

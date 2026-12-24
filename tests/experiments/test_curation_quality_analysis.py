@@ -17,7 +17,7 @@ _SCRIPT = (
     / "experiments"
     / "programmes"
     / "slovene-training-data"
-    / "curation-quality-slovenian"
+    / "2026-09-30-curation-quality-slovenian"
     / "analysis.py"
 )
 

@@ -6,21 +6,6 @@ summary: Trains a small model on far more tokens than the compute-optimal rule g
 variant_of: pretraining-recipes/compute-optimal-training
 ---
 
-## Description
-
-The compute-optimal rule minimises the training cost of reaching a loss. LLaMA
-argued that the cost that matters is serving, so a smaller model trained for
-longer is the better buy even though the training run is less efficient. Llama
-3 trained an eight-billion-parameter model on fifteen trillion tokens, nearly
-a hundred times the compute-optimal count, and its loss was still falling.
-
-## Why it matters here
-
-A small Slovenian model is in exactly this position: cheap to serve, and
-limited by how much native text exists rather than by compute. The entry
-states how far past twenty tokens per parameter the gains continued, which
-bounds how much the data programme's corpus is worth.
-
 ## Facts
 
 <One `- **Label**: value` row per label in the topic's `compare` list, then any others.>
@@ -31,5 +16,3 @@ bounds how much the data programme's corpus is worth.
 - **Paper**: The Llama 3 Herd of Models, Llama Team, Meta, 2024, arXiv:2407.21783
 
 ## Algorithm
-
-<One fenced `algorithm` block per algorithm, each followed by its Reading.>

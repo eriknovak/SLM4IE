@@ -20,7 +20,7 @@ import yaml
 pytest.importorskip("datachart")
 
 ROOT = Path(__file__).resolve().parents[2]
-EXPERIMENT = ROOT / "experiments" / "programmes" / "slovene-training-data" / "data-landscape-slovenian"
+EXPERIMENT = ROOT / "experiments" / "programmes" / "slovene-training-data" / "2026-09-28-data-landscape-slovenian"
 
 
 @pytest.fixture(scope="module")

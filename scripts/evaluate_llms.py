@@ -76,7 +76,7 @@ DEFAULT_MODELS_CONFIG = (
     "experiments",
     "programmes",
     "zero-shot-ie-slovenian",
-    "ie-benchmark-slovenian",
+    "2026-11-06-ie-benchmark-slovenian",
     "configs",
     "benchmark-models.yaml",
 )

@@ -289,7 +289,7 @@ teasers end in "…". A new dataset takes the profile of its kind.
 
 The reasons come from judged samples of each filter's dropped documents, read in
 the threshold experiment's record,
-[`curation-thresholds-slovenian`](../experiments/programmes/slovene-training-data/curation-thresholds-slovenian/README.md),
+[`curation-thresholds-slovenian`](../experiments/programmes/slovene-training-data/2026-10-20-curation-thresholds-slovenian/README.md),
 and adopted in issue #95.
 
 ## Output layout

@@ -21,7 +21,7 @@ _SCRIPT = (
     / "experiments"
     / "programmes"
     / "slovene-training-data"
-    / "kpi-coverage-slovenian"
+    / "2026-10-21-kpi-coverage-slovenian"
     / "analysis.py"
 )
 

@@ -12,7 +12,7 @@ _FOLDER = (
     / "experiments"
     / "programmes"
     / "slovene-encoders"
-    / "modernbert-gliner-slovenian"
+    / "2026-12-11-modernbert-gliner-slovenian"
 )
 
 
