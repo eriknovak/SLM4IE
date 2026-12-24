@@ -47,16 +47,19 @@ backbones:
   pilot-length:
     model: ModernBERT-base on the rebuilt corpus, decayed at the pilot's length
     local: final/modernbert-checkpoints/pilot-length
+    sha256: 8442771f50a0eb67361f7f46a2877cabf9d7a6e6eaac37722b43e6dcacc82177
     architecture: span
     settings: *pilot_settings
   four-pass:
     model: ModernBERT-base on the rebuilt corpus, decayed after four passes
     local: final/modernbert-checkpoints/four-pass
+    sha256: 4611dac022425d744682aabb9767920c90380c6c14499a7c963fd998aa9c52c9
     architecture: span
     settings: *pilot_settings
   six-pass:
     model: ModernBERT-base on the rebuilt corpus, six passes
     local: final/modernbert-checkpoints/six-pass
+    sha256: 9c746b28e5f6cafe8436c62044b9039d200dfdcd84bfbfe67ee3a6390cbb3b52
     architecture: span
     settings: *pilot_settings
 
