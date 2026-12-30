@@ -32,6 +32,7 @@ import json
 import math
 import sys
 from collections import Counter, defaultdict
+from collections.abc import Mapping, Sequence
 from statistics import mean, stdev
 from pathlib import Path
 from typing import Any, cast
@@ -60,7 +61,7 @@ from analysis_helpers import (  # noqa: E402
     threshold_grid,
     training_settings,
 )
-from create_assets import FULL_WIDTH, ONE_COLUMN, Claim, save_figure, save_table  # noqa: E402
+from create_assets import FULL_WIDTH, Claim, save_figure, save_table as write_table  # noqa: E402
 from datachart.charts import ForestChart, LineChart  # noqa: E402
 from datachart.config import config as chart_config  # noqa: E402
 from datachart.typings import ForestRecordAttrs, ForestStyleAttrs, LineRecordAttrs, VLineStyleAttrs  # noqa: E402
@@ -97,7 +98,15 @@ CALIBRATION_RUNS = "tags.tier = 'scratch' and tags.type = 'baseline' and attribu
 MARGIN_STEP = 0.5
 MARGIN_FLOOR = 1.0
 VARIANTS = ("pilot", "pilot-length", "four-pass", "six-pass")
+MODEL_LABELS = {
+    "pilot": "Original pilot · 4 passes",
+    "pilot-half": "Original pilot · about 2 passes",
+    "pilot-length": "Rebuilt corpus · 2.4 passes",
+    "four-pass": "Rebuilt corpus · 4 passes",
+    "six-pass": "Rebuilt corpus · 6 passes",
+}
 R2_VARIANTS = tuple(f"{name}-suk" for name in VARIANTS)
+MODEL_COLORS = {"pilot": PALETTE[0], "pilot-length": PALETTE[3], "four-pass": PALETTE[1], "six-pass": PALETTE[4]}
 R2_COMMIT = "6e12e0b6d56a1df1e3723920b3deaca6c34dc557"
 R2_PAIRS = (
     ("C4", "six-pass-suk", "pilot-suk"),
@@ -131,6 +140,31 @@ COMPARISONS = (
 # ===============================
 # Helper functions
 # ===============================
+
+
+def save_table(rows: Sequence[Mapping[str, object]], path: Path) -> None:
+    """Put readable model names before the original identifiers in a results table."""
+    labelled = []
+    for row in rows:
+        # recover both models for tables with implicit comparisons
+        left, right = row.get("variant"), row.get("reference")
+        if path.name == "suk-transfer-f1-by-dataset.csv":
+            left, right = "six-pass-suk", "pilot-suk"
+        elif path.name == "train-backbone-calibration-margin-by-comparison.csv":
+            left, right = CALIBRATED, CALIBRATION_REFERENCE
+
+        # keep the run identifiers for joins and the evaluation language for readers
+        labels = {}
+        if left:
+            labels["model"] = MODEL_LABELS[str(left).removesuffix("-suk")]
+            if right:
+                labels["reference_model"] = MODEL_LABELS[str(right).removesuffix("-suk")]
+            if str(left).endswith("-suk"):
+                labels["fine_tuning_language"] = "Slovene"
+            elif path.name.startswith("train-backbone"):
+                labels["fine_tuning_language"] = "English"
+        labelled.append({**labels, **{k: v for k, v in row.items() if k not in labels}})
+    write_table(labelled, path)
 
 
 def tokens_per_word(manifest: dict, words: dict) -> list[dict[str, Any]]:
@@ -1026,14 +1060,14 @@ def validation_figure(rows: list[dict[str, str]]) -> Any:
     ]
     figure = LineChart(
         curve,
-        title="Masked-token validation loss",
+        title="Rebuilt corpus validation loss",
         xlabel="Tokens seen (billions)",
         ylabel="Cross-entropy (nats)",
         show_grid=SHOW_GRID.Y,
-        figsize=ONE_COLUMN,
+        figsize=FULL_WIDTH,
     )
     axis = figure.axes[0]
-    axis.lines[0].set_label("Logged constant rate")
+    axis.lines[0].set_label("Rebuilt corpus · constant learning rate")
     first_decay = True
     for variant in VARIANTS[1:]:
         decay = sorted(
@@ -1048,7 +1082,7 @@ def validation_figure(rows: list[dict[str, str]]) -> Any:
             linestyle="--",
             color=PALETTE[1],
             linewidth=1.6,
-            label="Logged decay" if first_decay else None,
+            label="Rebuilt corpus · learning rate decay" if first_decay else None,
         )
         first_decay = False
     for r in rows:
@@ -1062,8 +1096,8 @@ def validation_figure(rows: list[dict[str, str]]) -> Any:
             yerr=[[value - float(r["ci_low"])], [float(r["ci_high"]) - value]],
             fmt="s" if pilot else "o",
             capsize=3,
-            color=PALETTE[3 if pilot else 4],
-            label={"pilot": "Pilot export", "pilot-length": "Rebuilt export"}.get(r["variant"]),
+            color=MODEL_COLORS[r["variant"]],
+            label=MODEL_LABELS[r["variant"]],
         )
     axis.set_xlim(0, 180)
     axis.set_ylim(0.8, 1.5)
@@ -1079,12 +1113,12 @@ def dynamics_figure(rows: list[dict[str, str]]) -> Any:
         ("norm", "Gradient norm", "L2 norm (unitless)"),
     ):
         curves, labels, styles = [], [], []
-        for variant, name, color in (("six-pass", "Six", 4), ("pilot-length", "Short", 3), ("four-pass", "Four", 1)):
+        for variant in VARIANTS[1:]:
             subset = [r for r in rows if r["variant"] == variant and r["after_warmup"] == "1" and r[key]]
             for suffix, label in (("", "mean"), ("_max", "max")):
                 curves.append([{"x": float(r["tokens_b"]), "y": float(r[key + suffix])} for r in subset])
-                labels.append(f"{name} {label}")
-                styles.append({"plot_line_color": PALETTE[color], "plot_line_style": "--" if suffix else "-"})
+                labels.append(f"{MODEL_LABELS[variant]} · {label}")
+                styles.append({"plot_line_color": MODEL_COLORS[variant], "plot_line_style": "--" if suffix else "-"})
         charts.append(
             LineChart(
                 curves,
@@ -1097,7 +1131,7 @@ def dynamics_figure(rows: list[dict[str, str]]) -> Any:
                 scaley="log" if key == "norm" else "linear",
             )
         )
-    figure = Grid(charts, max_cols=2, title="Training after warmup", figsize=FULL_WIDTH, show_legend=True)
+    figure = Grid(charts, max_cols=2, title="Pretraining on the rebuilt corpus", figsize=FULL_WIDTH, show_legend=True)
     for row in rows:
         if row["after_warmup"] == "1" and row["norm_spike"] == "1":
             figure.axes[1].plot(float(row["tokens_b"]), float(row["norm_max"]), "D", color=PALETTE[-1])
@@ -1106,18 +1140,15 @@ def dynamics_figure(rows: list[dict[str, str]]) -> Any:
 
 def slovene_figure() -> None:
     """Draw the R2 pooled comparisons with the pilot seed control below them."""
-    names = {
-        "C4": "Six passes − pilot",
-        "C5": "Six − four passes",
-        "C6": "Short − pilot",
-        "C7": "Four passes − short",
-        "C8": "Pilot seeds 6–10 − 1–5",
-    }
     with (TABLES / "suk-f1-by-comparison.csv").open() as source:
         rows = list(csv.DictReader(source))
     records: list[ForestRecordAttrs] = [
         ForestRecordAttrs(
-            label=names[r["clause"]],
+            label=(
+                f"{r['model']}\n− {r['reference_model']}"
+                if r["clause"] != "C8"
+                else f"{r['model']}\nSeeds 6–10 − seeds 1–5"
+            ),
             estimate=float(r["difference"]),
             low=float(r["ci_low"]),
             high=float(r["ci_high"]),
@@ -1130,7 +1161,7 @@ def slovene_figure() -> None:
     save_figure(
         lambda: ForestChart(
             records,
-            title="Slovene entity recognition",
+            title="Entity recognition after Slovene fine-tuning",
             xlabel="Pooled test strict span F1 difference (points)",
             ylabel="Comparison",
             vspans={"xmin": -1.0, "xmax": 1.0, "label": "Equivalence margin (±1 point)"},
@@ -1141,7 +1172,7 @@ def slovene_figure() -> None:
             style=cast(ForestStyleAttrs, {"plot_forest_interval_width": 2.0}),
             xmin=-1.5,
             xmax=1.5,
-            figsize=ONE_COLUMN,
+            figsize=FULL_WIDTH,
             show_grid=SHOW_GRID.X,
             show_legend=True,
             legend={"location": LEGEND_LOCATION.OUTSIDE_BOTTOM},

@@ -1,2 +1,2 @@
-comparison,difference,low,high,width,margin
-pilot minus pilot-half,0.92,-0.29,2.07,2.36,1.5
+model,reference_model,fine_tuning_language,comparison,difference,low,high,width,margin
+Original pilot · 4 passes,Original pilot · about 2 passes,English,pilot minus pilot-half,0.92,-0.29,2.07,2.36,1.5
