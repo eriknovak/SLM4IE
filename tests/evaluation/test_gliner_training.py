@@ -14,6 +14,7 @@ from slm4ie.evaluation.gliner_training import (
     repredict,
     run,
     spans_above,
+    training_records,
 )
 
 pytestmark = pytest.mark.dependency_groups("evaluation")
@@ -151,6 +152,108 @@ def test_train_refuses_a_local_backbone_that_pins_no_hash(tmp_path: Path) -> Non
 
     with pytest.raises(KeyError, match="pin no sha256"):
         run(experiment, "train", config_path=config_path, data_dir=tmp_path, backbones=["six-pass"])
+
+
+def test_sweep_selects_lowest_best_threshold_across_validation_entries(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The true span falls below 0.5. A false span at 0.15 must be excluded."""
+    from types import SimpleNamespace
+
+    from slm4ie.evaluation.gliner_training import sweep_score
+
+    gold = {"start": 0, "end": 3, "label": "PER"}
+    validation = [("a", [{"id": "1", "spans": [gold]}]), ("b", [{"id": "2", "spans": []}])]
+
+    def predict(model, config, entry, examples, threshold):
+        assert threshold == 0.05
+        return SimpleNamespace(spans=[[{**gold, "score": 0.35 if entry == "a" else 0.15}]])
+
+    monkeypatch.setattr("slm4ie.evaluation.gliner_training.predict_entry", predict)
+    assert sweep_score(None, {"prediction_floor": 0.05}, validation) == (0.15, 1.0)
+
+
+def test_suk_requires_its_own_pilot_smoke(tmp_path: Path) -> None:
+    """An English pilot pass cannot qualify another checkpoint for Slovene training."""
+    experiment = GlinerExperiment.from_script(
+        Path(
+            "experiments/programmes/slovene-encoders/2026-12-11-modernbert-corpus-length-slovenian/train_gliner.py"
+        ).resolve(),
+        round="R2",
+    )
+    smoke = tmp_path / "interim/smoke"
+    smoke.mkdir(parents=True)
+    (smoke / "pilot.json").write_text('{"passed": true}')
+    with pytest.raises(ValueError, match="pilot-suk.json"):
+        run(experiment, "train", data_dir=tmp_path, backbones=["six-pass"], training_data="suk", seed_set="r2")
+    (smoke / "pilot-suk.json").write_text('{"passed": true}')
+    with pytest.raises(KeyError, match="pilot-half"):
+        run(experiment, "train", data_dir=tmp_path, backbones=["pilot-half"], training_data="suk", seed_set="r2")
+
+
+def test_tracked_suk_uses_ten_seeds_and_pinned_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run the registered schedule with stand-ins for the GPU, data and tracking server."""
+    from contextlib import nullcontext
+    from unittest.mock import MagicMock
+
+    from slm4ie.evaluation import gliner_training as training
+
+    # supply a pilot pass and a deterministic input file
+    experiment = GlinerExperiment.from_script(
+        Path(__file__).resolve().parents[2]
+        / "experiments/programmes/slovene-encoders/2026-12-11-modernbert-corpus-length-slovenian/train_gliner.py",
+        round="R2",
+    )
+    smoke = tmp_path / "interim/smoke"
+    smoke.mkdir(parents=True)
+    (smoke / "pilot-suk.json").write_text('{"passed": true}')
+    entry = training.task_entry("ner/suk")
+    (tmp_path / entry.splits["train"]).write_bytes(WEIGHTS)
+    monkeypatch.setattr(training, "resolve_output_dir", lambda *_: tmp_path)
+    monkeypatch.setattr(training, "training_records", lambda *_: [])
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", "http://localhost:5555")
+    monkeypatch.setattr(training, "finished_run_names", lambda *_: set())
+    runs = MagicMock(side_effect=lambda *a, **kw: nullcontext())
+    inputs = MagicMock()
+    monkeypatch.setattr(training, "mlflow_run", runs)
+    monkeypatch.setattr(training, "log_run_inputs", inputs)
+    for name in (
+        "ensure_experiment",
+        "build_model",
+        "train_model",
+        "predict_entries",
+        "log_metrics",
+        "log_artifacts",
+        "set_tags",
+        "free_gpu",
+    ):
+        monkeypatch.setattr(training, name, MagicMock())
+
+    # check every seed and the dataset identity saved for each run
+    assert run(experiment, "train", data_dir=tmp_path, tier="tracked", training_data="suk", seed_set="r2") == 0
+    assert runs.call_count == inputs.call_count == 40
+    expected = {
+        (key + "-suk", str(seed)) for key in ("pilot", "pilot-length", "four-pass", "six-pass") for seed in range(1, 11)
+    }
+    tags = [call.kwargs["tags"] for call in runs.call_args_list]
+    assert {(tag["variant"], tag["seed"]) for tag in tags} == expected
+    assert all(tag["round"] == "R2" and tag["tier"] == "tracked" for tag in tags)
+    for call in inputs.call_args_list:
+        assert call.args[2]["steps"] == 2500
+        assert call.args[3]["lr_encoder"] == 4e-5
+        assert call.args[2]["suk_train_sha256"] == hashlib.sha256(WEIGHTS).hexdigest()
+
+
+def test_suk_only_training_reads_only_slovene_train(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The SUK-only path needs no English dataset or revision."""
+
+    def split(entry: str, part: str) -> list[dict[str, Any]]:
+        assert (entry, part) == ("ner/suk", "train")
+        return [{"id": "1", "text": "Ana.", "spans": [{"start": 0, "end": 3, "label": "PER"}]}]
+
+    monkeypatch.setattr("slm4ie.evaluation.gliner_training.load_split", split)
+    labels = dict(PER="oseba", LOC="lokacija", ORG="organizacija", MISC="ostalo")
+    labels["DERIV-PER"] = "svojilni pridevnik iz imena"
+    records = training_records({"label_strings": labels, "window_chars": 1000}, tmp_path, "suk")
+    assert [record["ner"] for record in records] == [[(0, 0, "oseba")]]
 
 
 def test_spans_above_keeps_only_spans_scored_over_the_threshold() -> None:
@@ -407,7 +510,8 @@ def test_run_refuses_a_re_prediction_set_the_config_does_not_name(tmp_path: Path
     import yaml
 
     config_path = tmp_path / "config.yaml"
-    config_path.write_text(yaml.safe_dump({"backbones": {"pilot": {"model": "m"}}, "repredictions": REPREDICTIONS}))
+    with config_path.open("w") as stream:
+        yaml.safe_dump({"backbones": {"pilot": {"model": "m"}}, "repredictions": REPREDICTIONS}, stream)
     experiment = GlinerExperiment(slug="pilot-gliner", folder=tmp_path, repo_root=tmp_path, round="R3")
 
     with pytest.raises(ValueError, match="suk-promt"):

@@ -84,8 +84,9 @@ OPENED_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2}-")
 LOSS_WINDOW = 3
 PILE_NER = "pile-ner"
 PILE_NER_SUK = "pile-ner+suk"
+SUK = "suk"
 TRAINING_DATA = (PILE_NER, PILE_NER_SUK)
-COMMANDS = ("smoke", "search", "train", "repredict", "score-released")
+COMMANDS = ("smoke", "sweep", "search", "train", "repredict", "score-released")
 # the weights file a local backbone folder holds, which its pinned hash covers
 LOCAL_WEIGHTS = "model.safetensors"
 # the source a backbone trained at fixed settings names in place of a trial number
@@ -343,22 +344,24 @@ def entry_label_strings(config: Mapping[str, Any], entry_key: str) -> dict[str, 
 
 
 def training_records(config: Mapping[str, Any], data_dir: Path, training_data: str) -> list[GlinerRecord]:
-    """Assemble the training records: Pile-NER, plus the SUK training split for the second comparison.
+    """Assemble English, mixed, or Slovene-only training records.
 
     Args:
         config: The experiment config.
         data_dir: The experiment's data folder.
-        training_data: `pile-ner` or `pile-ner+suk`.
+        training_data: `pile-ner`, `pile-ner+suk` or `suk`.
 
     Returns:
         The training records.
     """
-    records = load_pile_ner(config, data_dir)
-    if training_data == PILE_NER_SUK:
+    records = [] if training_data == SUK else load_pile_ner(config, data_dir)
+    if training_data in (PILE_NER_SUK, SUK):
         labels = entry_label_strings(config, SUK_TRAIN_ENTRY)
         conversion = task_examples_to_gliner(load_split(SUK_TRAIN_ENTRY, "train"), labels, config["window_chars"])
         logger.info("suk records=%d refused_spans=%d", len(conversion.records), conversion.refused_spans)
         records = records + conversion.records
+        if training_data == SUK and len(records) != config.get("expected_records", len(records)):
+            raise ValueError(f"unexpected SUK window count: {len(records)}")
     return records
 
 
@@ -437,11 +440,13 @@ def check_smoke(config: Mapping[str, Any], backbones: list[str], data_dir: Path)
     Raises:
         ValueError: If such a backbone's smoke result is missing or failed.
     """
-    for backbone in backbones:
+    slovene = config.get("training_data") == SUK
+    for backbone in config["smoke"]["backbones"] if slovene else backbones:
         is_decoder = config["backbones"][backbone]["architecture"] == STREAMING_SPAN
         if not is_decoder and backbone not in config["smoke"]["backbones"]:
             continue
-        path = data_dir / "interim" / "smoke" / f"{backbone}.json"
+        variant = f"{backbone}-suk" if slovene else backbone
+        path = data_dir / "interim" / "smoke" / f"{variant}.json"
         result = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
         if not result.get("passed"):
             raise ValueError(f"backbone {backbone!r} has no passed smoke test at {path}; run `smoke` first")
@@ -661,6 +666,23 @@ def score_pooled(model: Any, config: Mapping[str, Any], validation: list[tuple[s
         examples += split
         spans += predict_entry(model, config, entry, split, config["evaluation"]["threshold"]).spans
     return score_spans(examples, spans)["span_f1"]
+
+
+def sweep_score(
+    model: Any, config: Mapping[str, Any], validation: list[tuple[str, list[dict[str, Any]]]]
+) -> tuple[float, float]:
+    """Return the lowest best threshold and pooled validation strict span F1."""
+    # predict once at the floor
+    floor = config["prediction_floor"]
+    examples, spans = [], []
+    for entry, split in validation:
+        examples.extend(split)
+        spans.extend(predict_entry(model, config, entry, split, floor).spans)
+
+    # match the analysis grid and keep the first maximum
+    grid = [percent / 100 for percent in range(5, 100, 5) if percent / 100 >= floor]
+    scores = [(threshold, score_spans(examples, spans_above(spans, threshold))["span_f1"]) for threshold in grid]
+    return max(scores, key=lambda pair: pair[1])
 
 
 def make_validation_callback(
@@ -894,7 +916,7 @@ def finished_run_names(experiment: GlinerExperiment, tier: str) -> set[str]:
         filter_string=f"tags.tier = '{tier}' and attributes.status = 'FINISHED'",
         max_results=10_000,
     )
-    return {run.info.run_name for run in runs}
+    return {run.info.run_name for run in runs if run.info.run_name is not None}
 
 
 def log_run_inputs(
@@ -915,7 +937,7 @@ def log_run_inputs(
             "window_chars": config["window_chars"],
             "threshold": config["evaluation"]["threshold"],
             "prediction_floor": config.get("prediction_floor", config["evaluation"]["threshold"]),
-            "pile_ner_revision": config["pile_ner"]["revision"],
+            **({"pile_ner_revision": config["pile_ner"]["revision"]} if "pile_ner" in config else {}),
             "config_path": str(config_path),
         }
     )
@@ -964,7 +986,8 @@ def smoke(
         tier: The run tier tag.
     """
     settings = config["smoke"]
-    records = load_pile_ner(config, data_dir)
+    training_data = config.get("training_data", PILE_NER)
+    records = training_records(config, data_dir, training_data)
 
     # draw a training slice and a disjoint probe slice
     rng = random.Random(settings["seed"])
@@ -973,12 +996,15 @@ def smoke(
 
     ensure_experiment(experiment.mlflow_experiment)
     for backbone in backbones:
-        with mlflow_run(f"smoke-{backbone}", tags=run_tags(experiment, backbone, "smoke", tier)):
+        variant = f"{backbone}-suk" if training_data == SUK else backbone
+        params = {**config["head"], "lr_encoder": settings["lr_encoder"]} if training_data == SUK else {}
+        training = tuned_settings(config, backbone, params)
+        with mlflow_run(f"smoke-{variant}", tags=run_tags(experiment, variant, "smoke", tier)):
             log_run_inputs(
                 config,
                 config_path,
-                {"backbone": config["backbones"][backbone]["model"], **settings},
-                tuned_settings(config, backbone, {}),
+                {"backbone": config["backbones"][backbone]["model"], "training_data": training_data, **settings},
+                training,
             )
             result: dict[str, Any] = {"backbone": backbone}
             model = None
@@ -989,7 +1015,7 @@ def smoke(
                 history = train_model(
                     model,
                     train,
-                    tuned_settings(config, backbone, {}),
+                    training,
                     settings["steps"],
                     settings["seed"],
                     settings["log_every"],
@@ -1004,6 +1030,7 @@ def smoke(
                 result["predicted_spans"] = sum(
                     len(model.inference([" ".join(record["tokenized_text"])], sorted({s[2] for s in record["ner"]}))[0])
                     for record in probe
+                    if record["ner"]
                 )
                 result["passed"] = result["last_loss"] < result["first_loss"] and result["predicted_spans"] > 0
             except Exception as error:  # noqa: BLE001 - any failure of a backbone fails its smoke test
@@ -1013,12 +1040,14 @@ def smoke(
                 set_tags({"error": result["error"][:250]})
 
             log_metrics({key: float(value) for key, value in result.items() if key not in {"backbone", "error"}})
-            out = data_dir / "interim" / "smoke" / f"{backbone}.json"
+            out = data_dir / "interim" / "smoke" / f"{variant}.json"
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_text(json.dumps(result, indent=2), encoding="utf-8")
             logger.info("smoke %s", json.dumps(result))
             model = None
             free_gpu()
+            if training_data == SUK and not result["passed"]:
+                raise RuntimeError(f"{variant} failed the smoke test")
 
 
 def run_trial(
@@ -1175,6 +1204,45 @@ def search(
         logger.info("study=%s best=%.4f params=%s", name, study.best_value, study.best_params)
 
 
+def sweep(
+    experiment: GlinerExperiment,
+    config: Mapping[str, Any],
+    config_path: Path,
+    data_dir: Path,
+    backbones: list[str],
+) -> None:
+    """Rank encoder rates for each checkpoint using seed zero and validation data alone."""
+    # share the training and validation inputs across rates
+    records = training_records(config, data_dir, SUK)
+    validation = pooled_validation(config)
+    schedule = config["schedule"]
+    ensure_experiment(experiment.mlflow_experiment)
+
+    # start each rate from the same weights and seed
+    for backbone in backbones:
+        variant = f"{backbone}-suk"
+        scores = []
+        for rate in sorted(config["encoder_rates"]):
+            tags = {**run_tags(experiment, variant, "tuning", "scratch"), "backbone": backbone, "seed": "0"}
+            with mlflow_run(f"sweep-{variant}-{rate:g}", tags=tags):
+                settings = tuned_settings(config, backbone, {**config["head"], "lr_encoder": rate})
+                params = {"backbone": backbone, "training_data": SUK, "seed": 0, "lr_encoder": rate, **schedule}
+                log_run_inputs(config, config_path, params, settings)
+                model = build_model(config, backbone, data_dir, 0)
+                history = train_model(model, records, settings, schedule["steps"], 0, schedule["log_every"])
+                log_losses(history)
+                threshold, f1 = sweep_score(model.to("cuda").eval(), config, validation)
+                log_metrics({POOLED_METRIC: f1, "picked_threshold": threshold})
+                scores.append((rate, threshold, f1))
+                logger.info("sweep %s rate=%g threshold=%.2f validation_f1=%.8f", backbone, rate, threshold, f1)
+                del model
+                free_gpu()
+
+        # prefer the smaller rate on an exact tie
+        winner = max(scores, key=lambda row: row[2])
+        logger.info("winner %s rate=%g threshold=%.2f validation_f1=%.8f", backbone, *winner)
+
+
 def train(
     experiment: GlinerExperiment,
     config: Mapping[str, Any],
@@ -1211,6 +1279,11 @@ def train(
 
     schedule = config["schedule"]
     records = training_records(config, data_dir, training_data)
+    dataset_params = {}
+    if training_data == SUK:
+        entry = task_entry(SUK_TRAIN_ENTRY)
+        path = resolve_output_dir(entry, tasks_config().roots) / entry.splits["train"]
+        dataset_params["suk_train_sha256"] = file_sha256(path)
     suk_variant = config.get("suk_variant", SUK_ADDED_VARIANT)
     ensure_experiment(experiment.mlflow_experiment)
 
@@ -1218,15 +1291,18 @@ def train(
     planned = []
     for backbone in backbones:
         variant = suk_variant.format(backbone=backbone) if training_data == PILE_NER_SUK else backbone
+        if training_data == SUK:
+            variant = f"{backbone}-suk"
         for seed in seeds:
             name = f"train-{variant}-seed{seed}" if backbone in variant else f"train-{variant}-{backbone}-seed{seed}"
             planned.append((backbone, seed, variant, name))
+    planned = worker_share(planned, worker)
     finished = finished_run_names(experiment, tier)
     for name in sorted(finished & {name for *_, name in planned}):
         logger.info("skip %s: a finished %s run of it exists", name, tier)
     planned = [run for run in planned if run[3] not in finished]
 
-    for backbone, seed, variant, name in worker_share(planned, worker):
+    for backbone, seed, variant, name in planned:
         tags = {**run_tags(experiment, variant, "baseline", tier), "backbone": backbone, "seed": str(seed)}
 
         with mlflow_run(name, tags=tags):
@@ -1237,6 +1313,7 @@ def train(
                 {
                     "backbone": config["backbones"][backbone]["model"],
                     "training_data": training_data,
+                    **dataset_params,
                     "seed": seed,
                     "settings_source": "study" if source != FIXED_SETTINGS else FIXED_SETTINGS,
                     **({"best_trial": source} if source != FIXED_SETTINGS else {}),
@@ -1338,7 +1415,7 @@ def repredict(
             for source in sources
             if (source.info.run_id, f"{source.data.tags['variant']}-{prediction_set}") not in done
         ),
-        key=lambda source: source.info.run_name,
+        key=lambda source: source.info.run_name or "",
     )
     logger.info("repredict %d of %d source runs", len(planned), len(sources))
 
@@ -1457,6 +1534,17 @@ def run(
     config_path = config_path or experiment.config_path
     data_dir = data_dir or experiment.data_dir
     config = load_yaml(config_path)
+    if command == "sweep" and (training_data != SUK or tier != "scratch"):
+        raise ValueError("the encoder sweep requires scratch SUK training")
+    if training_data == SUK:
+        if experiment.round != "R2" or command not in {"smoke", "train", "sweep"} or seed_set not in {None, "r2"}:
+            raise ValueError("SUK requires round R2 and its seed set")
+        seed_set = "r2"
+        config.update(config.pop("suk"), training_data=SUK)
+        config.pop("pile_ner")
+        config["backbones"] = {
+            key: {k: v for k, v in config["backbones"][key].items() if k != "settings"} for key in config["checkpoints"]
+        }
     sets = sorted(config.get("repredictions", {}))
     if command == "repredict" and prediction_set not in sets:
         raise ValueError(f"repredict needs a set of the config's repredictions, one of {sets}; got {prediction_set!r}")
@@ -1467,14 +1555,22 @@ def run(
     if command == "search" and fixed:
         raise ValueError(f"backbones {fixed} train at fixed settings from the config; search tunes none of them")
     check_config(config, backbones)
-    if command in {"search", "train"}:
+    if command in {"search", "train", "sweep"}:
         check_smoke(config, backbones, data_dir)
+    if training_data == SUK and command == "train":
+        for key in backbones:
+            rate = config["selected_rates"].get(key)
+            if rate not in config["encoder_rates"]:
+                raise ValueError(f"pin a swept encoder learning rate for {key} before training")
+            config["backbones"][key]["settings"] = {**config["head"], "lr_encoder": rate}
 
     # pin one GPU, or start one worker per GPU once the inputs are on disk
     if gpu_ids and WORKER_INDEX_ENV not in os.environ:
         os.environ["CUDA_VISIBLE_DEVICES"] = gpu_ids[0]
         if len(gpu_ids) > 1:
-            load_pile_ner(config, data_dir)
+            assert worker_command is not None
+            if training_data != SUK:
+                load_pile_ner(config, data_dir)
             for backbone in backbones:
                 prepare_backbone(config, backbone, data_dir)
             workers = [
@@ -1489,18 +1585,22 @@ def run(
                 )
                 for index, gpu in enumerate(gpu_ids)
             ]
-            return 1 if any(worker.wait() for worker in workers) else 0
+            statuses = [process.wait() for process in workers]
+            return int(any(statuses))
     worker = (int(os.environ.get(WORKER_INDEX_ENV, "0")), int(os.environ.get(WORKER_COUNT_ENV, "1")))
 
     # run the step
     if command == "smoke":
         smoke(experiment, config, config_path, data_dir, worker_share(backbones, worker), tier)
+    elif command == "sweep":
+        sweep(experiment, config, config_path, data_dir, worker_share(backbones, worker))
     elif command == "search":
         search(experiment, config, config_path, data_dir, backbones, tier, worker)
     elif command == "train":
         seeds = config["seeds"][seed_set or ("compared" if training_data == PILE_NER_SUK else "default")]
         train(experiment, config, config_path, data_dir, backbones, seeds, training_data, tier, worker)
     elif command == "repredict":
+        assert prediction_set is not None
         repredict(experiment, config, config_path, data_dir, backbones, prediction_set, tier, worker)
     else:
         score_released(experiment, config, config_path, tier)

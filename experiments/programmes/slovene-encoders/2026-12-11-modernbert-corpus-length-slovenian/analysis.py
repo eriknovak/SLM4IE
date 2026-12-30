@@ -450,6 +450,8 @@ def paired_loss_difference(
             pair[0] += int(row["masked_tokens"])
             pair[1] += float(row["loss_sum"])
         totals.append(doc_totals)
+    if totals[0].keys() != totals[1].keys():
+        raise ValueError("Paired validation requires identical document sets")
     docs = sorted(totals[0])
     counts_a, sums_a = np.array([totals[0][d] for d in docs]).T
     counts_b, sums_b = np.array([totals[1][d] for d in docs]).T

@@ -38,6 +38,13 @@ def test_margin_is_half_the_width_rounded_up_to_half_a_point_and_at_least_one(wi
     assert _load().margin_from_width(width) == margin
 
 
+def test_paired_loss_requires_matching_documents() -> None:
+    """A missing comparison document cannot contribute a zero loss."""
+    row = {"document": "a", "masked_tokens": "1", "loss_sum": "2"}
+    with pytest.raises(ValueError, match="document sets"):
+        _load().paired_loss_difference([row], [row, {**row, "document": "b"}])
+
+
 def test_document_interval_resamples_all_chunks_together() -> None:
     """A two-chunk document contributes one draw with both chunks' masked tokens."""
     rows = [

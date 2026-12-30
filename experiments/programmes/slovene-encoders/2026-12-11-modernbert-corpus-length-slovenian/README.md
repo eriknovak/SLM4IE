@@ -48,23 +48,23 @@ reproduce) is in [DESIGN.md](DESIGN.md).
   - **C3 — the pilot-length branch against the pilot on strict span F1**: better if the interval of the difference lies above +Δ; worse if it lies below −Δ, Δ = 1.5 points, the margin set from the measured interval width — equivalent inside ±Δ, undecided when it straddles; it says how much of any gain comes from the corpus alone, at the pilot's training length ([D2], [D3], [D6]; measured by [M4]).
   - **Q1 · measured — How masked-token loss falls with tokens on each corpus**: read on a figure of validation loss on the new validation split against tokens seen, the constant-rate curve with the three decayed checkpoints and the pilot marked; reported as each decayed checkpoint's and the pilot's loss, all scored through the exported model, with a 95% bootstrap interval over validation documents, overall and per source for sources with at least 100 validation documents; the curve itself comes from the training log ([D4]; measured by [M3]).
   - **Q2 · measured — Whether the longer run stays stable**: read on the training-dynamics figure of training loss and gradient norm against tokens seen, per-bin maxima beside means; reported as the count of spikes by the pilot's rule over the main run and each branch, batches logged twice after a resume counted once, and the gradient norm's range after warmup ([D1]; measured by [M5]).
-  - **C4 · R2 — `six-pass-suk` against `pilot-suk` on pooled strict span F1 after Slovene-only SUK training**: decides whether longer pretraining on the rebuilt corpus beats the pilot on Slovene supervision ([D8]; measured by [M4]).
+  - **C4 · R2 — `six-pass-suk` against `pilot-suk` on pooled strict span F1 after Slovene-only SUK training**: decides whether longer pretraining on the rebuilt corpus beats the pilot on Slovene supervision ([D8]; measured by [M6]).
     - better if the 95% paired interval lies above +1.0 point
     - worse if it lies below −1.0 point
     - otherwise equivalent inside ±1.0 point, undecided when it straddles a bound
-  - **C5 · R2 — `six-pass-suk` against `four-pass-suk` on pooled strict span F1 after Slovene-only SUK training**: decides whether six passes beat four once each checkpoint uses its swept encoder learning rate ([D8]; measured by [M4]).
+  - **C5 · R2 — `six-pass-suk` against `four-pass-suk` on pooled strict span F1 after Slovene-only SUK training**: decides whether six passes beat four once each checkpoint uses its swept encoder learning rate ([D8]; measured by [M6]).
     - better if the 95% paired interval lies above +1.0 point
     - worse if it lies below −1.0 point
     - otherwise equivalent inside ±1.0 point, undecided when it straddles a bound
-  - **C6 · R2 — `pilot-length-suk` against `pilot-suk` on pooled strict span F1 after Slovene-only SUK training**: isolates the rebuilt corpus at the pilot's token budget on Slovene supervision ([D8]; measured by [M4]).
+  - **C6 · R2 — `pilot-length-suk` against `pilot-suk` on pooled strict span F1 after Slovene-only SUK training**: isolates the rebuilt corpus at the pilot's token budget on Slovene supervision ([D8]; measured by [M6]).
     - better if the 95% paired interval lies above +1.0 point
     - worse if it lies below −1.0 point
     - otherwise equivalent inside ±1.0 point, undecided when it straddles a bound
-  - **C7 · R2 — `four-pass-suk` against `pilot-length-suk` on pooled strict span F1 after Slovene-only SUK training**: tests whether extending pretraining from 2.4 passes to four passes pays on the rebuilt corpus ([D8]; measured by [M4]).
+  - **C7 · R2 — `four-pass-suk` against `pilot-length-suk` on pooled strict span F1 after Slovene-only SUK training**: tests whether extending pretraining from 2.4 passes to four passes pays on the rebuilt corpus ([D8]; measured by [M6]).
     - better if the 95% paired interval lies above +1.0 point
     - worse if it lies below −1.0 point
     - otherwise equivalent inside ±1.0 point, undecided when it straddles a bound
-  - **C8 · R2 — `pilot-suk` seeds 6–10 against `pilot-suk` seeds 1–5 on pooled strict span F1**: no-effect control verifying that seed noise and threshold selection stay inside the margin ([D8]; measured by [M4]).
+  - **C8 · R2 — `pilot-suk` seeds 6–10 against `pilot-suk` seeds 1–5 on pooled strict span F1**: no-effect control verifying that seed noise and threshold selection stay inside the margin ([D8]; measured by [M6]).
     - equivalent if the 95% paired interval lies inside ±1.0 point
     - better or worse if it lies outside ±1.0 point (control failure)
     - otherwise undecided when it straddles a bound
@@ -124,7 +124,7 @@ reproduce) is in [DESIGN.md](DESIGN.md).
 - **Result**: ![Logged 16-bit validation loss at constant rate as a solid line and during decay as dashed lines, beside 32-bit exported scores for the pilot as a square and rebuilt checkpoints as circles. Matched-length export markers shift slightly horizontally for visibility. Bars show 95% document-bootstrap intervals; exported scores sit 0.034 to 0.042 nats below logged decay endpoints.](figures/validation-loss-by-tokens.svg)
 - **Reading**:
   - **Loss fell on every eligible source from pilot length through four passes to six passes, but corpus mix shifted at equal compute.** Paired document resampling separates every pooled step: six minus four passes is −0.0219 nats (interval −0.0226 to −0.0213), and logged masked-token accuracy rose from 79.55% to 80.28% and 80.70% ([pooled table](tables/validation-loss-by-tokens.csv)). At matched 66.8 billion tokens, however, the rebuilt model had higher loss than the pilot on 8 of 13 listed sources including news, parliament and Gigafida ([source intervals](tables/validation-loss-by-source.csv)), as web PDFs grew from 7.4% to 20.0% of corpus tokens.
-  - **The loss question [Q1] is answered on the rebuilt validation split.** Its training split shares [no document identifiers](tables/validation-documents-in-pilot-train-by-source.csv) with the pilot’s training split. Exported 32-bit scores sit 0.034 to 0.042 nats below logged 16-bit decay values (0.8580 against 0.8923 at six passes), and the 100-document source cutoff omits two large academic thesis sources (81 and 71 validation documents).
+  - **The loss question [Q1] is answered on the rebuilt validation split.** That validation split shares [no document identifiers](tables/validation-documents-in-pilot-train-by-source.csv) with the pilot’s training split. Exported 32-bit scores sit 0.034 to 0.042 nats below logged 16-bit decay values (0.8580 against 0.8923 at six passes), and the 100-document source cutoff omits two large academic thesis sources (81 and 71 validation documents).
   - **Scoring the rebuilt exports on the pilot’s older validation split would separate corpus-mix shift from general Slovene gains.** Lower masked-token loss coincided with flat or lower English-trained extraction scores ([F2]).
 - **History**:
   - 2026-12-30 Scored the four exports with identical masking settings.
