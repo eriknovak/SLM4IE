@@ -149,3 +149,37 @@ evaluation:
   batch_size: 8
   entries: [ner/ssj500k, ner/suk, ner/janes_tag, ner/slavicner]
   pooled: [ner/ssj500k, ner/suk]
+
+# D9. The source models and thresholds stay fixed across all four prompts.
+repredictions:
+  suk-prompt: &suk_prompt
+    source_round: R2
+    source_tier: tracked
+    source_table: tables/suk-f1-by-run.csv
+    expected_sources: 40
+    scratch_seed: 1
+    training_data: suk
+    entries: [ner/slavicner, ner/ssj500k, ner/suk]
+    splits: [test]
+    prompt_labels:
+      ner/slavicner: &suk_labels [PER, LOC, ORG, MISC, DERIV-PER]
+      ner/ssj500k: *suk_labels
+      ner/suk: *suk_labels
+  slavicner-aligned:
+    <<: *suk_prompt
+    prompt_labels:
+      ner/slavicner: &aligned [PER, LOC, ORG, EVT, PRO]
+      ner/ssj500k: *aligned
+      ner/suk: *aligned
+  suk-swapped:
+    <<: *suk_prompt
+    prompt_labels:
+      ner/slavicner: &swapped [PER, ORG, LOC, MISC, DERIV-PER]
+      ner/ssj500k: *swapped
+      ner/suk: *swapped
+  slavicner-prompt:
+    <<: *suk_prompt
+    prompt_labels:
+      ner/slavicner: &slavicner_labels [PER, ORG, LOC, EVT, PRO]
+      ner/ssj500k: *slavicner_labels
+      ner/suk: *slavicner_labels

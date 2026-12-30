@@ -9,6 +9,8 @@ import pytest
 from slm4ie.evaluation.gliner_training import (
     GlinerExperiment,
     backbone_settings,
+    entry_label_strings,
+    predict_entries,
     predict_entry,
     prepare_backbone,
     repredict,
@@ -306,6 +308,61 @@ def finished_source_run(
     return client, stored, experiment
 
 
+def test_slovene_scratch_reuses_tracked_seed_one_and_checks_sources(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A scratch prediction uses the tracked model with Slovene prompts and test splits only."""
+    import gliner
+    import torch
+
+    from slm4ie.evaluation import gliner_training
+
+    client, stored, original = finished_source_run(tmp_path, monkeypatch, tmp_path / "model")
+    experiment = GlinerExperiment(original.slug, tmp_path, tmp_path, "R3")
+    name = "train-pilot-suk-seed1"
+    tags = dict(tier="tracked", round="R2", type="baseline", backbone="pilot", variant="pilot-suk", seed="1")
+    source = client.create_run(stored, run_name=name, tags=tags)
+    client.log_param(source.info.run_id, "training_data", "suk")
+    client.set_terminated(source.info.run_id)
+    (tmp_path / "final" / "models" / f"{name}-tracked").mkdir(parents=True)
+    spec = dict(
+        source_round="R2",
+        training_data="suk",
+        source_tier="tracked",
+        scratch_seed=1,
+        entries=["ner/suk"],
+        splits=["test"],
+        prompt_labels={"ner/suk": ["PER"]},
+        expected_sources=1,
+    )
+    config = {
+        **REPREDICT_CONFIG,
+        "repredictions": {"ordered": spec},
+        "suk": {"label_strings": {"PER": "oseba"}},
+        "evaluation": {"threshold": 0.5, "batch_size": 1},
+    }
+    args = (experiment, config, tmp_path / "config.yaml", tmp_path, ["pilot"], "ordered")
+    with pytest.raises(ValueError, match="expected 1"):
+        repredict(experiment, config, tmp_path / "config.yaml", tmp_path, ["four-pass"], "ordered", "tracked", (0, 1))
+
+    class Model(Loaded):
+        config = type("Config", (), {"max_len": 0})
+
+        def inference(self, texts, labels, **kwargs):
+            assert labels == ["oseba"]
+            return [[]]
+
+    monkeypatch.setattr(torch.cuda, "reset_peak_memory_stats", lambda: None)
+    monkeypatch.setattr(gliner.GLiNER, "from_pretrained", lambda path: Model())
+    monkeypatch.setattr(gliner_training, "load_split", lambda entry, split: [{"id": "1", "text": "Ana"}])
+    repredict(*args, "scratch", (0, 1))
+    (result,) = client.search_runs([stored], filter_string="tags.round = 'R3'")
+    assert result.data.tags["source_run_id"] == source.info.run_id
+    assert result.data.tags["tier"] == "scratch"
+    assert "test_suk_windows" in result.data.metrics
+    assert "val_suk_windows" not in result.data.metrics
+
+
 def test_repredict_logs_its_runs_to_the_experiment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A re-prediction run is logged to the experiment's own MLflow experiment, not the default one."""
     import gliner
@@ -451,6 +508,35 @@ def test_repredict_takes_the_round_and_training_data_its_set_names(
         ("repredict-suk-prompt-train-pilot-suk-seed0", "pilot-suk-suk-prompt")
     ]
     assert prompts == [{"ner/slavicner": "ner/suk"}]
+
+
+def test_test_only_predictions_write_only_requested_entries(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Test inference produces no validation scores or unrequested artifacts."""
+    import torch
+    from types import SimpleNamespace
+
+    from slm4ie.evaluation import gliner_training
+
+    model = SimpleNamespace(inference=lambda *args, **kwargs: [[]], config=SimpleNamespace(max_len=0))
+    monkeypatch.setattr(torch.cuda, "reset_peak_memory_stats", lambda: None)
+    monkeypatch.setattr(gliner_training, "load_split", lambda entry, split: [{"id": "1", "text": "Ana"}])
+    config = {
+        "evaluation": {"entries": ["ner/suk", "ner/slavicner"], "batch_size": 1, "threshold": 0.5},
+        "label_strings": {"PER": "oseba"},
+        "prompt_labels": {"ner/slavicner": ["PER"]},
+        "window_chars": 1000,
+    }
+    metrics = predict_entries(model, config, tmp_path, entries=["ner/slavicner"], splits=["test"])
+    assert [file.name for file in tmp_path.iterdir()] == ["test-slavicner.jsonl.gz"]
+    assert not any(key.startswith("val_") for key in metrics)
+
+
+def test_ordered_prompt_tags_preserve_positions_and_reject_unknown_labels() -> None:
+    """A swapped prompt keeps the supplied order even when the dictionary differs."""
+    config = {"label_strings": {"LOC": "lokacija", "ORG": "organizacija"}}
+    assert list(entry_label_strings(config, ["ORG", "LOC"]).values()) == ["organizacija", "lokacija"]
+    with pytest.raises(KeyError, match="EVT"):
+        entry_label_strings(config, ["ORG", "EVT"])
 
 
 def test_predict_entry_prompts_an_entry_with_the_labels_of_the_entry_it_is_mapped_to(

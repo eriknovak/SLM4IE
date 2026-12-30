@@ -1,5 +1,9 @@
 corpus,entry,test_documents,with_shared_text
-pilot,ner/ssj500k,88,10
-pilot,ner/suk,442,68
-new,ner/ssj500k,88,15
-new,ner/suk,442,72
+pilot,ner/ssj500k,88,67
+pilot,ner/suk,442,128
+pilot,ner/janes_tag,424,16
+pilot,ner/slavicner,138,134
+new,ner/ssj500k,88,83
+new,ner/suk,442,143
+new,ner/janes_tag,424,29
+new,ner/slavicner,138,135

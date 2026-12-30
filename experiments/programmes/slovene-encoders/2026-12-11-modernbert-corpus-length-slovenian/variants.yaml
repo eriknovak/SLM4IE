@@ -43,3 +43,83 @@ variants:
     parent: six-pass
     what: the six-pass rebuilt checkpoint fine-tuned for GLiNER on Slovene-only SUK data at its swept encoder learning rate
     changes: {training_data: suk-only, label_language: sl, lr_encoder: swept}
+  pilot-suk-suk-prompt:
+    round: R3
+    parent: pilot-suk
+    what: the ten saved Round 2 pilot models re-predicted on SlavicNER, ssj500k and SUK test with SUK's five labels in SUK's order at fixed Round 2 thresholds
+    changes: {prompt_order: suk, prompt_inventory: suk}
+  pilot-length-suk-suk-prompt:
+    round: R3
+    parent: pilot-length-suk
+    what: the ten saved Round 2 pilot-length models re-predicted on SlavicNER, ssj500k and SUK test with SUK's five labels in SUK's order at fixed Round 2 thresholds
+    changes: {prompt_order: suk, prompt_inventory: suk}
+  four-pass-suk-suk-prompt:
+    round: R3
+    parent: four-pass-suk
+    what: the ten saved Round 2 four-pass models re-predicted on SlavicNER, ssj500k and SUK test with SUK's five labels in SUK's order at fixed Round 2 thresholds
+    changes: {prompt_order: suk, prompt_inventory: suk}
+  six-pass-suk-suk-prompt:
+    round: R3
+    parent: six-pass-suk
+    what: the ten saved Round 2 six-pass models re-predicted on SlavicNER, ssj500k and SUK test with SUK's five labels in SUK's order at fixed Round 2 thresholds
+    changes: {prompt_order: suk, prompt_inventory: suk}
+  pilot-suk-slavicner-aligned:
+    round: R3
+    parent: pilot-suk
+    what: the ten saved Round 2 pilot models re-predicted on SlavicNER, ssj500k and SUK test with SlavicNER's five labels in SUK's location-then-organization order at fixed Round 2 thresholds
+    changes: {prompt_order: suk, prompt_inventory: slavicner}
+  pilot-length-suk-slavicner-aligned:
+    round: R3
+    parent: pilot-length-suk
+    what: the ten saved Round 2 pilot-length models re-predicted on SlavicNER, ssj500k and SUK test with SlavicNER's five labels in SUK's location-then-organization order at fixed Round 2 thresholds
+    changes: {prompt_order: suk, prompt_inventory: slavicner}
+  four-pass-suk-slavicner-aligned:
+    round: R3
+    parent: four-pass-suk
+    what: the ten saved Round 2 four-pass models re-predicted on SlavicNER, ssj500k and SUK test with SlavicNER's five labels in SUK's location-then-organization order at fixed Round 2 thresholds
+    changes: {prompt_order: suk, prompt_inventory: slavicner}
+  six-pass-suk-slavicner-aligned:
+    round: R3
+    parent: six-pass-suk
+    what: the ten saved Round 2 six-pass models re-predicted on SlavicNER, ssj500k and SUK test with SlavicNER's five labels in SUK's location-then-organization order at fixed Round 2 thresholds
+    changes: {prompt_order: suk, prompt_inventory: slavicner}
+  pilot-suk-suk-swapped:
+    round: R3
+    parent: pilot-suk
+    what: the ten saved Round 2 pilot models re-predicted on SlavicNER, ssj500k and SUK test with SUK's five labels in SlavicNER's organization-then-location order at fixed Round 2 thresholds
+    changes: {prompt_order: slavicner, prompt_inventory: suk}
+  pilot-length-suk-suk-swapped:
+    round: R3
+    parent: pilot-length-suk
+    what: the ten saved Round 2 pilot-length models re-predicted on SlavicNER, ssj500k and SUK test with SUK's five labels in SlavicNER's organization-then-location order at fixed Round 2 thresholds
+    changes: {prompt_order: slavicner, prompt_inventory: suk}
+  four-pass-suk-suk-swapped:
+    round: R3
+    parent: four-pass-suk
+    what: the ten saved Round 2 four-pass models re-predicted on SlavicNER, ssj500k and SUK test with SUK's five labels in SlavicNER's organization-then-location order at fixed Round 2 thresholds
+    changes: {prompt_order: slavicner, prompt_inventory: suk}
+  six-pass-suk-suk-swapped:
+    round: R3
+    parent: six-pass-suk
+    what: the ten saved Round 2 six-pass models re-predicted on SlavicNER, ssj500k and SUK test with SUK's five labels in SlavicNER's organization-then-location order at fixed Round 2 thresholds
+    changes: {prompt_order: slavicner, prompt_inventory: suk}
+  pilot-suk-slavicner-prompt:
+    round: R3
+    parent: pilot-suk
+    what: the ten saved Round 2 pilot models re-predicted on SlavicNER, ssj500k and SUK test with SlavicNER's five labels in SlavicNER's order at fixed Round 2 thresholds
+    changes: {prompt_order: slavicner, prompt_inventory: slavicner}
+  pilot-length-suk-slavicner-prompt:
+    round: R3
+    parent: pilot-length-suk
+    what: the ten saved Round 2 pilot-length models re-predicted on SlavicNER, ssj500k and SUK test with SlavicNER's five labels in SlavicNER's order at fixed Round 2 thresholds
+    changes: {prompt_order: slavicner, prompt_inventory: slavicner}
+  four-pass-suk-slavicner-prompt:
+    round: R3
+    parent: four-pass-suk
+    what: the ten saved Round 2 four-pass models re-predicted on SlavicNER, ssj500k and SUK test with SlavicNER's five labels in SlavicNER's order at fixed Round 2 thresholds
+    changes: {prompt_order: slavicner, prompt_inventory: slavicner}
+  six-pass-suk-slavicner-prompt:
+    round: R3
+    parent: six-pass-suk
+    what: the ten saved Round 2 six-pass models re-predicted on SlavicNER, ssj500k and SUK test with SlavicNER's five labels in SlavicNER's order at fixed Round 2 thresholds
+    changes: {prompt_order: slavicner, prompt_inventory: slavicner}

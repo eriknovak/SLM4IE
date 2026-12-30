@@ -1,10 +1,15 @@
 """Test the comparison margin, document weighting and incomplete training logs."""
 
+import csv
 import importlib.util
+import runpy
+import sys
 from pathlib import Path
 from types import ModuleType
 
 import pytest
+
+from slm4ie.utils.config import load_yaml
 
 _FOLDER = (
     Path(__file__).resolve().parents[2]
@@ -13,6 +18,38 @@ _FOLDER = (
     / "slovene-encoders"
     / "2026-12-11-modernbert-corpus-length-slovenian"
 )
+
+
+@pytest.mark.parametrize(
+    ("name", "labels"),
+    [
+        ("suk-prompt", ["PER", "LOC", "ORG", "MISC", "DERIV-PER"]),
+        ("slavicner-aligned", ["PER", "LOC", "ORG", "EVT", "PRO"]),
+        ("suk-swapped", ["PER", "ORG", "LOC", "MISC", "DERIV-PER"]),
+        ("slavicner-prompt", ["PER", "ORG", "LOC", "EVT", "PRO"]),
+    ],
+)
+def test_tracked_prompt_command_uses_all_registered_models(
+    name: str, labels: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each command selects a distinct prompt on all three tests for the forty saved models."""
+    script = _FOLDER / "train_gliner.py"
+    monkeypatch.setattr(sys, "argv", [str(script), "--round", "R3", "--tier", "tracked", "repredict", "--set", name])
+    args = runpy.run_path(str(script))["get_args"]()
+    assert (args.command, args.tier, args.round, args.training_data, args.backbones) == (
+        "repredict",
+        "tracked",
+        "R3",
+        "suk",
+        None,
+    )
+    spec = load_yaml(_FOLDER / "configs/train-backbone.yaml")["repredictions"][args.prediction_set]
+    with (_FOLDER / spec["source_table"]).open() as source:
+        rows = list(csv.DictReader(source))
+    assert len({row["run_id"] for row in rows}) == spec["expected_sources"] == 40
+    assert spec["splits"] == ["test"]
+    assert spec["entries"] == ["ner/slavicner", "ner/ssj500k", "ner/suk"]
+    assert spec["prompt_labels"] == {entry: labels for entry in spec["entries"]}
 
 
 def _load() -> ModuleType:
@@ -89,3 +126,28 @@ def test_missing_batches_cannot_count_as_stable() -> None:
     gap, complete = _load().training_bins("six-pass", "test", tokens, loss, norms)
     assert (gap["loss_spike"], gap["norm_spike"]) == (None, None)
     assert (complete["loss_spike"], complete["norm_spike"]) == (0, 1)
+
+
+def test_overlap_hashes_drop_punctuation_tokens_and_match_naive_roll() -> None:
+    """Punctuation-stripped hashing matches naive rolling hashes for 16-token windows."""
+    import numpy as np
+
+    spec = importlib.util.spec_from_file_location(
+        "modernbert_corpus_length_overlap", _FOLDER / "count_split_overlap.py"
+    )
+    assert spec is not None and spec.loader is not None
+    overlap = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(overlap)
+
+    ids = np.arange(1, 25, dtype=np.int64)
+    keep = np.ones(30, dtype=np.bool_)
+    keep[5] = False
+    filtered = overlap.keep_alphanumeric(ids, keep)
+    assert 5 not in filtered.tolist()
+
+    fast = overlap.window_hashes(filtered)
+    slow = np.zeros(len(filtered) - overlap.WINDOW + 1, dtype=np.uint64)
+    with np.errstate(over="ignore"):
+        for offset in range(overlap.WINDOW):
+            slow = slow * overlap.HASH_BASE + filtered[offset : offset + len(slow)].astype(np.uint64)
+    assert np.array_equal(fast, slow)

@@ -138,11 +138,19 @@ and older siParl (3.0) and Gigafida (2.0) releases. It is not downloadable, so
 it stays disabled and its members remain their own representatives; declaring
 the relation makes obtaining it a one-line change.
 
-**Unconfirmed, left disjoint.** Gigafida against SentiNews (same portals,
-2007–2016) and against ssj500k (sampled from FidaPLUS, Gigafida's predecessor):
-neither publisher says the texts were kept, and the benchmarks were not
-measured. KZB against OSS measured 1%, Šolar under 1% against everything, and
-PoVeJMo-VeMo-Med under 10%; SuperGLUE-SL is translated from English.
+**Benchmark text overlap with pretraining sources.** Benchmarks carry
+`role: benchmark` so their labels never enter pretraining, but direct scans
+(2026-12-30) against the pretokenized and curated pretraining corpora confirm
+that unlabelled test texts recur through upstream sources: `gigafida` holds
+82 of 88 `ner/ssj500k` test documents (78 with ≥50% of 10-word n-grams matched
+after normalizing Gigafida's spaces before punctuation), 162 of 228 `nli/si_nli`
+premises, 926 of 1,578 `sentiment/sentinews` articles, and 82 of 347 `ner/suk`
+documents; `siparl` holds 337 of 347 `sentiment/parlasent` sentences; and
+`slovenian_news` plus web crawls hold 135 of 138 `ner/slavicner` test documents
+(70 with ≥50% of 32-token windows matched). KZB against OSS measured 1%, Šolar
+under 1% against everything, and PoVeJMo-VeMo-Med under 10%; translated
+benchmarks (`superglue_sl`, `squad2_sl`, `belebele`, `sib200`) show zero or
+near-zero overlap.
 
 **User-generated text.** Only the Janes corpora are documented as
 user-generated, and they are disabled for their register. The web crawls

@@ -249,12 +249,14 @@ def scored_runs(
             continue
         folder = predictions_dir(run.info.run_id, EXPERIMENT.data_dir)
         threshold, val_f1 = pick_threshold(folder, val_gold, pooled, grid)
-        train_loss_last20 = train_loss_final = None
+        train_loss_last20 = train_loss_final = train_loss_max_after_warmup = None
         if client is not None:
             history = sorted(client.get_metric_history(run.info.run_id, "train_loss"), key=lambda p: p.step)
             if history:
                 train_loss_last20 = mean(p.value for p in history[-LOSS_TAIL_STEPS:])
                 train_loss_final = history[-1].value
+                after_warmup = [p.value for p in history if p.step > 250]
+                train_loss_max_after_warmup = max(after_warmup) if after_warmup else None
         groups[variant].append(
             {
                 "run_id": run.info.run_id,
@@ -265,6 +267,7 @@ def scored_runs(
                 "fixed": None if calibration else score_predictions(folder, test_gold, "test", 0.5),
                 "train_loss_last20": train_loss_last20,
                 "train_loss_final": train_loss_final,
+                "train_loss_max_after_warmup": train_loss_max_after_warmup,
             }
         )
 
@@ -618,30 +621,68 @@ def entity_statistics(entries: list[str]) -> None:
     save_table(rows, TABLES / "dataset-entity-recognition-statistics.csv")
 
 
+def sweep_table() -> None:
+    """Table the Round 2 seed-zero encoder learning-rate sweep from MLflow."""
+    from mlflow import MlflowClient
+    from slm4ie.utils.mlflow import resolve_tracking_uri
+
+    client = MlflowClient(resolve_tracking_uri(None))
+    found = find_runs(
+        EXPERIMENT.mlflow_experiment,
+        "tags.round = 'R2' and tags.type = 'tuning' and attributes.status = 'FINISHED'",
+    )
+    order = {name: i for i, name in enumerate(R2_VARIANTS)}
+    rows = []
+    for run in found:
+        variant = run.data.tags["variant"]
+        if variant not in order:
+            continue
+        history = sorted(client.get_metric_history(run.info.run_id, "train_loss"), key=lambda p: p.step)
+        rows.append(
+            dict(
+                variant=variant,
+                lr_encoder=float(run.data.params["lr_encoder"]),
+                validation_f1=100 * float(run.data.metrics["val_pooled_span_f1"]),
+                picked_threshold=float(run.data.metrics["picked_threshold"]),
+                train_loss_last20=mean(p.value for p in history[-LOSS_TAIL_STEPS:]) if history else None,
+                train_loss_final=history[-1].value if history else None,
+                base_commit=run.data.tags.get("base_commit", "")[:7],
+                run_id=run.info.run_id,
+            )
+        )
+    rows.sort(key=lambda r: (order[r["variant"]], r["lr_encoder"], r["base_commit"]))
+    save_table(rows, TABLES / "suk-sweep-f1-by-rate.csv")
+
+
 def slovene_tables(*, sensitivity: bool) -> None:
     """Score SUK-only runs in R2, preserving the R1 calibration."""
     config = load_yaml(EXPERIMENT.config_path)
     pooled = [entry.split("/")[1] for entry in config["evaluation"]["pooled"]]
     entries = [entry.split("/")[1] for entry in config["evaluation"]["entries"]]
     entity_statistics(entries)
+    sweep_table()
     groups = scored_runs(pooled, config["prediction_floor"], calibration=False, entries=entries, slovene=True)
 
-    # exclude a document if either pretraining corpus shared a 32-token window
+    # exclude a pooled document if either pretraining corpus shared a normalized window
     if sensitivity:
         excluded = set()
         with (TABLES / "test-documents-in-train-by-corpus.csv").open() as source:
             totals = list(csv.DictReader(source))
         documents = strict_counts(groups["pilot-suk"][0]["scores"], pooled)
+        pooled_entries = set(config["evaluation"]["pooled"])
         for corpus in ("pilot", "new"):
             ids = set(json.loads((EXPERIMENT.data_dir / "interim" / f"overlap-{corpus}.json").read_text()))
-            if not ids <= documents.keys() or len(ids) != sum(
-                int(r["with_shared_text"]) for r in totals if r["corpus"] == corpus
-            ):
+            expected_total = sum(int(r["with_shared_text"]) for r in totals if r["corpus"] == corpus)
+            pooled_ids = ids & documents.keys()
+            expected_pooled = sum(
+                int(r["with_shared_text"]) for r in totals if r["corpus"] == corpus and r["entry"] in pooled_entries
+            )
+            if len(ids) != expected_total or len(pooled_ids) != expected_pooled:
                 raise ValueError(f"Unmatched overlap documents for {corpus}")
-            excluded.update(ids)
+            excluded.update(pooled_ids)
         save_table(slovene_comparisons(groups, pooled, excluded), TABLES / "suk-unshared-f1-by-comparison.csv")
 
-    # preserve each run's selected threshold and the two contributing test sets
+    # preserve each run's selected threshold, loss stability, and contributing test sets
     runs, summary, labels = [], [], []
     transfer_table(groups, entries)
     for variant, seeds in groups.items():
@@ -661,7 +702,16 @@ def slovene_tables(*, sensitivity: bool) -> None:
                 )
             )
             runs.append(
-                dict(variant=variant, seed=run["seed"], threshold=run["threshold"], **metrics[-1], run_id=run["run_id"])
+                dict(
+                    variant=variant,
+                    seed=run["seed"],
+                    threshold=run["threshold"],
+                    **metrics[-1],
+                    train_loss_last20=run["train_loss_last20"],
+                    train_loss_final=run["train_loss_final"],
+                    train_loss_max_after_warmup=run["train_loss_max_after_warmup"],
+                    run_id=run["run_id"],
+                )
             )
         summary.append(
             dict(

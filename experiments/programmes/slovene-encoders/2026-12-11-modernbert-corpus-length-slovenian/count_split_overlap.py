@@ -55,9 +55,11 @@ PRETOKENIZED = DATA / "pretokenized"
 PILOT_CORPUS = PRETOKENIZED / "sentence-dedup" / "bpe-32000-modernbert-1024"
 NEW_CORPUS = PRETOKENIZED / "sentence-dedup-looser" / "bpe-32000-modernbert-1024"
 TOKENIZER = DATA / "tokenizers" / "bpe-32000" / "hf-modernbert" / "tokenizer.json"
-TEST_ENTRIES = ("ner/ssj500k", "ner/suk")  # the pooled test splits every clause reads
-WINDOW = 32  # tokens a shared run must span, about 12 words
+TEST_ENTRIES = ("ner/ssj500k", "ner/suk", "ner/janes_tag", "ner/slavicner")
+WINDOW = 16  # alphanumeric tokens a shared run must span, about 10 to 12 words
 HASH_BASE = np.uint64(0x9E3779B97F4A7C15)  # odd multiplier of the rolling hash, mod 2**64
+BLOOM_BITS = 23  # 8.4M-entry filter rejecting non-matching windows before binary search
+BLOOM_MASK = np.uint64((1 << BLOOM_BITS) - 1)
 CHUNK_TOKENS = 20_000_000  # tokens hashed at once in a file
 MEMORY_PER_WORKER_GB = 3.0  # one file's tokens plus one piece's hashes and temporaries
 
@@ -127,6 +129,39 @@ def count_validation_overlap(pilot: Path, new: Path) -> list[dict[str, str | int
     ]
 
 
+def alphanumeric_mask(tokenizer: Tokenizer) -> np.ndarray:
+    """Mark vocabulary ids that decode to at least one letter or digit.
+
+    Dropping punctuation and whitespace tokens makes TEI sources with spaces
+    before punctuation match detokenized task texts.
+
+    Args:
+        tokenizer: The bpe-32000 tokenizer the corpora were tokenized with.
+
+    Returns:
+        Boolean array indexed by token id.
+    """
+    size = tokenizer.get_vocab_size()
+    mask = np.zeros(size, dtype=np.bool_)
+    for token_id in range(size):
+        if any(char.isalnum() for char in tokenizer.decode([token_id])):
+            mask[token_id] = True
+    return mask
+
+
+def keep_alphanumeric(ids: np.ndarray, keep: np.ndarray) -> np.ndarray:
+    """Filter a token id sequence to alphanumeric tokens only.
+
+    Args:
+        ids: Raw token ids.
+        keep: Boolean lookup table from `alphanumeric_mask`.
+
+    Returns:
+        Alphanumeric token ids in their original order.
+    """
+    return ids[keep[ids]]
+
+
 def window_hashes(ids: np.ndarray) -> np.ndarray:
     """Hash every window of `WINDOW` consecutive token ids with a polynomial rolling hash.
 
@@ -142,16 +177,26 @@ def window_hashes(ids: np.ndarray) -> np.ndarray:
     values = ids.astype(np.uint64)
     hashes = np.zeros(count, dtype=np.uint64)
     with np.errstate(over="ignore"):
+        if WINDOW == 16:
+            b1 = HASH_BASE
+            b2 = b1 * b1
+            b4 = b2 * b2
+            b8 = b4 * b4
+            h2 = values[:-1] * b1 + values[1:]
+            h4 = h2[:-2] * b2 + h2[2:]
+            h8 = h4[:-4] * b4 + h4[4:]
+            return h8[:-8] * b8 + h8[8:]
         for offset in range(WINDOW):
             hashes = hashes * HASH_BASE + values[offset : offset + count]
     return hashes
 
 
-def test_windows(tokenizer: Tokenizer) -> tuple[dict[int, set[str]], dict[str, str]]:
-    """Hash every window of every test document of the NER entries.
+def test_windows(tokenizer: Tokenizer, keep: np.ndarray) -> tuple[dict[int, set[str]], dict[str, str]]:
+    """Hash every punctuation-normalized window of every test document of the NER entries.
 
     Args:
         tokenizer: The bpe-32000 tokenizer the corpora were tokenized with.
+        keep: Boolean lookup table of alphanumeric token ids.
 
     Returns:
         Each window hash with the test documents it comes from, and each document's entry.
@@ -162,32 +207,43 @@ def test_windows(tokenizer: Tokenizer) -> tuple[dict[int, set[str]], dict[str, s
         with gzip.open(DATA / "tasks" / entry / "test.jsonl.gz", "rt", encoding="utf8") as f:
             for line in f:
                 document = json.loads(line)
-                entry_of[document["id"]] = entry
-                ids = np.array(tokenizer.encode(document["text"], add_special_tokens=False).ids)
-                for value in window_hashes(ids).tolist():
-                    owners.setdefault(value, set()).add(document["id"])
+                key = f"{entry.split('/')[-1]}/{document['id']}"
+                entry_of[key] = entry
+                text = document["text"]
+                for variant in (text, " " + text, " ".join(text.splitlines())):
+                    raw_ids = np.array(tokenizer.encode(variant, add_special_tokens=False).ids, dtype=np.int64)
+                    ids = keep_alphanumeric(raw_ids, keep) if len(raw_ids) else raw_ids
+                    for value in window_hashes(ids).tolist():
+                        owners.setdefault(value, set()).add(key)
     return owners, entry_of
 
 
-def scan_file(path: str, wanted: np.ndarray) -> list[int]:
+def scan_file(path: str, wanted: np.ndarray, keep: np.ndarray, bloom: np.ndarray) -> list[int]:
     """Find which of the wanted window hashes occur in one parquet file's samples.
 
     Args:
         path: The parquet file.
         wanted: The test window hashes, sorted.
+        keep: Boolean lookup table of alphanumeric token ids.
+        bloom: Precomputed bloom mask over `wanted`.
 
     Returns:
         The wanted hashes found in the file.
     """
-    # hash the file's samples end to end; a window across two samples matches no test window
+    # drop punctuation and whitespace tokens so spaced-punctuation TEI sources match task text
     column = pq.read_table(path, columns=["input_ids"]).column("input_ids").combine_chunks()
-    tokens = column.flatten().to_numpy()
+    tokens = keep_alphanumeric(column.flatten().to_numpy(), keep)
 
     # hash in pieces that overlap by one window, so no window is lost at a piece's edge
     found = set()
     for start in range(0, max(len(tokens) - WINDOW + 1, 1), CHUNK_TOKENS):
         hashes = window_hashes(tokens[start : start + CHUNK_TOKENS + WINDOW - 1])
-        found.update(hashes[np.isin(hashes, wanted)].tolist())
+        candidates = hashes[bloom[hashes & BLOOM_MASK]]
+        if len(candidates) == 0:
+            continue
+        idx = np.searchsorted(wanted, candidates)
+        matched = (idx < len(wanted)) & (wanted[np.minimum(idx, len(wanted) - 1)] == candidates)
+        found.update(candidates[matched].tolist())
     return sorted(found)
 
 
@@ -208,22 +264,30 @@ def count_test_overlap(
     Raises:
         RuntimeError: If a file failed to scan.
     """
-    owners, entry_of = test_windows(Tokenizer.from_file(str(TOKENIZER)))
+    tokenizer = Tokenizer.from_file(str(TOKENIZER))
+    keep = alphanumeric_mask(tokenizer)
+    owners, entry_of = test_windows(tokenizer, keep)
     wanted = np.array(sorted(owners), dtype=np.uint64)
+    bloom = np.zeros(1 << BLOOM_BITS, dtype=np.bool_)
+    if len(wanted):
+        bloom[wanted & BLOOM_MASK] = True
     rows = []
     for name, corpus in corpora.items():
         files = [str(path) for path in parquet_files(corpus, "train")]
         workers = choose_workers(max_workers, len(files), MEMORY_PER_WORKER_GB, label=f"test overlap {name}")
         results, failures = run_parallel(
-            scan_file, files, max_workers=workers, desc=name, kwargs_for=lambda _key: {"wanted": wanted}
+            scan_file,
+            files,
+            max_workers=workers,
+            desc=name,
+            kwargs_for=lambda _key: {"wanted": wanted, "keep": keep, "bloom": bloom},
         )
         if failures:
             raise RuntimeError(f"{len(failures)} files failed to scan in {name}, first {failures[0][0]}")
         shared = {document for hits in results.values() for value in hits for document in owners[value]}
         if save_ids:
             target = DATA / "experiments" / "modernbert-corpus-length-slovenian" / "interim"
-            ids = sorted(f"{entry_of[doc].split('/')[-1]}/{doc}" for doc in shared)
-            (target / f"overlap-{name}.json").write_text(json.dumps(ids), encoding="utf-8")
+            (target / f"overlap-{name}.json").write_text(json.dumps(sorted(shared)), encoding="utf-8")
         for entry in TEST_ENTRIES:
             documents = [document for document, owner in entry_of.items() if owner == entry]
             rows.append(

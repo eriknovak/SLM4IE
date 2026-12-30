@@ -21,6 +21,7 @@ and `train`. Every setting comes from the experiment's config; the experiment's
 name, round and data folder come from its `GlinerExperiment`.
 """
 
+import csv
 import functools
 import gzip
 import hashlib
@@ -323,12 +324,12 @@ def load_split(entry_key: str, split: str) -> list[dict[str, Any]]:
         return [json.loads(line) for line in lines]
 
 
-def entry_label_strings(config: Mapping[str, Any], entry_key: str) -> dict[str, str]:
+def entry_label_strings(config: Mapping[str, Any], entry_key: str | list[str]) -> dict[str, str]:
     """Map each label of a registry entry to its fixed prompt string.
 
     Args:
         config: The experiment config.
-        entry_key: Entry key such as `ner/slavicner`.
+        entry_key: Registry key or explicit list of tags in prompt order.
 
     Returns:
         The entry's tags, each with its prompt string.
@@ -336,7 +337,7 @@ def entry_label_strings(config: Mapping[str, Any], entry_key: str) -> dict[str, 
     Raises:
         KeyError: If a tag of the entry has no prompt string in the config.
     """
-    tags = task_entry(entry_key).labels or []
+    tags = entry_key if isinstance(entry_key, list) else task_entry(entry_key).labels or []
     missing = [tag for tag in tags if tag not in config["label_strings"]]
     if missing:
         raise KeyError(f"tags {missing} of {entry_key!r} have no prompt string in the config's label_strings")
@@ -719,8 +720,15 @@ def make_validation_callback(
     return ValidationCallback()
 
 
-def predict_entries(model: Any, config: Mapping[str, Any], out_dir: Path) -> dict[str, float]:
-    """Predict every validation and test split, save the predictions and score validation only.
+def predict_entries(
+    model: Any,
+    config: Mapping[str, Any],
+    out_dir: Path,
+    *,
+    entries: list[str] | None = None,
+    splits: list[str] | None = None,
+) -> dict[str, float]:
+    """Save predictions for the requested splits and score validation only.
 
     The predictions are saved with their scores down to the config's `prediction_floor`, when it names one,
     so a threshold can be picked on validation later; the metrics are scored at the config's threshold.
@@ -729,6 +737,8 @@ def predict_entries(model: Any, config: Mapping[str, Any], out_dir: Path) -> dic
         model: The GLiNER model, on its GPU.
         config: The experiment config.
         out_dir: Folder that receives `<split>-<dataset>.jsonl.gz`, one line per document.
+        entries: Registry keys to predict, defaulting to all configured entries.
+        splits: Splits to predict, defaulting to validation and test.
 
     Returns:
         Validation strict, relaxed and partial-overlap span F1 per entry and pooled,
@@ -748,9 +758,9 @@ def predict_entries(model: Any, config: Mapping[str, Any], out_dir: Path) -> dic
     model.inference([WARM_UP_TEXT], [config["label_strings"]["PER"]], threshold=floor)
     torch.cuda.reset_peak_memory_stats()
 
-    for entry in settings["entries"]:
+    for entry in settings["entries"] if entries is None else entries:
         dataset = task_entry(entry).dataset
-        for split in SPLITS:
+        for split in SPLITS if splits is None else splits:
             examples = load_split(entry, split)
             predictions = predict_entry(model, config, entry, examples, floor)
 
@@ -773,10 +783,11 @@ def predict_entries(model: Any, config: Mapping[str, Any], out_dir: Path) -> dic
                     pooled_examples += examples
                     pooled_spans += spans
 
-    pooled = score_spans(pooled_examples, pooled_spans)
-    metrics[POOLED_METRIC] = pooled["span_f1"]
-    metrics["val_pooled_span_relaxed_f1"] = pooled["span_relaxed_f1"]
-    metrics["val_pooled_span_partial_f1"] = pooled["span_partial_f1"]
+    if pooled_examples:
+        pooled = score_spans(pooled_examples, pooled_spans)
+        metrics[POOLED_METRIC] = pooled["span_f1"]
+        metrics["val_pooled_span_relaxed_f1"] = pooled["span_relaxed_f1"]
+        metrics["val_pooled_span_partial_f1"] = pooled["span_partial_f1"]
     metrics["peak_inference_memory_gb"] = torch.cuda.max_memory_allocated() / BYTES_PER_GB
     metrics["documents_per_second"] = documents / seconds
     return metrics
@@ -1371,7 +1382,7 @@ def repredict(
         data_dir: The experiment's data folder.
         backbones: Backbone keys whose runs are re-predicted.
         prediction_set: The name of a set in the config's `repredictions`.
-        tier: The run tier tag, of both the source runs and the new ones.
+        tier: Output tier. The sources use this tier unless the set specifies another.
         worker: This worker's index and the worker count.
 
     Raises:
@@ -1384,6 +1395,11 @@ def repredict(
     # read the set, then find its source runs and skip those already re-predicted
     spec = config["repredictions"][prediction_set]
     run_config = {**config, "prompt_labels": spec.get("prompt_labels", {})}
+    if spec["training_data"] == SUK:
+        run_config.update(config["suk"], training_data=SUK)
+        run_config.pop("pile_ner", None)
+    filters = {key: spec[key] for key in ("entries", "splits") if key in spec}
+    source_tier = spec.get("source_tier", tier)
     client = mlflow.MlflowClient(resolve_tracking_uri(None))
     stored = client.get_experiment_by_name(experiment.mlflow_experiment)
     if stored is None:
@@ -1394,13 +1410,26 @@ def repredict(
         for source in client.search_runs(
             [stored.experiment_id],
             filter_string=(
-                f"tags.tier = '{tier}' and tags.round = '{spec['source_round']}' and tags.type = 'baseline' "
+                f"tags.tier = '{source_tier}' and tags.round = '{spec['source_round']}' and tags.type = 'baseline' "
                 f"and params.training_data = '{spec['training_data']}' and attributes.status = 'FINISHED'"
             ),
             max_results=10_000,
         )
         if source.data.tags.get("backbone") in backbones
     ]
+    # check the full source inventory before skipping finished predictions
+    expected = spec.get("expected_sources")
+    if tier == "scratch" and "scratch_seed" in spec:
+        sources = [s for s in sources if s.data.tags["seed"] == str(spec["scratch_seed"])]
+        expected = len(backbones)
+    if expected is not None and len(sources) != expected:
+        raise ValueError(f"{prediction_set}: expected {expected} sources, found {len(sources)}")
+    if "source_table" in spec:
+        with (experiment.folder / spec["source_table"]).open() as table:
+            registered = {(r["run_id"], r["variant"], r["seed"]) for r in csv.DictReader(table)}
+        actual = {(s.info.run_id, s.data.tags["variant"], s.data.tags["seed"]) for s in sources}
+        if not actual <= registered or (tier == "tracked" and actual != registered):
+            raise ValueError(f"{prediction_set}: source runs differ from {spec['source_table']}")
     done = {
         (run.data.tags.get("source_run_id"), run.data.tags.get("variant"))
         for run in client.search_runs(
@@ -1419,8 +1448,9 @@ def repredict(
     )
     logger.info("repredict %d of %d source runs", len(planned), len(sources))
 
-    for source in worker_share(planned, worker):
-        model_dir = data_dir / "final" / "models" / f"{source.info.run_name}-{tier}"
+    for index, source in enumerate(worker_share(planned, worker), start=1):
+        logger.info("step %d/%d %s", index, len(planned), prediction_set)
+        model_dir = data_dir / "final" / "models" / f"{source.info.run_name}-{source_tier}"
         if not model_dir.is_dir():
             raise FileNotFoundError(f"run {source.info.run_name!r} has no saved model at {model_dir}")
         variant = f"{source.data.tags['variant']}-{prediction_set}"
@@ -1443,7 +1473,7 @@ def repredict(
             )
             model = GLiNER.from_pretrained(str(model_dir)).to("cuda").eval()
             with tempfile.TemporaryDirectory() as out_dir:
-                log_metrics(predict_entries(model, run_config, Path(out_dir)))
+                log_metrics(predict_entries(model, run_config, Path(out_dir), **filters))
                 log_artifacts(Path(out_dir), artifact_path="predictions")
             model = None
             free_gpu()
@@ -1536,7 +1566,7 @@ def run(
     config = load_yaml(config_path)
     if command == "sweep" and (training_data != SUK or tier != "scratch"):
         raise ValueError("the encoder sweep requires scratch SUK training")
-    if training_data == SUK:
+    if training_data == SUK and command != "repredict":
         if experiment.round != "R2" or command not in {"smoke", "train", "sweep"} or seed_set not in {None, "r2"}:
             raise ValueError("SUK requires round R2 and its seed set")
         seed_set = "r2"
@@ -1550,6 +1580,8 @@ def run(
         raise ValueError(f"repredict needs a set of the config's repredictions, one of {sets}; got {prediction_set!r}")
     tunable = [key for key, spec in config["backbones"].items() if "settings" not in spec]
     defaults = {"smoke": config["smoke"]["backbones"], "search": tunable}
+    if command == "repredict" and config["repredictions"][prediction_set]["training_data"] == SUK:
+        defaults["repredict"] = config["suk"]["checkpoints"]
     backbones = backbones or defaults.get(command, list(config["backbones"]))
     fixed = [backbone for backbone in backbones if "settings" in config["backbones"].get(backbone, {})]
     if command == "search" and fixed:
@@ -1569,10 +1601,11 @@ def run(
         os.environ["CUDA_VISIBLE_DEVICES"] = gpu_ids[0]
         if len(gpu_ids) > 1:
             assert worker_command is not None
-            if training_data != SUK:
-                load_pile_ner(config, data_dir)
-            for backbone in backbones:
-                prepare_backbone(config, backbone, data_dir)
+            if command != "repredict":
+                if training_data != SUK:
+                    load_pile_ner(config, data_dir)
+                for backbone in backbones:
+                    prepare_backbone(config, backbone, data_dir)
             workers = [
                 subprocess.Popen(
                     worker_command,
