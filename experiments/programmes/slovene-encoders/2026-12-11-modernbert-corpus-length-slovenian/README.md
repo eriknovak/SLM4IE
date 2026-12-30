@@ -20,6 +20,7 @@ evidence:
   F3: {kind: downstream, measured_on: encoder-transformers/modernbert}
   F4: {kind: direct}
   F5: {kind: direct}
+  F6: {kind: downstream, measured_on: encoder-transformers/modernbert}
 types: [baseline]
 concluded:
 ---
@@ -125,9 +126,11 @@ reproduce) is in [DESIGN.md](DESIGN.md).
 - **Reading**:
   - **Loss fell on every eligible source from pilot length through four passes to six passes, but corpus mix shifted at equal compute.** Paired document resampling separates every pooled step: six minus four passes is −0.0219 nats (interval −0.0226 to −0.0213), and logged masked-token accuracy rose from 79.55% to 80.28% and 80.70% ([pooled table](tables/validation-loss-by-tokens.csv)). At matched 66.8 billion tokens, however, the rebuilt model had higher loss than the pilot on 8 of 13 listed sources including news, parliament and Gigafida ([source intervals](tables/validation-loss-by-source.csv)), as web PDFs grew from 7.4% to 20.0% of corpus tokens.
   - **The loss question [Q1] is answered on the rebuilt validation split.** That validation split shares [no document identifiers](tables/validation-documents-in-pilot-train-by-source.csv) with the pilot’s training split. Exported 32-bit scores sit 0.034 to 0.042 nats below logged 16-bit decay values (0.8580 against 0.8923 at six passes), and the 100-document source cutoff omits two large academic thesis sources (81 and 71 validation documents).
-  - **Scoring the rebuilt exports on the pilot’s older validation split would separate corpus-mix shift from general Slovene gains.** Lower masked-token loss coincided with flat or lower English-trained extraction scores ([F2]).
+  - **At equal token budgets the ranking depends on the validation corpus.** On [the original split](tables/validation-loss-by-split.csv), loss was 1.0013 nats for the rebuilt checkpoint and 0.9771 for the pilot. On the rebuilt split, the respective losses were 0.9174 and 0.9322 nats. Both paired intervals exclude zero in opposite directions. The original split shares [no document identifiers](tables/pilot-validation-documents-in-rebuilt-train-by-source.csv) with rebuilt training.
+  - **Additional pretraining reduced loss on both splits.** From four to six passes the original split improved from 0.9611 to 0.9373 nats. The paired difference was −0.0237 nats with a 95% interval from −0.0243 to −0.0232. The direction survives the change of corpus mix. These two corpora cannot establish a gain on every Slovene domain.
 - **History**:
   - 2026-12-30 Scored the four exports with identical masking settings.
+  - 2026-12-30 Added original-split scores for the same exports and checked document identifiers against rebuilt training.
   - 2026-12-30 Added logged decay curves to separate decay from the 32-bit export offset, paired pooled loss intervals, logged masked-token accuracy, and the matched-length per-source comparison against the pilot.
 
 ### F5 — An isolated gradient spike leaves no sustained rise · key
@@ -142,3 +145,26 @@ reproduce) is in [DESIGN.md](DESIGN.md).
 - **History**:
   - 2026-12-30 First reading after removing repeated batches from resumed runs.
   - 2026-12-30 Separated post-warmup loss spikes (0) from warmup descent (1), noted the pass-five near-spike at batch 24,670, and recorded post-warmup throughput (416k to 421k tokens/s) and wall-clock hours in the stability table.
+
+### F6 — Longer pretraining leaves pooled entity recognition within the equivalence margin · key
+
+- **Summary**: After Slovene supervision, the longest run trailed the pilot by 0.12 points of pooled strict span F1.
+- **Result**: ![All paired 95% intervals lie inside the shaded one-point margin. Short denotes the rebuilt checkpoint at the pilot’s token budget. The last row compares pilot seed groups. Intervals resample test documents and fine-tuning seeds.](figures/suk-f1-by-comparison.svg) [Scores and thresholds for each run](tables/suk-f1-by-run.csv)
+- **Reading**:
+  - **All four checkpoints averaged above 92 points on the pooled test.** The [pilot scored 92.40, compared with 92.27 after six passes and 92.26 after four](tables/suk-f1-by-variant.csv). SUK contributed [4,304 gold mentions against ssj500k’s 1,031](tables/dataset-entity-recognition-statistics.csv). The [audit](tables/audit-count-by-check.csv) found no normalized SUK training text repeated in pooled validation or test.
+  - **Six passes were equivalent to the pilot [C4] and to four passes [C5].** The matched-length corpus comparison [C6] and the extension to four passes [C7] were also equivalent. The [wider intervals at the first Holm cutoff](tables/suk-f1-by-comparison.csv) stayed inside the margin. Pairing seed draws gave the same decisions. The pilot halves [C8] were equivalent. That control covers fine-tuning and threshold variation conditional on the selected rate. It does not cover pretraining seeds or repeated rate selection.
+  - **Excluding shared pretraining passages weakens the matched-length result.** On the [441 remaining documents](tables/suk-unshared-f1-by-comparison.csv), rebuilt minus pilot spanned −1.05 to +0.11 points. That sensitivity check cannot rule out a loss beyond the margin. Both six-pass comparisons remain equivalent. On [ssj500k alone](tables/suk-transfer-f1-by-dataset.csv), the interval against the pilot extends beyond the upper margin.
+- **Implication**: The pooled comparison gives no reason to extend training past four passes for this task. English-only transfer remains undecided against the pilot [F1].
+- **History**:
+  - 2026-12-30 Scored ten seeds per checkpoint with validation-selected thresholds and checked both [pretraining corpora](tables/test-documents-in-train-by-corpus.csv).
+
+### F7 — The longest run confuses locations and organizations on SlavicNER · supporting F6
+
+- **Summary**: The longest run trailed the pilot by 15.81 strict span F1 points on SlavicNER.
+- **Result**: [Test scores and intervals by dataset and threshold](tables/suk-transfer-f1-by-dataset.csv) · [Scores for each run](tables/suk-f1-by-run.csv)
+- **Reading**:
+  - **The gap persisted at a fixed threshold.** With validation-selected thresholds the pilot scored 82.64 against 66.83 after six passes. The difference spanned −23.94 to −8.09 points. Nine of ten seeds scored lower. At 0.5 all ten scored lower.
+  - **The errors concentrate in two labels.** [Location F1 fell from 89.81 to 50.29 and organization F1 from 50.61 to 9.84](tables/suk-f1-by-label.csv). Person F1 stayed near 90. Across seeds, [39.3% of gold locations were labeled as organizations](tables/suk-slavicner-errors-by-label.csv), against 6.7% for the pilot.
+  - **This exploratory result qualifies the pooled finding [F6].** SlavicNER changes the prompt order and label inventory and covers one election topic. The earlier [prompt comparison](../2026-12-11-modernbert-gliner-slovenian/README.md) found that changing prompts altered person recognition. These predictions cannot separate prompt effects from topic effects. A comparison holding prompts constant could overturn a topic-based explanation.
+- **History**:
+  - 2026-12-30 Examined label errors after seeing the transfer gap. The pooled comparisons and their thresholds stayed fixed.

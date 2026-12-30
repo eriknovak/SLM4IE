@@ -191,12 +191,15 @@ def scan_file(path: str, wanted: np.ndarray) -> list[int]:
     return sorted(found)
 
 
-def count_test_overlap(corpora: dict[str, Path], max_workers: int) -> list[dict[str, str | int]]:
+def count_test_overlap(
+    corpora: dict[str, Path], max_workers: int, *, save_ids: bool = False
+) -> list[dict[str, str | int]]:
     """Count, per corpus and test entry, the test documents a training split holds word for word.
 
     Args:
         corpora: The pretokenized corpora by name.
         max_workers: Files scanned in parallel; 0 sizes the pool by memory.
+        save_ids: Keep dataset-qualified document ids locally for the sensitivity analysis.
 
     Returns:
         One row per corpus and entry: the test documents and how many share a window with the
@@ -217,6 +220,10 @@ def count_test_overlap(corpora: dict[str, Path], max_workers: int) -> list[dict[
         if failures:
             raise RuntimeError(f"{len(failures)} files failed to scan in {name}, first {failures[0][0]}")
         shared = {document for hits in results.values() for value in hits for document in owners[value]}
+        if save_ids:
+            target = DATA / "experiments" / "modernbert-corpus-length-slovenian" / "interim"
+            ids = sorted(f"{entry_of[doc].split('/')[-1]}/{doc}" for doc in shared)
+            (target / f"overlap-{name}.json").write_text(json.dumps(ids), encoding="utf-8")
         for entry in TEST_ENTRIES:
             documents = [document for document, owner in entry_of.items() if owner == entry]
             rows.append(
@@ -247,6 +254,8 @@ def get_args() -> argparse.Namespace:
         command.add_argument("--pilot", type=Path, default=PILOT_CORPUS, help="the pilot's pretokenized corpus")
         command.add_argument("--new", type=Path, default=NEW_CORPUS, help="the new pretokenized corpus")
     commands.choices["test"].add_argument("--max-workers", type=int, default=0, help="files scanned in parallel")
+    commands.choices["test"].add_argument("--save-ids", action="store_true")
+    commands.choices["validation"].add_argument("--reverse", action="store_true")
     return parser.parse_args()
 
 
@@ -257,6 +266,12 @@ def main(args: argparse.Namespace) -> None:
         args: The parsed arguments.
     """
     if args.command == "validation":
+        if args.reverse:
+            reverse = count_validation_overlap(args.new, args.pilot)
+            for row in reverse:
+                row["in_rebuilt_train"] = row.pop("in_pilot_train")
+            save_table(reverse, RECORD_DIR / "tables" / "pilot-validation-documents-in-rebuilt-train-by-source.csv")
+            return
         rows = count_validation_overlap(args.pilot, args.new)
         save_table(rows, RECORD_DIR / "tables" / "validation-documents-in-pilot-train-by-source.csv")
         shared = sum(int(row["in_pilot_train"]) for row in rows)
@@ -264,7 +279,7 @@ def main(args: argparse.Namespace) -> None:
         print(f"{shared} of {documents} new validation documents sit in the pilot's training split")
 
     elif args.command == "test":
-        rows = count_test_overlap({"pilot": args.pilot, "new": args.new}, args.max_workers)
+        rows = count_test_overlap({"pilot": args.pilot, "new": args.new}, args.max_workers, save_ids=args.save_ids)
         save_table(rows, RECORD_DIR / "tables" / "test-documents-in-train-by-corpus.csv")
         for row in rows:
             print(f"{row['corpus']} {row['entry']}: {row['with_shared_text']} of {row['test_documents']} documents")

@@ -38,6 +38,31 @@ def test_margin_is_half_the_width_rounded_up_to_half_a_point_and_at_least_one(wi
     assert _load().margin_from_width(width) == margin
 
 
+def test_label_error_requires_exact_boundaries_and_score_over_threshold() -> None:
+    """A span at threshold and a partial overlap cannot count as a swapped label."""
+    gold = [{"start": 0, "end": 5, "label": "LOC"}]
+    wrong = {"start": 0, "end": 5, "label": "ORG", "score": 0.8}
+    classify = _load().label_errors
+    assert classify(gold, [wrong], 0.8)["LOC", "unmatched"] == 1
+    assert classify(gold, [{**wrong, "end": 4}], 0.5)["LOC", "unmatched"] == 1
+    assert classify(gold, [wrong], 0.5)["LOC", "ORG"] == 1
+
+
+def test_seed_pairing_cancels_identical_runs() -> None:
+    """Matching the seed draws must cancel differences across identical sets of runs."""
+    from slm4ie.evaluation.scoring import Counts
+
+    runs = [{"a": Counts(1, 1, 1)}, {"a": Counts(0, 0, 1)}]
+    assert _load().matched_seed_interval(runs, runs) == (0, 0)
+
+
+def test_pilot_control_uses_disjoint_seed_halves() -> None:
+    """The control subtracts early seeds from late seeds on the same documents."""
+    analysis = _load()
+    groups = {"pilot-suk": list(range(1, 11))}
+    assert analysis.comparison_runs(groups, "C8", "pilot-suk", "pilot-suk") == ([6, 7, 8, 9, 10], [1, 2, 3, 4, 5])
+
+
 def test_paired_loss_requires_matching_documents() -> None:
     """A missing comparison document cannot contribute a zero loss."""
     row = {"document": "a", "masked_tokens": "1", "loss_sum": "2"}
