@@ -102,6 +102,7 @@ PILOT_RUN = "0e0b096cf1524a028905c8c2d1085f45"
 BIN_SIZE = 500
 GRADIENT_INTERVAL = 10
 MIN_DOCUMENTS = 100
+LOSS_TAIL_STEPS = 20
 WARMUP = 2_000_000_000
 DECAY_START = 153_195_300_000
 COMPARISONS = (
@@ -109,6 +110,8 @@ COMPARISONS = (
     ("C2", "six-pass", "four-pass"),
     ("C3", "pilot-length", "pilot"),
     ("", "four-pass", "pilot"),
+    ("", "six-pass", "pilot-length"),
+    ("", "four-pass", "pilot-length"),
 )
 
 # ===============================
@@ -156,13 +159,16 @@ def margin_from_width(width: float) -> float:
     return max(MARGIN_FLOOR, math.ceil(width / 2 / MARGIN_STEP) * MARGIN_STEP)
 
 
-def scored_runs(pooled: list[str], floor: float, *, calibration: bool) -> dict[str, list[dict[str, Any]]]:
+def scored_runs(
+    pooled: list[str], floor: float, *, calibration: bool, entries: list[str] | None = None
+) -> dict[str, list[dict[str, Any]]]:
     """Pick each run's threshold on validation and score its test documents at it.
 
     Args:
         pooled: The datasets pooled for the pick and the comparison.
         floor: The prediction floor the runs saved their spans down to.
         calibration: Select scratch runs for the margin instead of tracked runs.
+        entries: All test datasets to score; defaults to `pooled`.
 
     Returns:
         Runs grouped by checkpoint and sorted by seed.
@@ -170,12 +176,17 @@ def scored_runs(pooled: list[str], floor: float, *, calibration: bool) -> dict[s
     Raises:
         ValueError: If any checkpoint lacks the planned seed set.
     """
+    from mlflow import MlflowClient
+    from slm4ie.utils.mlflow import resolve_tracking_uri
+
     # separate the calibration pair from the tracked comparison
     found = find_runs(EXPERIMENT.mlflow_experiment, CALIBRATION_RUNS if calibration else BACKBONES)
     variants = (CALIBRATED, CALIBRATION_REFERENCE) if calibration else VARIANTS
+    scored_entries = entries or pooled
     val_gold = {dataset: load_split(f"ner/{dataset}", "val") for dataset in pooled}
-    test_gold = {dataset: load_split(f"ner/{dataset}", "test") for dataset in pooled}
+    test_gold = {dataset: load_split(f"ner/{dataset}", "test") for dataset in scored_entries}
     grid = threshold_grid(floor)
+    client = None if calibration else MlflowClient(resolve_tracking_uri(None))
 
     # pick each run's threshold on validation, then score test at it
     groups: dict[str, list[dict[str, Any]]] = {name: [] for name in variants}
@@ -185,6 +196,12 @@ def scored_runs(pooled: list[str], floor: float, *, calibration: bool) -> dict[s
             continue
         folder = predictions_dir(run.info.run_id, EXPERIMENT.data_dir)
         threshold, val_f1 = pick_threshold(folder, val_gold, pooled, grid)
+        train_loss_last20 = train_loss_final = None
+        if client is not None:
+            history = sorted(client.get_metric_history(run.info.run_id, "train_loss"), key=lambda p: p.step)
+            if history:
+                train_loss_last20 = mean(p.value for p in history[-LOSS_TAIL_STEPS:])
+                train_loss_final = history[-1].value
         groups[variant].append(
             {
                 "run_id": run.info.run_id,
@@ -193,6 +210,8 @@ def scored_runs(pooled: list[str], floor: float, *, calibration: bool) -> dict[s
                 "val_f1": val_f1,
                 "scores": score_predictions(folder, test_gold, "test", threshold),
                 "fixed": None if calibration else score_predictions(folder, test_gold, "test", 0.5),
+                "train_loss_last20": train_loss_last20,
+                "train_loss_final": train_loss_final,
             }
         )
 
@@ -255,41 +274,59 @@ def margin_tables(groups: dict[str, list[dict[str, Any]]], pooled: list[str]) ->
     return margin
 
 
-def backbone_tables(pooled: list[str], floor: float) -> list[dict[str, Any]]:
-    """Score the first round's pooled test sets and return the comparison readings."""
+def backbone_tables(pooled: list[str], entries: list[str], floor: float) -> list[dict[str, Any]]:
+    """Score the first round's test sets and return the comparison readings."""
     # keep the margin frozen at its pretraining value
     with (TABLES / "train-backbone-calibration-margin-by-comparison.csv").open() as source:
         margin = float(next(csv.DictReader(source))["margin"])
-    groups = scored_runs(pooled, floor, calibration=False)
+    groups = scored_runs(pooled, floor, calibration=False, entries=entries)
     rows = []
     summary = {}
+    summary_keys = (
+        "validation_f1",
+        "test_f1",
+        "fixed_f1",
+        "precision",
+        "recall",
+        *(f"{name}_f1" for name in entries),
+        "all4_f1",
+        "train_loss_last20",
+    )
     for variant, runs in groups.items():
-        seeds = [
-            {
-                "variant": variant,
-                "seed": run["seed"],
-                "threshold": run["threshold"],
-                "validation_f1": 100 * run["val_f1"],
-                "test_f1": 100 * pooled_counts(run["scores"], pooled).f1,
-                "fixed_f1": 100 * pooled_counts(run["fixed"], pooled).f1,
-                **{f"{name}_f1": 100 * pooled_counts(run["scores"], [name]).f1 for name in pooled},
-                "run_id": run["run_id"],
-            }
-            for run in runs
-        ]
+        seeds = []
+        for run in runs:
+            pooled_strict = pooled_counts(run["scores"], pooled)
+            seeds.append(
+                {
+                    "variant": variant,
+                    "seed": run["seed"],
+                    "threshold": run["threshold"],
+                    "validation_f1": 100 * run["val_f1"],
+                    "test_f1": 100 * pooled_strict.f1,
+                    "fixed_f1": 100 * pooled_counts(run["fixed"], pooled).f1,
+                    "precision": 100 * pooled_strict.precision,
+                    "recall": 100 * pooled_strict.recall,
+                    **{f"{name}_f1": 100 * pooled_counts(run["scores"], [name]).f1 for name in entries},
+                    "all4_f1": 100 * pooled_counts(run["scores"], entries).f1,
+                    "train_loss_last20": run["train_loss_last20"],
+                    "train_loss_final": run["train_loss_final"],
+                    "run_id": run["run_id"],
+                }
+            )
         rows.extend(seeds)
-        summary[variant] = {key: mean(row[key] for row in seeds) for key in seeds[0] if key.endswith("_f1")}
+        summary[variant] = {key: mean(row[key] for row in seeds) for key in summary_keys}
     save_table(rows, TABLES / "train-backbone-f1-by-run.csv")
 
     # compare the same test documents, resampling each model's seeds independently
     readings = []
+    prefixes = {"four-pass": "vs_four", "pilot-length": "vs_pilot_length", "pilot": "vs_pilot"}
     for clause, variant, reference in COMPARISONS:
         interval = seeded_paired_difference_interval(
             [strict_counts(run["scores"], pooled) for run in groups[variant]],
             [strict_counts(run["scores"], pooled) for run in groups[reference]],
         )
         low, high = 100 * interval.low, 100 * interval.high
-        prefix = "vs_four" if reference == "four-pass" else "vs_pilot"
+        prefix = prefixes[reference]
         summary[variant].update({prefix: 100 * interval.estimate, f"{prefix}_low": low, f"{prefix}_high": high})
         if clause:
             readings.append(
@@ -304,7 +341,40 @@ def backbone_tables(pooled: list[str], floor: float) -> list[dict[str, Any]]:
                     outcome=comparison_outcome(low, high, margin),
                 )
             )
-    keys = list(summary["six-pass"])
+    for variant, reference, prefix in (
+        ("six-pass", "pilot-length", "fixed_vs_pilot_length"),
+        ("four-pass", "pilot-length", "fixed_vs_pilot_length"),
+        ("pilot-length", "pilot", "fixed_vs_pilot"),
+    ):
+        interval = seeded_paired_difference_interval(
+            [strict_counts(run["fixed"], pooled) for run in groups[variant]],
+            [strict_counts(run["fixed"], pooled) for run in groups[reference]],
+        )
+        summary[variant].update(
+            {
+                prefix: 100 * interval.estimate,
+                f"{prefix}_low": 100 * interval.low,
+                f"{prefix}_high": 100 * interval.high,
+            }
+        )
+    keys = [
+        *summary_keys,
+        "vs_pilot",
+        "vs_pilot_low",
+        "vs_pilot_high",
+        "vs_four",
+        "vs_four_low",
+        "vs_four_high",
+        "vs_pilot_length",
+        "vs_pilot_length_low",
+        "vs_pilot_length_high",
+        "fixed_vs_pilot",
+        "fixed_vs_pilot_low",
+        "fixed_vs_pilot_high",
+        "fixed_vs_pilot_length",
+        "fixed_vs_pilot_length_low",
+        "fixed_vs_pilot_length_high",
+    ]
     save_table(
         [{"variant": v, **{k: summary[v].get(k) for k in keys}, "margin": margin} for v in reversed(VARIANTS)],
         TABLES / "train-backbone-f1-by-variant.csv",
@@ -322,7 +392,12 @@ def backbone_tables(pooled: list[str], floor: float) -> list[dict[str, Any]]:
                 check="fewest seeds per configuration", count=min(map(len, groups.values())), expected=5, note="GLiNER"
             ),
             dict(check="tracked runs", count=len(rows) + len(VARIANTS) - 1, expected=23, note="GLiNER and pretraining"),
-            dict(check="scratch runs", count=0, expected=None, note=""),
+            dict(
+                check="scratch runs",
+                count=0,
+                expected=None,
+                note="Results pass reads tracked runs only; 10 calibration scratch runs set D6",
+            ),
         ],
         TABLES / "audit-count-by-check.csv",
     )
@@ -350,8 +425,8 @@ def document_loss(rows: list[dict[str, str]]) -> dict[str, Any]:
     )
 
 
-def export_rows(variant: str, tokens: float, run_id: str) -> list[dict[str, Any]]:
-    """Collect pooled and eligible source intervals for one exported checkpoint."""
+def export_samples(variant: str) -> tuple[dict[str, str], list[dict[str, str]]]:
+    """Load the summary and per-sample validation losses of one exported checkpoint."""
     with (VALIDATION / f"bootstrap-final-loss-{variant}.csv").open() as source:
         overall = next(csv.DictReader(source))
     with (VALIDATION / f"validation-sample-loss-{variant}.csv").open() as source:
@@ -360,6 +435,35 @@ def export_rows(variant: str, tokens: float, run_id: str) -> list[dict[str, Any]
         overall["masked_tokens"]
     ):
         raise ValueError(f"Incomplete validation sample table for {variant}")
+    return overall, samples
+
+
+def paired_loss_difference(
+    samples_a: list[dict[str, str]], samples_b: list[dict[str, str]]
+) -> tuple[float, float, float]:
+    """Bootstrap the paired document-level loss difference of checkpoint A minus checkpoint B."""
+    totals = []
+    for samples in (samples_a, samples_b):
+        doc_totals: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0])
+        for row in samples:
+            pair = doc_totals[row["document"]]
+            pair[0] += int(row["masked_tokens"])
+            pair[1] += float(row["loss_sum"])
+        totals.append(doc_totals)
+    docs = sorted(totals[0])
+    counts_a, sums_a = np.array([totals[0][d] for d in docs]).T
+    counts_b, sums_b = np.array([totals[1][d] for d in docs]).T
+    draws = np.random.default_rng(17).integers(0, len(docs), size=(1000, len(docs)))
+    diffs = sums_a[draws].sum(axis=1) / counts_a[draws].sum(axis=1) - sums_b[draws].sum(axis=1) / counts_b[draws].sum(
+        axis=1
+    )
+    estimate = sums_a.sum() / counts_a.sum() - sums_b.sum() / counts_b.sum()
+    return float(estimate), float(np.percentile(diffs, 2.5)), float(np.percentile(diffs, 97.5))
+
+
+def export_rows(variant: str, tokens: float, run_id: str) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+    """Collect pooled and eligible source intervals for one exported checkpoint."""
+    overall, samples = export_samples(variant)
 
     # keep every document in the pooled value, even for small sources
     base = dict(variant=variant, measurement="export", tokens_b=tokens / 1e9, run_id=run_id)
@@ -369,6 +473,13 @@ def export_rows(variant: str, tokens: float, run_id: str) -> list[dict[str, Any]
             source="all",
             documents=len({s["document"] for s in samples}),
             **{k: float(overall[k]) for k in ("loss", "ci_low", "ci_high")},
+            masked_accuracy=None,
+            vs_pilot=None,
+            vs_pilot_low=None,
+            vs_pilot_high=None,
+            vs_four=None,
+            vs_four_low=None,
+            vs_four_high=None,
         )
     ]
     grouped = defaultdict(list)
@@ -377,7 +488,7 @@ def export_rows(variant: str, tokens: float, run_id: str) -> list[dict[str, Any]
     for name, group in sorted(grouped.items()):
         if len({s["document"] for s in group}) >= MIN_DOCUMENTS:
             rows.append(dict(**base, source=name, **document_loss(group)))
-    return rows
+    return rows, samples
 
 
 def training_bins(
@@ -425,13 +536,24 @@ def training_tables() -> None:
         raise ValueError("Expected one pretraining history per rebuilt checkpoint")
     bins = []
     stability = []
-    exports = export_rows("pilot", 66_839_400_000, PILOT_RUN)
+    pilot_rows, pilot_samples = export_rows("pilot", 66_839_400_000, PILOT_RUN)
+    exports = list(pilot_rows)
+    samples_by_variant = {"pilot": pilot_samples}
     curve = []
+    decay_curves = []
+    metric_keys = (
+        "time/token",
+        "loss/train/total",
+        "gradient_norms/l2_norm",
+        "metrics/eval/LanguageCrossEntropy",
+        "metrics/eval/MaskedAccuracy",
+        "throughput/tokens_per_sec",
+    )
     for run in sorted(runs, key=lambda r: VARIANTS.index(r.data.tags["variant"])):
         variant, run_id = run.data.tags["variant"], run.info.run_id
         histories = {}
         repeated = {}
-        for key in ("time/token", "loss/train/total", "gradient_norms/l2_norm", "metrics/eval/LanguageCrossEntropy"):
+        for key in metric_keys:
             points = client.get_metric_history(run_id, key)
             histories[key] = {p.step: p.value for p in sorted(points, key=lambda p: p.timestamp)}
             repeated[key] = len(points) - len(histories[key])
@@ -440,6 +562,12 @@ def training_tables() -> None:
         windows = training_bins(variant, run_id, tokens, histories["loss/train/total"], gradients)
         bins.extend(windows)
         after = [norm for step, norm in gradients.items() if tokens.get(step, 0) >= WARMUP]
+        throughputs = [
+            val for step, val in histories["throughput/tokens_per_sec"].items() if tokens.get(step, 0) >= WARMUP
+        ]
+        wall_h = (
+            (run.info.end_time - run.info.start_time) / 3_600_000 if run.info.end_time and run.info.start_time else None
+        )
         stability.append(
             dict(
                 variant=variant,
@@ -450,19 +578,32 @@ def training_tables() -> None:
                 incomplete=sum(
                     w["logged"] != w["batches"] or w["gradients"] != w["batches"] // GRADIENT_INTERVAL for w in windows
                 ),
-                loss_spikes=sum(w["loss_spike"] for w in windows if w["loss_spike"] is not None),
-                norm_spikes=sum(w["norm_spike"] for w in windows if w["norm_spike"] is not None),
+                loss_spikes_after_warmup=sum(
+                    w["loss_spike"] for w in windows if w["after_warmup"] == 1 and w["loss_spike"] is not None
+                ),
+                loss_spikes_warmup=sum(
+                    w["loss_spike"] for w in windows if w["after_warmup"] == 0 and w["loss_spike"] is not None
+                ),
+                norm_spikes=sum(
+                    w["norm_spike"] for w in windows if w["after_warmup"] == 1 and w["norm_spike"] is not None
+                ),
                 norm_min=min(after),
                 norm_max=max(after),
+                throughput_tokens_per_s=mean(throughputs) if throughputs else None,
+                wall_hours=wall_h,
                 run_id=run_id,
             )
         )
-        exports.extend(export_rows(variant, tokens[max(tokens)], run_id))
+        variant_rows, variant_samples = export_rows(variant, tokens[max(tokens)], run_id)
+        exports.extend(variant_rows)
+        samples_by_variant[variant] = variant_samples
+        eval_loss = histories["metrics/eval/LanguageCrossEntropy"]
+        eval_acc = histories["metrics/eval/MaskedAccuracy"]
         if variant == "six-pass":
-            curve = [
-                dict(
+            for i, value in sorted(eval_loss.items()):
+                row = dict(
                     variant=variant,
-                    measurement="training",
+                    measurement="training" if tokens[i] <= DECAY_START else "training-decay",
                     tokens_b=tokens[i] / 1e9,
                     run_id=run_id,
                     source="all",
@@ -470,13 +611,54 @@ def training_tables() -> None:
                     loss=value,
                     ci_low=None,
                     ci_high=None,
+                    masked_accuracy=eval_acc.get(i),
+                    vs_pilot=None,
+                    vs_pilot_low=None,
+                    vs_pilot_high=None,
+                    vs_four=None,
+                    vs_four_low=None,
+                    vs_four_high=None,
                 )
-                for i, value in sorted(histories["metrics/eval/LanguageCrossEntropy"].items())
-                if WARMUP <= tokens[i] <= DECAY_START
-            ]
+                if WARMUP <= tokens[i] <= DECAY_START:
+                    curve.append(row)
+                elif tokens[i] > DECAY_START:
+                    decay_curves.append(row)
+        else:
+            for i, value in sorted(eval_loss.items()):
+                decay_curves.append(
+                    dict(
+                        variant=variant,
+                        measurement="training-decay",
+                        tokens_b=tokens[i] / 1e9,
+                        run_id=run_id,
+                        source="all",
+                        documents=None,
+                        loss=value,
+                        ci_low=None,
+                        ci_high=None,
+                        masked_accuracy=eval_acc.get(i),
+                        vs_pilot=None,
+                        vs_pilot_low=None,
+                        vs_pilot_high=None,
+                        vs_four=None,
+                        vs_four_low=None,
+                        vs_four_high=None,
+                    )
+                )
+
+    # pair export checkpoints on the exact same validation documents and masks
+    pooled_exports = [row for row in exports if row["source"] == "all"]
+    for row in pooled_exports:
+        variant = row["variant"]
+        if variant != "pilot":
+            est, lo, hi = paired_loss_difference(samples_by_variant[variant], samples_by_variant["pilot"])
+            row.update(vs_pilot=est, vs_pilot_low=lo, vs_pilot_high=hi)
+        if variant == "six-pass":
+            est, lo, hi = paired_loss_difference(samples_by_variant["six-pass"], samples_by_variant["four-pass"])
+            row.update(vs_four=est, vs_four_low=lo, vs_four_high=hi)
     save_table(bins, TABLES / "training-dynamics-by-tokens.csv")
     save_table(stability, TABLES / "training-stability-by-variant.csv")
-    save_table([row for row in exports if row["source"] == "all"] + curve, TABLES / "validation-loss-by-tokens.csv")
+    save_table(pooled_exports + curve + decay_curves, TABLES / "validation-loss-by-tokens.csv")
     save_table([row for row in exports if row["source"] != "all"], TABLES / "validation-loss-by-source.csv")
 
 
@@ -486,7 +668,7 @@ def training_tables() -> None:
 
 
 def validation_figure(rows: list[dict[str, str]]) -> Any:
-    """Mark the exported models separately from the logged constant-rate evaluations."""
+    """Plot logged constant-rate and decay losses separately from the 32-bit exported scores."""
     curve: list[LineRecordAttrs] = [
         {"x": float(r["tokens_b"]), "y": float(r["loss"])} for r in rows if r["measurement"] == "training"
     ]
@@ -499,9 +681,26 @@ def validation_figure(rows: list[dict[str, str]]) -> Any:
         figsize=ONE_COLUMN,
     )
     axis = figure.axes[0]
-    axis.lines[0].set_label("Constant rate")
+    axis.lines[0].set_label("Logged constant rate")
+    first_decay = True
+    for variant in VARIANTS[1:]:
+        decay = sorted(
+            (r for r in rows if r["measurement"] == "training-decay" and r["variant"] == variant),
+            key=lambda r: float(r["tokens_b"]),
+        )
+        if not decay:
+            continue
+        axis.plot(
+            [float(r["tokens_b"]) for r in decay],
+            [float(r["loss"]) for r in decay],
+            linestyle="--",
+            color=PALETTE[1],
+            linewidth=1.6,
+            label="Logged decay" if first_decay else None,
+        )
+        first_decay = False
     for r in rows:
-        if r["measurement"] == "training":
+        if r["measurement"] != "export":
             continue
         pilot = r["variant"] == "pilot"
         value = float(r["loss"])
@@ -512,7 +711,7 @@ def validation_figure(rows: list[dict[str, str]]) -> Any:
             fmt="s" if pilot else "o",
             capsize=3,
             color=PALETTE[3 if pilot else 4],
-            label={"pilot": "Pilot", "pilot-length": "Rebuilt corpus"}.get(r["variant"]),
+            label={"pilot": "Pilot export", "pilot-length": "Rebuilt export"}.get(r["variant"]),
         )
     axis.set_xlim(0, 180)
     axis.set_ylim(0.8, 1.5)
@@ -610,7 +809,8 @@ def main(args: argparse.Namespace) -> None:
     if args.step == "results":
         config = load_yaml(EXPERIMENT.config_path)
         pooled = [entry.split("/", 1)[1] for entry in config["evaluation"]["pooled"]]
-        save_table(backbone_tables(pooled, config["prediction_floor"]), TABLES / "clause-readings.csv")
+        entries = [entry.split("/", 1)[1] for entry in config["evaluation"]["entries"]]
+        save_table(backbone_tables(pooled, entries, config["prediction_floor"]), TABLES / "clause-readings.csv")
         return
     if args.step == "margin":
         config = load_yaml(EXPERIMENT.config_path)

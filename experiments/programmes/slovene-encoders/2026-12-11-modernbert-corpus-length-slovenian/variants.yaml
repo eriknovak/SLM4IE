@@ -23,3 +23,23 @@ variants:
     parent: pilot
     what: the new run decayed at the end of six passes over the rebuilt corpus
     changes: {corpus: rebuilt with looser filters, max_duration: 6 passes}
+  pilot-suk:
+    round: R2
+    parent: pilot
+    what: the pilot fine-tuned for GLiNER on Slovene-only SUK data at its swept encoder learning rate
+    changes: {training_data: suk-only, label_language: sl, lr_encoder: swept}
+  pilot-length-suk:
+    round: R2
+    parent: pilot-length
+    what: the pilot-length rebuilt checkpoint fine-tuned for GLiNER on Slovene-only SUK data at its swept encoder learning rate
+    changes: {training_data: suk-only, label_language: sl, lr_encoder: swept}
+  four-pass-suk:
+    round: R2
+    parent: four-pass
+    what: the four-pass rebuilt checkpoint fine-tuned for GLiNER on Slovene-only SUK data at its swept encoder learning rate
+    changes: {training_data: suk-only, label_language: sl, lr_encoder: swept}
+  six-pass-suk:
+    round: R2
+    parent: six-pass
+    what: the six-pass rebuilt checkpoint fine-tuned for GLiNER on Slovene-only SUK data at its swept encoder learning rate
+    changes: {training_data: suk-only, label_language: sl, lr_encoder: swept}

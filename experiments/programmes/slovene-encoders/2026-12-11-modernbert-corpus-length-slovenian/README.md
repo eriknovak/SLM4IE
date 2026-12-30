@@ -48,6 +48,26 @@ reproduce) is in [DESIGN.md](DESIGN.md).
   - **C3 — the pilot-length branch against the pilot on strict span F1**: better if the interval of the difference lies above +Δ; worse if it lies below −Δ, Δ = 1.5 points, the margin set from the measured interval width — equivalent inside ±Δ, undecided when it straddles; it says how much of any gain comes from the corpus alone, at the pilot's training length ([D2], [D3], [D6]; measured by [M4]).
   - **Q1 · measured — How masked-token loss falls with tokens on each corpus**: read on a figure of validation loss on the new validation split against tokens seen, the constant-rate curve with the three decayed checkpoints and the pilot marked; reported as each decayed checkpoint's and the pilot's loss, all scored through the exported model, with a 95% bootstrap interval over validation documents, overall and per source for sources with at least 100 validation documents; the curve itself comes from the training log ([D4]; measured by [M3]).
   - **Q2 · measured — Whether the longer run stays stable**: read on the training-dynamics figure of training loss and gradient norm against tokens seen, per-bin maxima beside means; reported as the count of spikes by the pilot's rule over the main run and each branch, batches logged twice after a resume counted once, and the gradient norm's range after warmup ([D1]; measured by [M5]).
+  - **C4 · R2 — `six-pass-suk` against `pilot-suk` on pooled strict span F1 after Slovene-only SUK training**: decides whether longer pretraining on the rebuilt corpus beats the pilot on Slovene supervision ([D8]; measured by [M4]).
+    - better if the 95% paired interval lies above +1.0 point
+    - worse if it lies below −1.0 point
+    - otherwise equivalent inside ±1.0 point, undecided when it straddles a bound
+  - **C5 · R2 — `six-pass-suk` against `four-pass-suk` on pooled strict span F1 after Slovene-only SUK training**: decides whether six passes beat four once each checkpoint uses its swept encoder learning rate ([D8]; measured by [M4]).
+    - better if the 95% paired interval lies above +1.0 point
+    - worse if it lies below −1.0 point
+    - otherwise equivalent inside ±1.0 point, undecided when it straddles a bound
+  - **C6 · R2 — `pilot-length-suk` against `pilot-suk` on pooled strict span F1 after Slovene-only SUK training**: isolates the rebuilt corpus at the pilot's token budget on Slovene supervision ([D8]; measured by [M4]).
+    - better if the 95% paired interval lies above +1.0 point
+    - worse if it lies below −1.0 point
+    - otherwise equivalent inside ±1.0 point, undecided when it straddles a bound
+  - **C7 · R2 — `four-pass-suk` against `pilot-length-suk` on pooled strict span F1 after Slovene-only SUK training**: tests whether extending pretraining from 2.4 passes to four passes pays on the rebuilt corpus ([D8]; measured by [M4]).
+    - better if the 95% paired interval lies above +1.0 point
+    - worse if it lies below −1.0 point
+    - otherwise equivalent inside ±1.0 point, undecided when it straddles a bound
+  - **C8 · R2 — `pilot-suk` seeds 6–10 against `pilot-suk` seeds 1–5 on pooled strict span F1**: no-effect control verifying that seed noise and threshold selection stay inside the margin ([D8]; measured by [M4]).
+    - equivalent if the 95% paired interval lies inside ±1.0 point
+    - better or worse if it lies outside ±1.0 point (control failure)
+    - otherwise undecided when it straddles a bound
   - **Read beside the clauses, not as clauses**: the four-pass branch against the pilot; every checkpoint's strict span F1 per test set, and at the fixed threshold of 0.5; the pilot's score here beside its 72.9 points in modernbert-gliner-slovenian, and SloBERTa's 73.1 there; the pilot's and the new model's masked-token loss on the old validation split; tokens per word of the tokenizer on each source of the new corpus; the count of pilot training documents in the new validation split, expected 0; the count of test documents that share a run of 32 tokens, about 12 words, with the old and with the new training split; throughput, GPU use and wall-clock hours.
 
 ## Answer
@@ -60,26 +80,29 @@ reproduce) is in [DESIGN.md](DESIGN.md).
 
 - **Summary**: The six-pass model scored 72.53 against the pilot’s 73.12 on pooled test strict span F1.
 - **Runs**: `84cea919ed32497b956b51a3c1e27064`, `6a6bbe472ca244faa8af6cd9f3ecd5d4`, `f8c0b0885df446598c865080904322aa`, `a5c85ebde32745d68967598bfdfbcc90`, `d7c17e099a7f4b4387c286ab498957bc`, `4a70b878734647a4984e9381e3ff0a8f`, `20c550596b9c4a3088887fd5eddd2a66`, `7582e3e5d582453794210c68a332f465`, `7b27e982e73145aebd1d5343a12b3268`, `8d0f1df4a217458e8aa4128bfad8a7b0`
-- **Result**: [Mean strict span F1 in points and paired differences with 95% intervals](tables/train-backbone-f1-by-variant.csv)
+- **Result**: [Mean strict span F1 across all four test sets, precision, recall and paired differences with 95% intervals](tables/train-backbone-f1-by-variant.csv)
 - **Reading**:
-  - **The pilot scored higher on both test sets.** A correct prediction matched the entity’s boundaries and label. Each seed used the threshold that maximised validation F1 ([D7]).
-  - **The comparison with the pilot [C1] is undecided.** The interval for six passes minus pilot spans −1.84 to +0.67 points. It excludes a meaningful gain but allows a loss beyond the [calibrated margin](tables/train-backbone-calibration-margin-by-comparison.csv).
-  - **An interval wholly inside the margin would establish equivalence.** Resampling documents and downstream seeds leaves uncertainty across independent pretraining runs unmeasured. [Shared test passages](tables/test-documents-in-train-by-corpus.csv) also occur more often in the rebuilt corpus.
+  - **The pilot scored higher on both pooled test sets and on SlavicNER.** Six passes scored lowest across all four test sets pooled (68.69 against 69.85), and four passes also trailed the pilot at 72.38. Here the pilot’s 73.12 supports [modernbert-gliner-slovenian:F7], sitting level with SloBERTa’s 73.1 there at thresholds picked on validation ([D7]).
+  - **The comparison with the pilot [C1] is undecided.** The interval for six passes minus pilot spans −1.84 to +0.67 points, excluding a gain beyond the 1.5-point calibrated margin ([D6]) while allowing a loss beyond it. Three of six-pass’s five seeds spiked in training loss during English GLiNER fine-tuning at the pilot’s learning rate, confounding the gap with fine-tuning mismatch ([F2]).
+  - **Stable fine-tuning on Slovene supervision would settle the gap.** Resampling documents and seeds leaves pretraining-seed variance unmeasured. Shared 32-token passages with the training corpus occur in 87 of 530 pooled test documents for the rebuilt corpus against 78 for the pilot ([shared passages](tables/test-documents-in-train-by-corpus.csv)).
+- **Implication**: Round R2 sweeps encoder learning rates on Slovene-only SUK supervision before deciding whether the pilot stays ([D8]).
 - **History**:
   - 2026-12-30 First comparison from the [seeded predictions](tables/train-backbone-f1-by-run.csv).
+  - 2026-12-30 Added Janes-Tag, SlavicNER and all-four-set scores, pilot reference against modernbert-gliner-slovenian:F7, and the GLiNER training-loss instability caveat.
 
 ### F2 — Extra passes leave entity recognition within the equivalence margin · key
 
-- **Summary**: Pooled strict span F1 rose from 72.38 after four passes to 72.53 after six.
+- **Summary**: Pooled strict span F1 rose from 72.38 after four passes to 72.53 after six, while both trailed 2.4 passes.
 - **Runs**: `aa2a1e73f40d4bfeb727af570d915421`, `023a089ef2804e998f84cf45376fda75`, `101e2c712f2643ee9e35f6b2802511cc`, `a1d4ba2bf4ea479da7f52d867535aabf`, `eceb24f11b784794a1b39c06acc1a02c`, `4a70b878734647a4984e9381e3ff0a8f`, `20c550596b9c4a3088887fd5eddd2a66`, `7582e3e5d582453794210c68a332f465`, `7b27e982e73145aebd1d5343a12b3268`, `8d0f1df4a217458e8aa4128bfad8a7b0`
-- **Result**: [Test scores by checkpoint and differences from four passes and the pilot](tables/train-backbone-f1-by-variant.csv)
+- **Result**: [Test scores by checkpoint and differences from pilot, pilot-length and four passes](tables/train-backbone-f1-by-variant.csv)
 - **Reading**:
-  - **The two test sets moved in opposite directions.** Six passes raised the score on SUK and lowered it on ssj500k.
-  - **Four and six passes are equivalent on the pooled comparison [C2].** The interval from −0.90 to +1.18 points stays inside the margin set before training ([D6]).
-  - **An interval crossing either margin would change that reading.** Both checkpoints share early training and differ in when the learning rate decays ([D2]).
-- **Implication**: These test results give no reason to extend this training schedule beyond four passes for entity recognition.
+  - **The shortest rebuilt checkpoint outscored both longer runs.** Pilot length (2.4 passes) led four and six passes on validation F1 (73.43 against 72.30 and 72.03), pooled test F1 (73.02), fixed-threshold F1 (72.60 against 69.67 and 70.49), and ssj500k. Two four-pass seeds and three six-pass seeds spiked to 40.5–72.7 tail training loss on English Pile-NER yet outscored their low-loss seeds (73.13 against 71.89 on four-pass; 73.05 against 71.75 on six-pass), whereas all pilot and pilot-length seeds settled near 36 ([per-seed runs](tables/train-backbone-f1-by-run.csv)).
+  - **Four and six passes are equivalent on the pooled comparison [C2].** The interval from −0.90 to +1.18 points stays inside the 1.5-point margin set before training ([D6]). Because the shared learning rate came from the shorter pilot ([D3]) and triggered erratic English fine-tuning on the longer runs, this tie mixes pretraining length with hyperparameter mismatch and English-to-Slovene transfer.
+  - **Stable fine-tuning at per-checkpoint learning rates on Slovene labels would overturn this reading.** Both checkpoints share early pretraining and differ in when the learning rate decays ([D2]).
+- **Implication**: Round R1 pivots to Round R2 to sweep encoder learning rates per checkpoint on Slovene-only SUK supervision ([D8]).
 - **History**:
   - 2026-12-30 First comparison of the two training lengths.
+  - 2026-12-30 Added paired comparisons against pilot-length (2.4 passes) and recorded GLiNER training-loss spikes in four-pass and six-pass seeds.
 
 ### F3 — The rebuilt corpus matches the pilot at equal token cost · key
 
@@ -87,32 +110,35 @@ reproduce) is in [DESIGN.md](DESIGN.md).
 - **Runs**: `84cea919ed32497b956b51a3c1e27064`, `6a6bbe472ca244faa8af6cd9f3ecd5d4`, `f8c0b0885df446598c865080904322aa`, `a5c85ebde32745d68967598bfdfbcc90`, `d7c17e099a7f4b4387c286ab498957bc`, `a571e10d33a14410ad67ec07d46fdfae`, `9ae9534b4dd34e6c9a7ffc514b48b960`, `3529aed07f8f46deba6aaf1d1967a684`, `cfc4b968959447a79e0103358f20e4f5`, `67292cc2e2ff4e0ea4efdac86e423cb6`
 - **Result**: [Strict span F1 at validation-selected and fixed thresholds by checkpoint](tables/train-backbone-f1-by-variant.csv)
 - **Reading**:
-  - **The threshold matters.** At the common fixed threshold, the rebuilt model scored 72.60 against the pilot’s 70.12. Choosing thresholds on validation narrowed that gap ([D7]).
-  - **The matched-length models are equivalent on [C3].** The entire paired interval fits inside the margin. Equal token counts still allow different amounts of document repetition.
-  - **A difference outside the margin under the registered threshold rule would change this reading.** The fixed threshold answers a different question.
+  - **The threshold and calibration differ.** At the fixed 0.5 threshold, the rebuilt model led the pilot by 2.48 points (72.60 against 70.12, interval +0.60 to +4.50) with tighter seed spread and slightly lower tail training loss (35.95 against 36.37). Choosing thresholds on validation narrowed that gap to 0.10 points ([D7]).
+  - **The matched-length models are equivalent on [C3].** The paired interval from −1.28 to +1.10 points sits wholly inside the 1.5-point margin. At 66.8 billion tokens, the rebuilt model saw each document 2.4 times against the pilot’s four passes.
+  - **A difference outside the margin on Slovene-supervised training would change this reading.** The fixed threshold answers a calibration question rather than the registered clause.
 - **History**:
   - 2026-12-30 First comparison at matched training length.
+  - 2026-12-30 Added the paired fixed-threshold difference (+0.60 to +4.50) and GLiNER tail-loss check.
 
 ### F4 — Masked-token loss keeps falling after extraction scores level off · key
 
-- **Summary**: Masked-token loss fell from 0.8800 to 0.8580 nats between four and six passes.
+- **Summary**: Masked-token loss fell from 0.8800 to 0.8580 nats between four and six passes, while accuracy reached 80.70%.
 - **Runs**: `0e0b096cf1524a028905c8c2d1085f45`, `e338cf2ef6804ab2b4e44e570c3dfdd6`, `3bde0847517e4a8a99f4f8040eaab32d`, `4672e445cbbf4b1fa2f56d6fef1a791f`
-- **Result**: ![The line shows logged validation loss at constant learning rate. The square marks the pilot. Circles show the rebuilt models at pilot length, four passes and six passes. The matched-length points shift slightly apart horizontally for visibility. Bars show 95% intervals from resampling whole validation documents.](figures/validation-loss-by-tokens.svg)
+- **Result**: ![Logged 16-bit validation loss at constant rate as a solid line and during decay as dashed lines, beside 32-bit exported scores for the pilot as a square and rebuilt checkpoints as circles. Matched-length export markers shift slightly horizontally for visibility. Bars show 95% document-bootstrap intervals; exported scores sit 0.034 to 0.042 nats below logged decay endpoints.](figures/validation-loss-by-tokens.svg)
 - **Reading**:
-  - **Loss fell on every eligible source.** The [source intervals](tables/validation-loss-by-source.csv) cover sources with at least 100 validation documents. The [pooled estimates](tables/validation-loss-by-tokens.csv) include smaller sources too.
-  - **The loss question [Q1] is answered.** The exported models predict masked tokens on the same documents. The pilot supplies one endpoint. Its training split shares [no document identifiers](tables/validation-documents-in-pilot-train-by-source.csv) with this validation split.
-  - **The source trend would fail if any eligible source reversed direction.** Separate checkpoint intervals do not test a paired difference. Lower loss coincided with equivalent pooled extraction scores ([F2]).
+  - **Loss fell on every eligible source from pilot length through four passes to six passes, but corpus mix shifted at equal compute.** Paired document resampling separates every pooled step: six minus four passes is −0.0219 nats (interval −0.0226 to −0.0213), and logged masked-token accuracy rose from 79.55% to 80.28% and 80.70% ([pooled table](tables/validation-loss-by-tokens.csv)). At matched 66.8 billion tokens, however, the rebuilt model had higher loss than the pilot on 8 of 13 listed sources including news, parliament and Gigafida ([source intervals](tables/validation-loss-by-source.csv)), as web PDFs grew from 7.4% to 20.0% of corpus tokens.
+  - **The loss question [Q1] is answered on the rebuilt validation split.** Its training split shares [no document identifiers](tables/validation-documents-in-pilot-train-by-source.csv) with the pilot’s training split. Exported 32-bit scores sit 0.034 to 0.042 nats below logged 16-bit decay values (0.8580 against 0.8923 at six passes), and the 100-document source cutoff omits two large academic thesis sources (81 and 71 validation documents).
+  - **Scoring the rebuilt exports on the pilot’s older validation split would separate corpus-mix shift from general Slovene gains.** Lower masked-token loss coincided with flat or lower English-trained extraction scores ([F2]).
 - **History**:
   - 2026-12-30 Scored the four exports with identical masking settings.
+  - 2026-12-30 Added logged decay curves to separate decay from the 32-bit export offset, paired pooled loss intervals, logged masked-token accuracy, and the matched-length per-source comparison against the pilot.
 
 ### F5 — An isolated gradient spike leaves no sustained rise · key
 
-- **Summary**: The main run showed one gradient spike in complete windows. Neither shorter branch showed one.
+- **Summary**: The main run showed one gradient spike and zero post-warmup loss spikes in complete windows; neither shorter branch showed any.
 - **Runs**: `e338cf2ef6804ab2b4e44e570c3dfdd6`, `3bde0847517e4a8a99f4f8040eaab32d`, `4672e445cbbf4b1fa2f56d6fef1a791f`
-- **Result**: ![Solid lines show means and dashed lines show maxima in complete windows after warmup. Short, Four and Six denote pilot length, four passes and six passes on the rebuilt corpus. The diamond marks a gradient maximum above three times its window mean. One loss spike occurred during warmup, outside the plot.](figures/training-dynamics-by-tokens.svg)
+- **Result**: ![Solid lines show means and dashed lines show maxima in complete windows after warmup. Short, Four and Six denote pilot length, four passes and six passes on the rebuilt corpus. The diamond marks a gradient maximum above three times its window mean. One warmup loss descent occurred before the plot.](figures/training-dynamics-by-tokens.svg)
 - **Reading**:
-  - **The gradient norm reached 1.447 before the next window’s mean returned to 0.174.** The [window measurements](tables/training-dynamics-by-tokens.csv) show no corresponding loss spike. Repeated batches contribute only their latest readings.
-  - **The full stability question [Q2] is unanswered.** The [observed ranges and spike counts](tables/training-stability-by-variant.csv) omit missing readings. Three early windows are incomplete, so the counts are lower bounds.
-  - **Complete batch logs could settle the count.** The observed spike alone gives no evidence of sustained divergence.
+  - **Gradient norm peaked at 1.447 at batch 27,480 before the next window mean returned to 0.174.** An earlier 0.495 peak at batch 24,670 reached 2.6 times its window mean, also during passes five and six ([window measurements](tables/training-dynamics-by-tokens.csv)). Zero post-warmup loss spikes occurred; the single warmup loss flag in [the stability table](tables/training-stability-by-variant.csv) is initial loss descent during batches 0 to 500.
+  - **The full stability question [Q2] is unanswered.** Three early windows (1,096 batches) lack logs after a tracking-tunnel outage, so the counts are lower bounds. Repeated batches from restarts keep only their latest readings, omitting pre-crash logs.
+  - **Complete batch logs over the missing early windows and pre-restart segments could settle the count.** Observed post-warmup dynamics give no evidence of sustained divergence.
 - **History**:
   - 2026-12-30 First reading after removing repeated batches from resumed runs.
+  - 2026-12-30 Separated post-warmup loss spikes (0) from warmup descent (1), noted the pass-five near-spike at batch 24,670, and recorded post-warmup throughput (416k to 421k tokens/s) and wall-clock hours in the stability table.
