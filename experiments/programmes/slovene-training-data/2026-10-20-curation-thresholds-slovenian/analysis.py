@@ -53,7 +53,7 @@ from tqdm import tqdm
 EXPERIMENTS = next(p for p in Path(__file__).resolve().parents if p.name == "experiments")
 TOOLS = EXPERIMENTS / "tools"
 sys.path.insert(0, str(TOOLS if (TOOLS / "create_assets.py").is_file() else EXPERIMENTS))
-from create_assets import FULL_WIDTH, HALF_TALL, ONE_COLUMN, Claim, save_figure  # noqa: E402  — path set above
+from create_assets import FULL_WIDTH, ONE_COLUMN, Claim, save_figure  # noqa: E402  — path set above
 
 from slm4ie.data.curate.config import (  # noqa: E402
     effective_stage_config,
@@ -2168,8 +2168,9 @@ def draw_figures(
     """
     # import the plotting libraries here; they load only when figures are drawn
     import matplotlib.pyplot as plt
-    from datachart.charts import BarChart, DumbbellChart
-    from datachart.constants import BAR_MODE, LEGEND_LOCATION, ORIENTATION
+    from datachart.charts import BarChart, DumbbellChart, ForestChart
+    from datachart.constants import BAR_MODE, EMPHASIS, LEGEND_LOCATION, LINE_STYLE, ORIENTATION, SHOW_GRID
+    from datachart_themes.slm4ie import BASELINE, INK_MUTED
 
     # fixed clip-path ids keep a rerun on unchanged tables from changing the SVG
     plt.rcParams["svg.hashsalt"] = SVG_HASH_SALT
@@ -2179,10 +2180,9 @@ def draw_figures(
     def below(ncols: int) -> dict[str, Any]:
         return {"show_legend": True, "legend": {"location": LEGEND_LOCATION.OUTSIDE_BOTTOM, "ncols": ncols}}
 
-    # losses by source; a thin light edge keeps the thin parts apart from their outline
+    # losses by source; move sentence_dedup off PALETTE[5] (ink) so it stays distinct from the ink border
     figures: dict[str, Any] = {}
     parts = (*DROP_STAGES, "kept")
-    edge = {"plot_bar_edge_color": "#ffffff", "plot_bar_edge_width": 0.5}
     figures["curate-losses-by-source"] = BarChart(
         [[{"label": row["source"], "y": row[part]} for row in reversed(losses)] for part in parts],
         title="Document losses per source",
@@ -2192,25 +2192,32 @@ def draw_figures(
         xmax=1.0,
         bar_mode=BAR_MODE.STACK,
         orientation=ORIENTATION.HORIZONTAL,
-        # the seventh part gets a neutral colour
-        style=[edge] * len(DROP_STAGES) + [{**edge, "plot_bar_color": KEPT_BAR_COLOR}],
-        figsize=HALF_TALL,
-        # one legend column: the half-width figure has no room for more
-        **below(1),
+        style=[None] * (len(DROP_STAGES) - 1) + [{"plot_bar_color": INK_MUTED}, {"plot_bar_color": BASELINE}],
+        figsize=FULL_WIDTH,
+        show_legend=True,
+        legend={"location": LEGEND_LOCATION.OUTSIDE_RIGHT, "ncols": 1},
     )
 
     # retention change from the audit's build to the baseline build; the bars draw bottom up
     both = [row for row in comparison if row["change"] != ""]
     both.sort(key=lambda row: row["change"])
     figures["curate-retention-by-build-and-source"] = BarChart(
-        [{"label": row["source"] + (" *" if row["doubled_in_audit"] else ""), "y": row["change"]} for row in both],
+        [
+            {
+                "label": row["source"] + (" *" if row["doubled_in_audit"] else ""),
+                "y": row["change"],
+                "emphasis": EMPHASIS.HIGHLIGHT if row["source"] == "solar" else EMPHASIS.BACKGROUND,
+            }
+            for row in both
+        ],
         title="Retention change per source",
         xlabel="change in share kept\n(baseline build minus\nearlier audit's build)",
         ylabel="source (* doubled in the audit's build)",
         orientation=ORIENTATION.HORIZONTAL,
         vspans={"xmin": -UNCHANGED_RETENTION, "xmax": UNCHANGED_RETENTION, "label": "within three points"},
-        figsize=HALF_TALL,
-        **below(1),
+        figsize=FULL_WIDTH,
+        show_legend=True,
+        legend={"location": LEGEND_LOCATION.OUTSIDE_RIGHT, "ncols": 1},
     )
 
     # retention under routes: one block and one colour per route, largest rise first
@@ -2234,6 +2241,7 @@ def draw_figures(
         ylabel="source",
         xmin=0.0,
         xmax=ROUTES_AXIS_MAX,
+        style={"plot_dumbbell_connector_color": BASELINE},
         # full width: 18 rows need more height than one column gives
         figsize=FULL_WIDTH,
         show_legend=True,
@@ -2241,30 +2249,41 @@ def draw_figures(
         legend={"location": LEGEND_LOCATION.OUTSIDE_RIGHT, "ncols": 1},
     )
 
-    # rise in residual bad rate per build against the two-point bar
-    figures[RESIDUAL_FIGURE] = BarChart(
+    # rise in residual bad rate per build against the two-point bar, as a forest plot of signed intervals
+    figures[RESIDUAL_FIGURE] = ForestChart(
         [
             {
                 "label": f"{row['build']} build",
-                "y": row["bad_rate_rise"],
-                "yerr": (row["bad_rate_rise_high"] - row["bad_rate_rise_low"]) / 2,
+                "estimate": row["bad_rate_rise"],
+                "low": row["bad_rate_rise_low"],
+                "high": row["bad_rate_rise_high"],
+                "emphasis": EMPHASIS.HIGHLIGHT if row["build"] == "loosened" else EMPHASIS.BACKGROUND,
             }
             for row in rises
         ],
         title="Rise in bad text",
-        xlabel="build",
-        ylabel="rise in share of kept\ndocuments judged bad",
-        show_yerr=True,
+        xlabel="rise in share of kept documents judged bad",
+        ylabel="build",
         show_values=True,
-        value_format="{x:.4f}",
-        hlines={"y": MAX_BAD_RATE_RISE, "label": "bar: two points"},
+        values_title="Rise [95% CI]",
+        value_format="{x:+.3f}",
+        vlines=[
+            {"x": 0.0, "label": "no change", "style": {"plot_vline_style": LINE_STYLE.DOTTED}},
+            {"x": MAX_BAD_RATE_RISE, "label": "bar: two points", "style": {"plot_vline_style": LINE_STYLE.DASHED}},
+        ],
+        show_grid=SHOW_GRID.X,
         figsize=ONE_COLUMN,
-        **below(1),
+        **below(2),
     )
+    figures[RESIDUAL_FIGURE].axes[0].set_xticks([-0.03, 0.0, 0.02, 0.05, 0.08])
 
     # save the figures
     claims = {RESIDUAL_FIGURE: Claim("Q1", RESIDUAL_QUANTITY, threshold=MAX_BAD_RATE_RISE)}
-    full_width = {f"{stem}-retention-by-build-and-source"}
+    full_width = {
+        "curate-losses-by-source",
+        "curate-retention-by-build-and-source",
+        f"{stem}-retention-by-build-and-source",
+    }
     written = []
     for name, figure in figures.items():
         path = figures_dir / f"{name}.svg"

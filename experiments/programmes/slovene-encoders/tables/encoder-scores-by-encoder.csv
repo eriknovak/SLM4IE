@@ -1,0 +1,6 @@
+encoder,origin,pretraining_text,pretraining_tokens_billion,ner_pooled_strict_f1,ner_pooled_strict_f1_sd,seeds,final_masked_token_loss,final_masked_token_loss_low,final_masked_token_loss_high
+SloBERTa,existing encoder,Slovene,,0.7271633282367559,0.007118733111115297,5,,,
+XLM-R base,existing encoder,100 languages,,0.7135868216236481,0.00433081914567236,3,,,
+mDeBERTa-v3 base,existing encoder,100 languages,,0.6725387915736369,0.0040031828124539115,3,,,
+mmBERT base,existing encoder,"over 1,800 languages",,0.6695838801655837,0.007481163132208285,3,,,
+ModernBERT-base pilot,pretrained in the project,the curated Slovene corpus,66.84,0.6862565829642322,0.028518029084159336,5,0.975,0.9698,0.9804

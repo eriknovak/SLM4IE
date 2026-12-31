@@ -33,8 +33,9 @@ sys.path.insert(0, str(TOOLS if (TOOLS / "create_assets.py").is_file() else EXPE
 from analysis_helpers import corpus_dataset_tables, training_settings  # noqa: E402
 from create_assets import FULL_WIDTH, ONE_COLUMN, Claim, save_figure, save_table  # noqa: E402
 from datachart.charts import LineChart  # noqa: E402
-from datachart.constants import SHOW_GRID  # noqa: E402
+from datachart.constants import LEGEND_LOCATION, SHOW_GRID  # noqa: E402
 from datachart.utils import Grid  # noqa: E402
+from datachart_themes.slm4ie import INK_MUTED, PALETTE  # noqa: E402
 
 # ===============================
 # Constants
@@ -197,7 +198,14 @@ def validation_figure(evals: list[dict[str, float | None]], bounds: dict[str, fl
             vspans=decay_span(bounds),
         ),
     ]
-    return Grid(charts, max_cols=2, title="Validation loss and accuracy", figsize=FULL_WIDTH, show_legend=True)
+    return Grid(
+        charts,
+        max_cols=2,
+        title="Validation loss and accuracy",
+        figsize=FULL_WIDTH,
+        show_legend=True,
+        legend={"location": LEGEND_LOCATION.OUTSIDE_BOTTOM},
+    )
 
 
 def zoom_figure(zoom: list[dict[str, float | None]], bounds: dict[str, float]) -> LineChart:
@@ -224,7 +232,7 @@ def zoom_figure(zoom: list[dict[str, float | None]], bounds: dict[str, float]) -
                 "xmin": bounds["fourth_pass"],
                 "xmax": bounds["decay"],
                 "label": "fourth pass, constant learning rate",
-                "style": {"plot_vspan_color": "#e8c37a", "plot_vspan_alpha": 0.25},
+                "style": {"plot_vspan_color": PALETTE[2], "plot_vspan_alpha": 0.25},
             },
             decay_span(bounds),
         ],
@@ -256,17 +264,23 @@ def dynamics_figure(train: list[dict[str, float | None]], bounds: dict[str, floa
         LineChart(
             [curve(train, "grad_norm"), curve(train, "grad_norm_max"), curve(train, "grad_norm", GRAD_SPIKE_RATIO)],
             subtitle=["bin mean", "bin maximum", f"spike threshold, {GRAD_SPIKE_RATIO:g} x bin mean"],
-            style=[None, None, {"plot_line_style": "--", "plot_line_color": "#888888"}],
+            style=[None, None, {"plot_line_style": "--", "plot_line_color": INK_MUTED}],
             scaley="log",
             title="Gradient norm",
             xlabel="Tokens seen (billions)",
             ylabel="L2 norm (unitless)",
             show_grid=SHOW_GRID.Y,
             vspans=decay_span(bounds),
-            show_legend=True,
         ),
     ]
-    return Grid(charts, max_cols=2, title="Training dynamics per 500 batches", figsize=FULL_WIDTH)
+    return Grid(
+        charts,
+        max_cols=2,
+        title="Training dynamics per 500 batches",
+        figsize=FULL_WIDTH,
+        show_legend=True,
+        legend={"location": LEGEND_LOCATION.OUTSIDE_BOTTOM, "ncols": 2},
+    )
 
 
 # ===============================
@@ -340,18 +354,18 @@ def main(args: argparse.Namespace) -> None:
     FIGURES.mkdir(exist_ok=True)
     bounds = schedule_bounds(config, manifest)
     save_figure(
-        validation_figure(read_rows("pilot-validation-loss-by-tokens.csv"), bounds),
+        lambda: validation_figure(read_rows("pilot-validation-loss-by-tokens.csv"), bounds),
         FIGURES / "pilot-validation-loss-by-tokens.svg",
         claim=Claim("Q1", "masked-token cross-entropy"),
         width="full-width",
     )
     save_figure(
-        zoom_figure(read_rows("pilot-validation-loss-zoom-by-tokens.csv"), bounds),
+        lambda: zoom_figure(read_rows("pilot-validation-loss-zoom-by-tokens.csv"), bounds),
         FIGURES / "pilot-validation-loss-zoom-by-tokens.svg",
         claim=Claim("Q1", "masked-token cross-entropy"),
     )
     save_figure(
-        dynamics_figure(read_rows("pilot-training-dynamics-by-tokens.csv"), bounds),
+        lambda: dynamics_figure(read_rows("pilot-training-dynamics-by-tokens.csv"), bounds),
         FIGURES / "pilot-training-dynamics-by-tokens.svg",
         claim=Claim("Q2", "gradient norm"),
         width="full-width",

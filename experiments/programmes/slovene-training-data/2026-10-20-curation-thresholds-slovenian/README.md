@@ -71,7 +71,7 @@ reproduce) is in [DESIGN.md](DESIGN.md).
 
 - **Summary**: The quality filter drops four in five of the medical source's documents, the largest loss of any source at any stage.
 - **Runs**: 6af9c1e7f8c942e08aeddef25666a9f2, the baseline rebuild under `slm4ie/data/curate`; `analysis.py` over its stage sentinels and the statistics stage.
-- **Result**: ![Where each source's converted documents went, stage by stage, in the baseline build; grey is what reaches the finished corpus. The quality filter (orange) is the largest loss on the medical source (povejmo_vemo_med, top row, 83%) and on the scientific theses (oss, 69%).](figures/curate-losses-by-source.svg)
+- **Result**: ![Where each source's converted documents went, stage by stage, in the baseline build; grey is what reaches the finished corpus. The quality filter (yellow) is the largest loss on the medical source (povejmo_vemo_med, top row, 83%) and on the scientific theses (oss, 69%).](figures/curate-losses-by-source.svg)
 - **Reading**: The quality filter is the largest single loss on the curated domain sources, so the medical and academic route is where retuning its floors can win back the most text.
 - **History**:
   - 2026-10-08 first result, from the baseline rebuild ([D5])

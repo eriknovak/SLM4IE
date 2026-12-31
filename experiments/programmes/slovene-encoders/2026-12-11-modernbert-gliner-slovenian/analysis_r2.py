@@ -302,7 +302,7 @@ def suk_difference_figure(rows: list[dict[str, Any]]) -> Any:
     margin = F1_POINTS * SUK_MARGIN
     return difference_forest(
         records,
-        title="ModernBERT pilot minus SloBERTa, SUK-trained",
+        title="Pilot minus SloBERTa, SUK-trained",
         xlabel="Test strict span F1 difference (points)",
         ylabel="Test set (SloBERTa's F1, points)",
         margin=margin,

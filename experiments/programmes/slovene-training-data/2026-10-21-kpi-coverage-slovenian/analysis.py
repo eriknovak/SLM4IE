@@ -51,6 +51,7 @@ from datachart.charts import BarChart, DumbbellChart
 from datachart.config import config as chart_theme
 from datachart.constants import AXIS_SCALE, BAR_MODE, LEGEND_LOCATION, LINE_STYLE, ORIENTATION, SORT
 from datachart.utils import Grid
+from datachart_themes.slm4ie import BASELINE, PALETTE
 
 from slm4ie.data.curate.lineage import read_sentinel
 from slm4ie.utils.config import load_yaml
@@ -59,7 +60,7 @@ from slm4ie.utils.config import load_yaml
 EXPERIMENTS = next(p for p in Path(__file__).resolve().parents if p.name == "experiments")
 TOOLS = EXPERIMENTS / "tools"
 sys.path.insert(0, str(TOOLS if (TOOLS / "create_assets.py").is_file() else EXPERIMENTS))
-from create_assets import ONE_COLUMN, Claim, save_figure, save_table  # noqa: E402
+from create_assets import FULL_WIDTH, ONE_COLUMN, Claim, save_figure, save_table  # noqa: E402
 
 # ===============================
 # Defaults
@@ -2314,6 +2315,11 @@ def draw_kpi_figure(kpi: list[dict[str, Any]]) -> None:
                 xmin=KPI_AXIS_MIN,
                 vlines={"x": 1, "label": "target", "style": {"plot_vline_style": LINE_STYLE.DASHED}},
                 texts=cited if build == cited_build else None,
+                style={
+                    "plot_dumbbell_start_color": BASELINE,
+                    "plot_dumbbell_end_color": PALETTE[4],
+                    "plot_dumbbell_connector_color": BASELINE,
+                },
                 # the grid draws the one legend; a subplot chart would draw none
                 show_legend=False,
             )
@@ -2420,10 +2426,10 @@ def draw_medical_sources_figure(by_source: list[dict[str, Any]]) -> None:
             show_legend=True,
             legend={"location": LEGEND_LOCATION.OUTSIDE_BOTTOM},
             xmin=0,
-            # one column: the source names with their kind leave a half column's bars too narrow
-            figsize=ONE_COLUMN,
+            figsize=FULL_WIDTH,
         ),
         FIGURES_DIR / "corpus-medical-documents-by-source.svg",
+        width="full-width",
     )
 
 
@@ -2487,11 +2493,12 @@ def draw_gold_figure(rows: list[dict[str, Any]]) -> None:
             xmin=0,
             style=[
                 {"plot_bar_color": chart_theme["muted_color"]},
-                {"plot_bar_color": chart_theme["plot_dumbbell_end_color"]},
+                {"plot_bar_color": PALETTE[4]},
             ],
-            figsize=ONE_COLUMN,
+            figsize=FULL_WIDTH,
         ),
         FIGURES_DIR / "dataset-gold-documents-by-domain.svg",
+        width="full-width",
     )
 
 

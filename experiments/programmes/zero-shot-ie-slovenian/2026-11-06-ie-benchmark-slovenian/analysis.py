@@ -198,8 +198,8 @@ BAND_NOTE_GAP_BILLION = 0.1
 BAND_AXIS_PAD_BILLION = 0.3
 # how far above the Claude line, in axes height, its name starts
 REFERENCE_NAME_RISE = 0.025
-# names of the muted models: a mid grey at 5.3:1 against white, over the muted markers
-MUTED_NAME_COLOR = "#6B6B6B"
+# names of the muted models: SLM4IE muted ink over the muted markers
+MUTED_NAME_COLOR = "#757575"
 # the speed figure's log axis: test windows per second, from 0.027 to 1.37
 SPEED_TICKS = (0.03, 0.1, 0.3, 1.0)
 SPEED_LIMITS = (0.02, 2.0)
@@ -209,14 +209,12 @@ PLATE_COLOR = "#FFFFFF"
 LABEL_HATCH = {"plot_bar_color": PLATE_COLOR, "plot_bar_hatch": "////"}
 # the other labels' segments are edged in the plate colour, so a thin gap parts them
 LABEL_GAP = {"plot_bar_edge_color": PLATE_COLOR}
-# the picked Claude model's grey-blue: its reference line, and the Claude points of the speed figure
-CLAUDE_COLOR = "#1F77B4"
+# the picked Claude model's SLM4IE brand blue: its reference line, and the Claude points of the speed figure
+CLAUDE_COLOR = "#1B4DAD"
 # the speed figure's key to its squares, in the empty lower right of the plot
 EAGER_NOTE = "squares: served in a slower mode to fit the GPU"
-# the picked Claude model's name on the speed figure: left of its point by this factor of the log axis,
-# its centre this much F1 above the top of the point's whisker
-CLAUDE_NAME_SHIFT = 1.15
-CLAUDE_NAME_RISE = 0.025
+# the picked Claude model's name on the speed figure: centred above the top of its whisker
+CLAUDE_NAME_RISE = 0.03
 
 
 # ===============================
@@ -1249,15 +1247,14 @@ def speed_figure(
             top = point["y"] + point["yerr"][1]
             claude_name = {
                 "text": f"{point.pop('label')}, {F1_POINTS * point['y']:.1f}",
-                "x": point["x"] / CLAUDE_NAME_SHIFT,
+                "x": point["x"],
                 "y": top + CLAUDE_NAME_RISE,
-                "target": (point["x"], point["y"]),
-                "style": {"plot_text_halign": "right", "plot_text_valign": "center"},
+                "style": {"plot_text_halign": "center", "plot_text_valign": "bottom"},
             }
     groups = [
         ([points[picked]] if picked in points else [], picked, "highlight", {}),
         (claude_points, "Claude models, one command-line call per window", None,
-         {"plot_scatter_marker": LINE_MARKER.TRIANGLE, "plot_scatter_color": CLAUDE_COLOR}),
+         {"plot_scatter_marker": LINE_MARKER.TRIANGLE, "plot_scatter_color": CLAUDE_COLOR, "plot_scatter_alpha": 0.7}),
         ([p for m, p in points.items() if m != picked and m not in eager], "other local models", "background", {}),
         ([p for m, p in points.items() if m != picked and m in eager], "local models, vllm eager mode",
          "background", {"plot_scatter_marker": LINE_MARKER.SQUARE}),
@@ -1294,6 +1291,7 @@ def speed_figure(
         **_f1_axis(),
     )
     _grey_muted_names(figure, {p["label"] for m, p in points.items() if m != picked})
+    figure.axes[0].tick_params(axis="x", which="minor", length=0)
     return figure
 
 
@@ -1493,7 +1491,8 @@ def test_f1_figure(rows: list[dict[str, Any]], picked: str | None) -> Any:
         groups = [
             ([points[picked]] if picked in points else [], picked, "highlight", marker),
             ([p for m, p in points.items() if m in claude], "Claude models", None,
-             {**marker, "plot_scatter_marker": LINE_MARKER.TRIANGLE, "plot_scatter_color": CLAUDE_COLOR}),
+             {**marker, "plot_scatter_marker": LINE_MARKER.TRIANGLE, "plot_scatter_color": CLAUDE_COLOR,
+              "plot_scatter_alpha": 0.7}),
             ([p for m, p in points.items() if m != picked and m not in claude], "other local models",
              "background", marker),
         ]  # fmt: skip
@@ -2078,7 +2077,10 @@ def build_scores() -> None:
                 arms=(local,) if any(row["variant"] == local for row in drawn) else (),
                 threshold=claude_f1,
             )
-            limit = {"x": GPU_MEMORY_GIB, "style": {"plot_vline_style": LINE_STYLE.DASHED}}
+            limit = {
+                "x": GPU_MEMORY_GIB,
+                "style": {"plot_vline_style": LINE_STYLE.DASHED, "plot_vline_color": MUTED_NAME_COLOR},
+            }
             gpu_note = {
                 "text": GPU_NOTE,
                 "x": GPU_MEMORY_GIB - GPU_NOTE_GAP_GIB,

@@ -48,7 +48,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Sequence, Set
 
 import numpy as np
-from datachart.charts import BumpChart, LineChart, ScatterChart
+from datachart.charts import BumpChart, LineChart
 from datachart.config import config as chart_config
 from datachart.constants import EMPHASIS, LEGEND_LOCATION, LINE_LABEL_POSITION, LINE_MARKER, LINE_STYLE, SHOW_GRID
 from datachart.utils import Grid
@@ -1459,12 +1459,12 @@ def _pair_label(row: dict[str, Any], tokenizers: int) -> str:
 
     # the readings on fewer tokenizers leave out the table-trained ones (D5, D10)
     if row["tokenizers"] < tokenizers:
-        label += f", without table-trained ({row['tokenizers']})"
+        label += f" ({row['tokenizers']})"
     return label
 
 
 def rank_agreement_figure(rows: list[dict[str, Any]]) -> Any:
-    """Draw each Kendall's tau with its interval against the two bars, the clause rows in ink.
+    """Draw each Kendall's tau with its interval against the two bars as a forest chart.
 
     Args:
         rows: The rows of `rank_agreement_rows`.
@@ -1472,33 +1472,36 @@ def rank_agreement_figure(rows: list[dict[str, Any]]) -> Any:
     Returns:
         The datachart figure.
     """
-    # one row per pair, top to bottom in table order; the clause rows form their own series
-    ordered = list(reversed(rows))
+    from datachart.charts import ForestChart
+
     tokenizers = max(row["tokenizers"] for row in rows)
-    series: list[list[dict[str, Any]]] = [[], []]
-    for index, row in enumerate(ordered):
-        point = {"x": row["tau"], "y": index, "xerr": [row["tau"] - row["ci_low"], row["ci_high"] - row["tau"]]}
-        series[0 if row["clause"] in CLAUSES else 1].append(point)
+    records = [
+        {
+            "label": _pair_label(row, tokenizers),
+            "estimate": row["tau"],
+            "low": row["ci_low"],
+            "high": row["ci_high"],
+            "emphasis": EMPHASIS.HIGHLIGHT if row["clause"] in CLAUSES else EMPHASIS.BACKGROUND,
+        }
+        for row in rows
+    ]
     bars = [
         {"x": H1_BAR, "label": f"H1 bar, {H1_BAR:g}", "style": {"plot_vline_style": LINE_STYLE.DASHED}},
         {"x": H2_BAR, "label": f"H2 bar, {H2_BAR:g}", "style": {"plot_vline_style": LINE_STYLE.DOTTED}},
     ]
-    return ScatterChart(
-        series,
-        subtitle=["clauses", "read beside the clauses"],
-        emphasis=[None, EMPHASIS.BACKGROUND],
-        style=[{"plot_scatter_color": chart_config.get("font_general_color")}, None],
-        show_yerr=False,
+    return ForestChart(
+        records,
         vlines=bars,
-        title="Rank agreement between rankings",
+        title="Rank agreement",
         xlabel="Kendall's τ over the tokenizers (rank correlation)",
         ylabel="Ranking pair",
-        yticks=list(range(len(ordered))),
-        yticklabels=[_pair_label(row, tokenizers) for row in ordered],
+        show_values=True,
+        values_title="τ [95% CI]",
+        value_format="{x:.2f}",
         figsize=FULL_WIDTH,
         show_grid=SHOW_GRID.X,
         show_legend=True,
-        legend={"location": LEGEND_LOCATION.OUTSIDE_BOTTOM, "ncols": len(bars) + 1},
+        legend={"location": LEGEND_LOCATION.OUTSIDE_BOTTOM, "ncols": len(bars)},
     )
 
 
@@ -1541,11 +1544,11 @@ def boundary_f1_figure(rows: list[dict[str, Any]], algorithms: list[str]) -> Any
         subtitle=[f"{ALGORITHM_LABELS[algorithm]} {size // 1000}k" for algorithm, size in tokenizers],
         style=styles,
         label_position=LINE_LABEL_POSITION.END,
-        title="Ranks under two golds",
+        title="Gold ranks",
         xlabel="Gold",
         ylabel="Rank by boundary F1 (1 = highest)",
         xticks=list(range(len(GOLD_RANKINGS))),
-        xticklabels=list(GOLD_RANKINGS),
+        xticklabels=[name.replace(" ", "\n") for name in GOLD_RANKINGS],
         figsize=HALF_TALL,
     )
 
@@ -1557,11 +1560,11 @@ def metric_label(metric: str) -> str:
         metric: A key of `METRIC_NAMES`.
 
     Returns:
-        The label, such as "Fertility (tokens per word, lower is better)" with a line break after the name.
+        The label, such as "Fertility (tokens per word, lower is better)" wrapped for panel height.
     """
     name, unit = METRIC_NAMES[metric]
     better = f"{METRIC_DIRECTIONS[metric]} is better"
-    return f"{name}\n({unit}, {better})" if unit else f"{name}\n({better})"
+    return f"{name}\n({unit})\n{better}" if unit else f"{name}\n({better})"
 
 
 def _shared_limits(curves: list[list[dict]]) -> dict[str, Any]:

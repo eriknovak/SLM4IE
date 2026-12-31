@@ -45,7 +45,7 @@ from slm4ie.utils.stats import cohen_kappa, wilson
 EXPERIMENTS = next(p for p in Path(__file__).resolve().parents if p.name == "experiments")
 TOOLS = EXPERIMENTS / "tools"
 sys.path.insert(0, str(TOOLS if (TOOLS / "create_assets.py").is_file() else EXPERIMENTS))
-from create_assets import HALF_TALL, ONE_COLUMN, Claim, save_figure, save_table  # noqa: E402  # path set above
+from create_assets import FULL_WIDTH, HALF_TALL, ONE_COLUMN, Claim, save_figure, save_table  # noqa: E402  # path set above
 
 # ===============================
 # Defaults
@@ -985,7 +985,8 @@ def draw_figures(
     import matplotlib.pyplot as plt
     from datachart.charts import BarChart, DumbbellChart, Heatmap
     from datachart.config import config
-    from datachart.constants import BAR_MODE, LEGEND_LOCATION, LINE_STYLE, ORIENTATION, VALUE_FORMAT
+    from datachart.constants import BAR_MODE, EMPHASIS, LEGEND_LOCATION, LINE_STYLE, ORIENTATION, VALUE_FORMAT
+    from datachart_themes.slm4ie import BASELINE, GRID, INK_MUTED, PALETTE, PANEL
     from matplotlib.ticker import StrMethodFormatter
 
     # fixed clip-path ids
@@ -1007,7 +1008,19 @@ def draw_figures(
     xmax = math.ceil(largest * 10 + 0.5) / 10
     figures["judge-rubric-drop-precision-by-stage"] = DumbbellChart(
         [
-            {"label": stage_name(row["stage"]), "start": row["residual_bad_rate"], "end": row["drop_precision"]}
+            {
+                "label": stage_name(row["stage"]),
+                "start": row["residual_bad_rate"],
+                "end": row["drop_precision"],
+                "start_err": (
+                    row["residual_bad_rate"] - row["residual_bad_rate_low"],
+                    row["residual_bad_rate_high"] - row["residual_bad_rate"],
+                ),
+                "end_err": (
+                    row["drop_precision"] - row["drop_precision_low"],
+                    row["drop_precision_high"] - row["drop_precision"],
+                ),
+            }
             for row in content_pooled
         ],
         title="Bad text dropped and kept",
@@ -1020,6 +1033,12 @@ def draw_figures(
         xmax=xmax,
         show_values=True,
         value_format=VALUE_FORMAT.PERCENT_INT,
+        style={
+            "plot_dumbbell_start_color": BASELINE,
+            "plot_dumbbell_end_color": PALETTE[4],
+            "plot_dumbbell_connector_color": BASELINE,
+            "plot_value_halo_width": 0,
+        },
         vlines=[
             {"x": PRECISION_BAR, "label": "refuted below 60%"},
             {"x": CONFIRM_BAR, "label": "confirmed from 80%", "style": {"plot_vline_style": LINE_STYLE.DASHED}},
@@ -1058,11 +1077,10 @@ def draw_figures(
         vmax=PERCENT,
         value_format=VALUE_FORMAT.INTEGER,
         show_values=True,
-        # every cell prints its value, so a colour scale adds nothing in a half-width figure
+        # every cell prints its value, so a colour scale adds nothing
         show_colorbar=False,
-        # four unrotated stage names crowd a half-width figure (FIG-006)
-        xtickrotate=45,
-        figsize=HALF_TALL,
+        xtickrotate=0,
+        figsize=FULL_WIDTH,
     )
 
     # the claimed outcome first, so every bar's "dropped better" share starts at zero
@@ -1074,10 +1092,10 @@ def draw_figures(
         "kept": "kept document better",
     }
     pairwise_colors = {
-        "dropped": config.get("plot_dumbbell_end_color"),
-        "tie": TIE_BAR_COLOR,
-        "orders_differ": ORDERS_DIFFER_BAR_COLOR,
-        "kept": NEUTRAL_BAR_COLOR,
+        "dropped": PALETTE[4],
+        "tie": PANEL,
+        "orders_differ": GRID,
+        "kept": BASELINE,
     }
     pooled_pairs = [row for row in reversed(pairwise) if row["source"] == "ALL"]
     figures["judge-pairwise-outcome-by-stage"] = BarChart(
@@ -1098,23 +1116,32 @@ def draw_figures(
     # the chart draws its first record at the bottom, so the smallest kept share lands on top
     parts = (*STAGES, "kept")
     by_kept = sorted(losses, key=lambda row: row["kept"], reverse=True)
-    figures["curate-losses-by-source"] = BarChart(
+    losses_fig = BarChart(
         [
             [{"label": row["source"] + (" *" if row["inflated_input"] else ""), "y": row[part]} for row in by_kept]
             for part in parts
         ],
-        title="Document losses per source",
-        subtitle=[f"dropped by {stage_name(stage)}" for stage in STAGES] + ["kept"],
-        xlabel="share of converted documents\n* of the language filter's output",
+        subtitle=[stage_name(stage) for stage in STAGES] + ["kept"],
+        xlabel="share of docs (* of language out)",
         ylabel="source",
         xmax=1.0,
         bar_mode=BAR_MODE.STACK,
         orientation=ORIENTATION.HORIZONTAL,
-        # the palette holds six colours, so the seventh part gets a neutral one
-        style=[None] * len(STAGES) + [{"plot_bar_color": NEUTRAL_BAR_COLOR}],
+        # move sentence_dedup off PALETTE[5] (ink) so it stays distinct from the ink bar border
+        style=[None] * (len(STAGES) - 1) + [{"plot_bar_color": INK_MUTED}, {"plot_bar_color": BASELINE}],
         figsize=HALF_TALL,
         **below(1),
     )
+    # center the title across the narrow half-column figure so long source names do not push it past the right edge
+    losses_fig.suptitle(
+        "Losses per source",
+        x=0.5,
+        ha="center",
+        fontsize=config["font_title_size"],
+        fontweight=config["font_title_weight"],
+        color=config["font_title_color"],
+    )
+    figures["curate-losses-by-source"] = losses_fig
 
     # H4 reads each domain source's largest loss to one stage against half its documents
     largest_losses = sorted(
@@ -1130,7 +1157,14 @@ def draw_figures(
         key=lambda row: row["largest_stage_loss"],
     )
     figures[LARGEST_LOSS_FIGURE] = BarChart(
-        [{"label": f"{row['source']} ({row['stage']})", "y": row["largest_stage_loss"]} for row in largest_losses],
+        [
+            {
+                "label": f"{row['source']} ({row['stage']})",
+                "y": row["largest_stage_loss"],
+                "emphasis": EMPHASIS.HIGHLIGHT if row["largest_stage_loss"] > LOSS_BAR else EMPHASIS.BACKGROUND,
+            }
+            for row in largest_losses
+        ],
         title="Largest loss to one stage",
         xlabel="share of converted documents",
         ylabel="domain source (stage)",
@@ -1140,6 +1174,7 @@ def draw_figures(
         xticks_format=VALUE_FORMAT.DECIMAL,
         value_format=VALUE_FORMAT.DECIMAL_2,
         vlines=[{"x": LOSS_BAR, "label": "half the documents"}],
+        style={"plot_value_halo_width": 0},
         figsize=ONE_COLUMN,
         **horizontal,
         **below(1),
@@ -1160,11 +1195,19 @@ def draw_figures(
         for stage, hours in corpus_hours.items()
     ]
     figures["curate-cpu-hours-by-stage"] = BarChart(
-        [{"label": row["stage"], "y": row["cpu_hours"]} for row in reversed(stage_hours)],
+        [
+            {
+                "label": row["stage"],
+                "y": row["cpu_hours"],
+                "emphasis": EMPHASIS.HIGHLIGHT if row["stage"] == "sentence dedup" else None,
+            }
+            for row in reversed(stage_hours)
+        ],
         title="CPU hours by stage",
         xlabel="CPU time (hours)",
         ylabel="stage",
         value_format=VALUE_FORMAT.DECIMAL,
+        style={"plot_value_halo_width": 0},
         figsize=ONE_COLUMN,
         **horizontal,
     )
@@ -1183,9 +1226,11 @@ def draw_figures(
         save_table([{column: row[column] for column in columns} for row in sources_of[name]], path)
         written.append(path)
 
+    full_width = {"judge-rubric-drop-precision-by-source"}
     for name, figure in figures.items():
         path = figures_dir / f"{name}.svg"
-        save_figure(figure, path, claim=FIGURE_CLAIMS.get(name))
+        width = "full-width" if name in full_width else "one-column"
+        save_figure(figure, path, claim=FIGURE_CLAIMS.get(name), width=width)
         written.append(path)
     return written
 

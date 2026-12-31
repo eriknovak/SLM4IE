@@ -43,7 +43,7 @@ z
      <g id="line2d_1">
       <path d="M 140.022761 167.62928 
 L 140.022761 22.550095 
-" clip-path="url(#p43bbbac9ef)" style="fill: none; stroke: #efefef; stroke-width: 0.5; stroke-linecap: square"/>
+" clip-path="url(#p43bbbac9ef)" style="fill: none; stroke: #efefef; stroke-width: 0.8; stroke-linecap: square"/>
      </g>
      <g id="line2d_2"/>
      <g id="text_1">
@@ -54,7 +54,7 @@ L 140.022761 22.550095
      <g id="line2d_3">
       <path d="M 168.781285 167.62928 
 L 168.781285 22.550095 
-" clip-path="url(#p43bbbac9ef)" style="fill: none; stroke: #efefef; stroke-width: 0.5; stroke-linecap: square"/>
+" clip-path="url(#p43bbbac9ef)" style="fill: none; stroke: #efefef; stroke-width: 0.8; stroke-linecap: square"/>
      </g>
      <g id="line2d_4"/>
      <g id="text_2">
@@ -65,7 +65,7 @@ L 168.781285 22.550095
      <g id="line2d_5">
       <path d="M 197.53981 167.62928 
 L 197.53981 22.550095 
-" clip-path="url(#p43bbbac9ef)" style="fill: none; stroke: #efefef; stroke-width: 0.5; stroke-linecap: square"/>
+" clip-path="url(#p43bbbac9ef)" style="fill: none; stroke: #efefef; stroke-width: 0.8; stroke-linecap: square"/>
      </g>
      <g id="line2d_6"/>
      <g id="text_3">
@@ -76,7 +76,7 @@ L 197.53981 22.550095
      <g id="line2d_7">
       <path d="M 226.298335 167.62928 
 L 226.298335 22.550095 
-" clip-path="url(#p43bbbac9ef)" style="fill: none; stroke: #efefef; stroke-width: 0.5; stroke-linecap: square"/>
+" clip-path="url(#p43bbbac9ef)" style="fill: none; stroke: #efefef; stroke-width: 0.8; stroke-linecap: square"/>
      </g>
      <g id="line2d_8"/>
      <g id="text_4">
@@ -87,7 +87,7 @@ L 226.298335 22.550095
      <g id="line2d_9">
       <path d="M 255.05686 167.62928 
 L 255.05686 22.550095 
-" clip-path="url(#p43bbbac9ef)" style="fill: none; stroke: #efefef; stroke-width: 0.5; stroke-linecap: square"/>
+" clip-path="url(#p43bbbac9ef)" style="fill: none; stroke: #efefef; stroke-width: 0.8; stroke-linecap: square"/>
      </g>
      <g id="line2d_10"/>
      <g id="text_5">
@@ -200,7 +200,7 @@ C 223.876149 93.530948 223.560051 94.294078 223.560051 95.089687
 C 223.560051 95.885297 223.876149 96.648427 224.43873 97.211008 
 C 225.001311 97.773589 225.764441 98.089687 226.560051 98.089687 
 z
-" clip-path="url(#p43bbbac9ef)" style="fill: #cfcfcf; fill-opacity: 0.5; stroke: #06102b; stroke-width: 0.5"/>
+" clip-path="url(#p43bbbac9ef)" style="fill: #cfcfcf; fill-opacity: 0.5; stroke: #06102b; stroke-opacity: 0.5; stroke-width: 0.375"/>
     <path d="M 180.36144 127.105524 
 C 181.15705 127.105524 181.92018 126.789426 182.482761 126.226845 
 C 183.045341 125.664264 183.36144 124.901134 183.36144 124.105524 
@@ -211,7 +211,7 @@ C 177.677539 122.546785 177.36144 123.309915 177.36144 124.105524
 C 177.36144 124.901134 177.677539 125.664264 178.24012 126.226845 
 C 178.802701 126.789426 179.565831 127.105524 180.36144 127.105524 
 z
-" clip-path="url(#p43bbbac9ef)" style="fill: #cfcfcf; fill-opacity: 0.5; stroke: #06102b; stroke-width: 0.5"/>
+" clip-path="url(#p43bbbac9ef)" style="fill: #cfcfcf; fill-opacity: 0.5; stroke: #06102b; stroke-opacity: 0.5; stroke-width: 0.375"/>
     <path d="M -426.027736 156.121361 
 C -425.232127 156.121361 -424.468996 155.805263 -423.906416 155.242682 
 C -423.343835 154.680101 -423.027736 153.916971 -423.027736 153.121361 
@@ -222,7 +222,7 @@ C -428.711637 151.562622 -429.027736 152.325752 -429.027736 153.121361
 C -429.027736 153.916971 -428.711637 154.680101 -428.149056 155.242682 
 C -427.586476 155.805263 -426.823345 156.121361 -426.027736 156.121361 
 z
-" clip-path="url(#p43bbbac9ef)" style="fill: #cfcfcf; fill-opacity: 0.5; stroke: #06102b; stroke-width: 0.5"/>
+" clip-path="url(#p43bbbac9ef)" style="fill: #cfcfcf; fill-opacity: 0.5; stroke: #06102b; stroke-opacity: 0.5; stroke-width: 0.375"/>
    </g>
    <g id="LineCollection_5">
     <path d="M 199.442976 66.07385 
@@ -246,7 +246,7 @@ L 0 -2
    </g>
    <g id="PathCollection_7">
     <defs>
-     <path id="me208eab490" d="M 0 3 
+     <path id="me581045935" d="M 0 3 
 C 0.795609 3 1.55874 2.683901 2.12132 2.12132 
 C 2.683901 1.55874 3 0.795609 3 0 
 C 3 -0.795609 2.683901 -1.55874 2.12132 -2.12132 
@@ -256,10 +256,10 @@ C -2.683901 -1.55874 -3 -0.795609 -3 0
 C -3 0.795609 -2.683901 1.55874 -2.12132 2.12132 
 C -1.55874 2.683901 -0.795609 3 0 3 
 z
-" style="stroke: #06102b"/>
+" style="stroke: #06102b; stroke-width: 0.5"/>
     </defs>
     <g clip-path="url(#p43bbbac9ef)">
-     <use xlink:href="#me208eab490" x="206.694026" y="66.07385" style="fill: #8096e8; stroke: #06102b"/>
+     <use xlink:href="#me581045935" x="206.694026" y="66.07385" style="fill: #8096e8; stroke: #06102b; stroke-width: 0.5"/>
     </g>
    </g>
    <g id="text_10">
@@ -301,7 +301,7 @@ Q 74.177115 191.17928 74.177115 193.27928
 L 74.177115 223.053342 
 Q 74.177115 225.153342 76.277115 225.153342 
 z
-" style="fill: #ffffff; opacity: 0.8; stroke: #cccccc; stroke-linejoin: miter"/>
+" style="fill: #ffffff; opacity: 0.8; stroke: #ffffff; stroke-linejoin: miter"/>
     </g>
     <g id="line2d_16">
      <path d="M 78.377115 199.682639 
@@ -309,7 +309,7 @@ L 99.377115 199.682639
 " style="fill: none; stroke: #06102b; stroke-opacity: 0.7; stroke-width: 0.8"/>
     </g>
     <g id="text_19">
-     <text style="font-size: 10.5px; font-family: 'Instrument Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start" x="107.777115" y="203.357639" transform="rotate(-0 107.777115 203.357639)">SloBERTa, SUK-trained</text>
+     <text style="font-size: 10.5px; font-family: 'Instrument Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #06102b" x="107.777115" y="203.357639" transform="rotate(-0 107.777115 203.357639)">SloBERTa, SUK-trained</text>
     </g>
     <g id="patch_5">
      <path d="M 78.377115 218.769671 
@@ -320,12 +320,17 @@ z
 " style="fill: #cfcfcf; opacity: 0.25"/>
     </g>
     <g id="text_20">
-     <text style="font-size: 10.5px; font-family: 'Instrument Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start" x="107.777115" y="218.769671" transform="rotate(-0 107.777115 218.769671)">equivalence margin for SUK (±2 points)</text>
+     <text style="font-size: 10.5px; font-family: 'Instrument Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #06102b" x="107.777115" y="218.769671" transform="rotate(-0 107.777115 218.769671)">equivalence margin for SUK (±2 points)</text>
     </g>
+   </g>
+   <g id="patch_6">
+    <path d="M 111.264236 167.62928 
+L 283.815385 167.62928 
+" style="fill: none; stroke: #cfcfcf; stroke-width: 0.8; stroke-linejoin: miter; stroke-linecap: square"/>
    </g>
   </g>
   <g id="text_21">
-   <text style="font-size: 14px; font-family: 'Instrument Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #06102b" x="111.264236" y="13.638052" transform="rotate(-0 111.264236 13.638052)">ModernBERT pilot minus SloBERTa, SUK-trained</text>
+   <text style="font-weight: 600; font-size: 14px; font-family: 'Instrument Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: start; fill: #06102b" x="111.264236" y="13.638052" transform="rotate(-0 111.264236 13.638052)">Pilot minus SloBERTa, SUK-trained</text>
   </g>
   <g id="text_22">
    <text style="font-size: 11px; font-family: 'Instrument Sans', 'Helvetica', 'Arial', sans-serif; text-anchor: middle" x="226.8" y="239.512104" transform="rotate(-0 226.8 239.512104)">Test strict span F1 difference (points)</text>

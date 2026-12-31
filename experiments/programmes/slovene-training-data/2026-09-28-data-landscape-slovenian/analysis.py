@@ -27,14 +27,14 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from datachart.charts import BarChart
+from datachart.charts import BarChart, ScatterChart
 from datachart.config import config as chart_theme
-from datachart.constants import AXIS_SCALE, BAR_MODE, EMPHASIS, LEGEND_LOCATION, ORIENTATION, SORT
+from datachart.constants import AXIS_SCALE, BAR_MODE, EMPHASIS, LEGEND_LOCATION, ORIENTATION, SHOW_GRID, SORT
 
 EXPERIMENTS = next(p for p in Path(__file__).resolve().parents if p.name == "experiments")
 TOOLS = EXPERIMENTS / "tools"
 sys.path.insert(0, str(TOOLS if (TOOLS / "create_assets.py").is_file() else EXPERIMENTS))
-from create_assets import ONE_COLUMN, Claim, save_figure, save_table  # noqa: E402  # path set above
+from create_assets import FULL_WIDTH, ONE_COLUMN, Claim, save_figure, save_table  # noqa: E402  # path set above
 
 from slm4ie.utils import mlflow as ml  # noqa: E402
 
@@ -841,10 +841,11 @@ def draw_native_share_figure(summary: list[dict[str, str]], rows: list[dict[str,
             legend={"location": LEGEND_LOCATION.OUTSIDE_TOP, "ncols": len(PROVENANCE_SERIES)},
             xmin=0,
             xmax=PERCENT,
-            figsize=ONE_COLUMN,
+            figsize=FULL_WIDTH,
         ),
         FIGURES_DIR / f"{NATIVE_SHARE_FIGURE}.svg",
         claim=NATIVE_SHARE_CLAIM,
+        width="full-width",
     )
 
 
@@ -870,33 +871,41 @@ def draw_clause_figure(clauses: list[dict[str, str]]) -> None:
     save_table(lines, TABLES_DIR / f"{CLAUSE_FIGURE}.csv")
 
     # filters loosen down each domain, so input order stays; the count rides in the row name, clear of the KPI line
-    bars = [
-        {
-            "label": f"{r['domain']}, {r['access_filter']} ({r['documents']:,})",
-            "y": r["documents"],
-            "emphasis": EMPHASIS.HIGHLIGHT if r["domain"] == "medicine" else None,
-        }
-        for r in reversed(lines)
-    ]
-    save_figure(
-        lambda: BarChart(
-            bars,
-            title="Native documents outside the registry",
+    ordered = list(reversed(lines))
+    labels = [f"{r['domain']}, {r['access_filter']} ({r['documents']:,})" for r in ordered]
+    medicine = [{"x": r["documents"], "y": i} for i, r in enumerate(ordered) if r["domain"] == "medicine"]
+    science = [{"x": r["documents"], "y": i} for i, r in enumerate(ordered) if r["domain"] != "medicine"]
+
+    def build_clause_chart() -> Any:
+        figure = ScatterChart(
+            [medicine, science],
+            subtitle=["medicine", "science"],
+            title="New native documents",
             xlabel="documents (count, log scale)",
             ylabel="domain, access filter",
-            orientation=ORIENTATION.HORIZONTAL,
             scalex=AXIS_SCALE.LOG,
             xmin=CLAUSE_AXIS_FLOOR,
             xmax=CLAUSE_AXIS_CEILING,
             # plain ticks: the default powers of ten render as glyph outlines
             xticks=CLAUSE_AXIS_TICKS,
             xticks_format="{x:,.0f}",
+            yticks=list(range(len(labels))),
+            yticklabels=labels,
+            ymin=-0.5,
+            ymax=len(labels) - 0.5,
             vlines={"x": KPI2_EXAMPLES, "label": f"KPI 2: {KPI2_EXAMPLES:,} documents"},
+            show_grid=SHOW_GRID.X,
             show_legend=True,
             legend={"location": LEGEND_LOCATION.UPPER_RIGHT},
-            style={"plot_bar_color": palette(NATIVE_COLOUR)},
+            emphasis=[EMPHASIS.HIGHLIGHT, EMPHASIS.BACKGROUND],
+            style=[{"plot_scatter_color": palette(NATIVE_COLOUR)}, None],
             figsize=ONE_COLUMN,
-        ),
+        )
+        figure.axes[0].tick_params(axis="x", which="minor", length=0)
+        return figure
+
+    save_figure(
+        build_clause_chart,
         FIGURES_DIR / f"{CLAUSE_FIGURE}.svg",
         claim=CLAUSE_CLAIM,
     )
@@ -964,7 +973,7 @@ def draw_provenance_figures(rows: list[dict[str, str]], systems: list[dict[str, 
         lambda: label_receded_bar(
             BarChart(
                 [{"label": s, "y": n, "emphasis": emphasis.get(s)} for s, n in per_system.items()],
-                title="Datasets involving machine translation",
+                title="Translation systems named",
                 xlabel="datasets naming the system (count)",
                 ylabel="translation system",
                 orientation=ORIENTATION.HORIZONTAL,

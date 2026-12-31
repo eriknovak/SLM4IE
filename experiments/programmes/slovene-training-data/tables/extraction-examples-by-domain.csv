@@ -1,0 +1,6 @@
+domain,has_target,native_datasets,native_documents,translated_or_generated_documents,largest_native_dataset,native_reaches_target
+science,yes,1,22950,133710,Terminology identification dataset KAS-term 1.0,yes
+medical,yes,1,84,440815,Slovenian Relation Extraction (clinical case reports),no
+wiki,no,2,35000,0,WikiANN (Slovenian NER),
+other,no,5,986,152971,CorefUD conversion of Slovene corpus for aspect-based sentiment analysis SentiCoref,
+forum,no,1,,0,,

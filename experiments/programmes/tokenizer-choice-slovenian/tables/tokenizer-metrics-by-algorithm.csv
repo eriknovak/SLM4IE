@@ -1,0 +1,7 @@
+algorithm,method,vocab_size,fertility,chars_per_token,renyi_efficiency,boundary_f1,boundary_f1_low,boundary_f1_high,morph_edit_distance,morph_consistency,train_hours,fertility_still_improving,boundary_f1_still_improving
+Unigram,SentencePiece unigram language model,128000,1.0998,4.9554,0.4397,0.2316,0.2265,0.2365,2.1504,0.6653,0.62,yes,yes
+MorphBPE,BPE trained without merges across morpheme boundaries,128000,1.3395,4.0686,0.4573,0.2099,0.2058,0.2141,2.1181,0.6196,31.12,yes,no
+WordPiece,BERT WordPiece,128000,1.0902,4.999,0.4412,0.1752,0.1701,0.1802,2.155,0.6898,0.03,yes,yes
+character BPE,BPE over characters,128000,1.0841,5.0271,0.4386,0.0895,0.0862,0.093,2.3133,0.6435,0.03,yes,no
+MorphPiece,byte-level BPE with a table of morpheme cuts,128000,1.5721,3.4667,0.3978,0.0804,0.0774,0.0838,2.6468,0.6495,0.09,yes,no
+BPE,byte-level BPE,128000,1.0957,4.9738,0.4416,0.0779,0.0746,0.0814,2.395,0.6609,0.04,yes,no

@@ -68,7 +68,7 @@ from datachart.config import config as chart_config  # noqa: E402
 from datachart.typings import ForestRecordAttrs, ForestStyleAttrs, LineRecordAttrs, VLineStyleAttrs  # noqa: E402
 from datachart.constants import LEGEND_LOCATION, LINE_STYLE, SHOW_GRID  # noqa: E402
 from datachart.utils import Grid  # noqa: E402
-from datachart_themes.slm4ie import PALETTE  # noqa: E402
+from datachart_themes.slm4ie import INK, INK_MUTED, PALETTE  # noqa: E402
 
 # ===============================
 # Constants
@@ -1500,7 +1500,7 @@ def validation_figure(rows: list[dict[str, str]]) -> Any:
             [float(r["tokens_b"]) for r in decay],
             [float(r["loss"]) for r in decay],
             linestyle="--",
-            color=PALETTE[1],
+            color=INK_MUTED,
             linewidth=1.6,
             label="Rebuilt corpus · learning rate decay" if first_decay else None,
         )
@@ -1516,6 +1516,8 @@ def validation_figure(rows: list[dict[str, str]]) -> Any:
             yerr=[[value - float(r["ci_low"])], [float(r["ci_high"]) - value]],
             fmt="s" if pilot else "o",
             markerfacecolor="none" if pilot else MODEL_COLORS[r["variant"]],
+            markeredgecolor=MODEL_COLORS[r["variant"]] if pilot else INK,
+            markeredgewidth=1.5 if pilot else 0.5,
             markersize=11 if pilot else 6,
             capsize=3,
             color=MODEL_COLORS[r["variant"]],
@@ -1553,10 +1555,27 @@ def dynamics_figure(rows: list[dict[str, str]]) -> Any:
                 scaley="log" if key == "norm" else "linear",
             )
         )
-    figure = Grid(charts, max_cols=2, title="Pretraining on the rebuilt corpus", figsize=FULL_WIDTH, show_legend=True)
+    figure = Grid(
+        charts,
+        max_cols=2,
+        title="Pretraining on the rebuilt corpus",
+        figsize=FULL_WIDTH,
+        show_legend=True,
+        legend={"location": LEGEND_LOCATION.OUTSIDE_BOTTOM, "ncols": 2},
+    )
     for row in rows:
         if row["after_warmup"] == "1" and row["norm_spike"] == "1":
-            figure.axes[1].plot(float(row["tokens_b"]), float(row["norm_max"]), "D", color=PALETTE[-1])
+            x, y = float(row["tokens_b"]), float(row["norm_max"])
+            figure.axes[1].plot(x, y, "D", color=PALETTE[-1])
+            figure.axes[1].annotate(
+                "spike",
+                xy=(x, y),
+                xytext=(6, 0),
+                textcoords="offset points",
+                va="center",
+                fontsize=chart_config.get("plot_text_size"),
+                color=INK,
+            )
     return figure
 
 
@@ -1574,7 +1593,7 @@ def slovene_figure() -> None:
             estimate=float(r["difference"]),
             low=float(r["ci_low"]),
             high=float(r["ci_high"]),
-            emphasis="highlight",
+            emphasis="background" if r["clause"] == "C8" else "highlight",
         )
         for r in rows
     ]
@@ -1604,7 +1623,8 @@ def slovene_figure() -> None:
             legend={"location": LEGEND_LOCATION.OUTSIDE_BOTTOM},
         ),
         RECORD_DIR / "figures" / "suk-f1-by-comparison.svg",
-        claim=Claim("C4", "Strict span F1"),
+        claim=Claim("C4", "Strict span F1", threshold=R2_MARGIN),
+        width="full-width",
     )
 
 
@@ -1626,7 +1646,7 @@ def prompt_figure() -> None:
             estimate=float(r["difference"]),
             low=float(r["ci_low"]),
             high=float(r["ci_high"]),
-            emphasis="highlight",
+            emphasis="highlight" if r["variant"] == "six-pass-suk" else "background",
         )
         for r in rows
     ]
@@ -1648,6 +1668,7 @@ def prompt_figure() -> None:
         ),
         RECORD_DIR / "figures" / "prompt-order-contrasts-by-condition.svg",
         claim=Claim("C9", "Shared-label F1"),
+        width="full-width",
     )
 
 
@@ -1661,7 +1682,7 @@ def figures(*, log: bool = False) -> None:
         with (TABLES / f"{name}.csv").open() as source:
             rows = list(csv.DictReader(source))
         path = RECORD_DIR / "figures" / f"{name}.svg"
-        save_figure(lambda build=build, rows=rows: build(rows), path, claim=claim)
+        save_figure(lambda build=build, rows=rows: build(rows), path, claim=claim, width="full-width")
         if log:
             from mlflow import MlflowClient
             from slm4ie.utils.mlflow import resolve_tracking_uri
