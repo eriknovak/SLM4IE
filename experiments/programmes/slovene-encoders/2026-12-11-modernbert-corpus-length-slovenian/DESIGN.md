@@ -168,7 +168,7 @@ answer and the findings are in [README.md](README.md).
 
 - **Round**: R3
 - **Input**: the forty saved Round 2 SUK-only models on ijs-black (`pilot-suk`, `pilot-length-suk`, `four-pass-suk`, `six-pass-suk`, seeds 1 through 10), the `ner/slavicner` test split (138 documents), the `ner/ssj500k` test split (88 documents), the `ner/suk` test split (442 documents), and each model's fixed Round 2 validation-picked threshold ([M6]).
-- **Output**: per model and prompt set, test predictions down to the 0.05 floor for SlavicNER, ssj500k and SUK, scored at fixed Round 2 thresholds, at 0.5 and at 0.05-floor recall for shared-label (`PER`, `LOC`, `ORG`) F1, dataset-matched per-label F1, full confusion matrices (including `unmatched`), per-seed collapse counts, and seed-paired within-checkpoint and between-checkpoint contrasts.
+- **Output**: per model and prompt set, test predictions down to the 0.05 floor for SlavicNER, ssj500k and SUK, scored at fixed Round 2 thresholds, at 0.5 and at 0.05-floor recall for shared-label (`PER`, `LOC`, `ORG`) F1, dataset-matched per-label F1, full confusion matrices (including `unmatched`), per-seed collapse counts, and comparisons within and across checkpoints.
 - **How**:
   1. Match the forty saved models to `tables/suk-f1-by-run.csv` by source run, checkpoint and seed.
   2. Run each model with both Slovene label sets in both orders. Require identical spans and scores to Round 2 with each dataset’s original prompt.
@@ -179,6 +179,7 @@ answer and the findings are in [README.md](README.md).
   3. Filter gold and predictions to people, locations and organizations for shared-label F1. Retain all labels for exact-boundary confusions. Divide wrong labels by all gold spans of each type. Count collapse only when both location and organization rates exceed 50%. Report unmatched spans separately.
   4. Report seed means, medians, quartiles and ranges. Resample documents jointly across conditions, pairing seeds within each checkpoint and drawing each checkpoint’s seeds independently across checkpoints and for the pilot seed halves. Compare orders within each inventory and inventories within each order.
   5. Compare the six-pass model against the original pilot for each error rate across four SlavicNER prompts at Round 2 thresholds. Apply the first Holm cutoff to these eight comparisons (99.375% intervals). Other intervals are exploratory (95%).
+  6. Check sensitivity to the preregistered pairing of seeds across checkpoints. The final analysis relaxed this assumption because equal seed numbers alone do not establish matched runs. Both analyses paired documents across conditions and seeds within checkpoints. [F8] reports the one primary comparison whose interval changed from excluding zero to including it.
 - **Code**: `train_gliner.py` (`repredict`) calling `repredict`, `predict_entries`, `predict_entry` and `entry_label_strings` in `slm4ie/evaluation/gliner_training.py`; Round 3 tables and figure in `analysis.py`.
 - **Settings**: `repredictions` (source round `R2`, `training_data: suk`, `entries: [ner/slavicner, ner/ssj500k, ner/suk]`, `splits: [test]`, and ordered `prompt_labels` for `suk-prompt`, `slavicner-aligned`, `suk-swapped` and `slavicner-prompt`) in `configs/train-backbone.yaml`.
 
