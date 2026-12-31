@@ -1055,19 +1055,23 @@ wheels = [
 
 [[package]]
 name = "datachart"
-version = "1.2.0"
-source = { git = "https://github.com/eriknovak/datachart.git?branch=main#f62680af4b35755ac0b3c733d357b24c106b52e7" }
+version = "1.3.0"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "matplotlib" },
     { name = "numpy" },
     { name = "pypalettes" },
     { name = "scipy" },
 ]
+sdist = { url = "https://files.pythonhosted.org/packages/f7/40/1dd39066f6b541ac9359053a93600cba62e1458c76f60c6481e21fee74d9/datachart-1.3.0.tar.gz", hash = "sha256:da5412622d78667fe187b94f43f0d34656fb12c9e275951e085a830a4bce74ad", size = 728368, upload-time = "2026-12-18T21:14:15.663Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fd/56/8a649ef767fa6f24cc56ae5f5fd360f439a143044893a7e273120a6b2288/datachart-1.3.0-py3-none-any.whl", hash = "sha256:c85e3d23752a9e86c6b895d3e34b5ed90cadfaa0fc27b0ed36bcf244923e027e", size = 515381, upload-time = "2026-12-18T21:14:14.213Z" },
+]
 
 [[package]]
 name = "datachart-themes"
 version = "0.1.0"
-source = { git = "https://github.com/eriknovak/datachart-themes.git?branch=main#dc9548024492c27c3bd64533ae2ecf3e8269f387" }
+source = { git = "https://github.com/eriknovak/datachart-themes.git?branch=main#f501e63c9c37b04a6e08f0193eecd5ae8d0d0294" }
 dependencies = [
     { name = "datachart" },
 ]
@@ -4348,7 +4352,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 analysis = [
-    { name = "datachart", git = "https://github.com/eriknovak/datachart.git?branch=main" },
+    { name = "datachart", specifier = ">=1.3.0" },
     { name = "datachart-themes", git = "https://github.com/eriknovak/datachart-themes.git?branch=main" },
     { name = "marimo", specifier = ">=0.24.2" },
     { name = "mlflow", specifier = ">=3.13.0" },
