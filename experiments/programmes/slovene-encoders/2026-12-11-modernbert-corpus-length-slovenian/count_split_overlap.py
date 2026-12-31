@@ -6,9 +6,10 @@ One subcommand per check:
   split, matched by document id (D4); expected 0, since the split hashes the document id with the
   same seed and share.
 - `test`: NER test documents whose text the pilot's or the new corpus's training split holds word
-  for word (C1, C3): a test document counts when any 32-token window of its text, tokenized as
-  the corpus was, appears in a training sample. A byte-level BPE tokenizer encodes each
-  space-led word the same way wherever it stands, so a shared run of words is a shared run of ids.
+  for word (C1, C3, M6): a test document counts when any 16-token alphanumeric window of its text,
+  tokenized as the corpus was with punctuation tokens dropped, appears in a training sample. A
+  byte-level BPE tokenizer encodes each space-led word the same way wherever it stands, so a shared
+  run of words is a shared run of ids.
 
 The pretokenized corpora are read through their parquet copies, whose `id` column holds each
 sample's `<source>:<document>#<chunk>` and whose `input_ids` hold its tokens. Each subcommand
@@ -17,9 +18,11 @@ writes one table to this record's tables/.
 Args:
     validation --pilot DIR  the pilot's pretokenized corpus (default: pretokenized/sentence-dedup/bpe-32000-modernbert-1024)
     validation --new DIR    the new pretokenized corpus (default: pretokenized/sentence-dedup-looser/bpe-32000-modernbert-1024)
+    validation --reverse    check pilot validation documents against rebuilt training
     test --pilot DIR        as above
     test --new DIR          as above
     test --max-workers N    files scanned in parallel; 0 sizes the pool by memory (default: 0)
+    test --save-ids         save matched test document ids locally for the unshared sensitivity check
 
 Example:
     uv run --group pretokenize python \
@@ -175,7 +178,6 @@ def window_hashes(ids: np.ndarray) -> np.ndarray:
     if count <= 0:
         return np.empty(0, dtype=np.uint64)
     values = ids.astype(np.uint64)
-    hashes = np.zeros(count, dtype=np.uint64)
     with np.errstate(over="ignore"):
         if WINDOW == 16:
             b1 = HASH_BASE
@@ -186,6 +188,7 @@ def window_hashes(ids: np.ndarray) -> np.ndarray:
             h4 = h2[:-2] * b2 + h2[2:]
             h8 = h4[:-4] * b4 + h4[4:]
             return h8[:-8] * b8 + h8[8:]
+        hashes = np.zeros(count, dtype=np.uint64)
         for offset in range(WINDOW):
             hashes = hashes * HASH_BASE + values[offset : offset + count]
     return hashes
@@ -287,6 +290,7 @@ def count_test_overlap(
         shared = {document for hits in results.values() for value in hits for document in owners[value]}
         if save_ids:
             target = DATA / "experiments" / "modernbert-corpus-length-slovenian" / "interim"
+            target.mkdir(parents=True, exist_ok=True)
             (target / f"overlap-{name}.json").write_text(json.dumps(sorted(shared)), encoding="utf-8")
         for entry in TEST_ENTRIES:
             documents = [document for document, owner in entry_of.items() if owner == entry]
@@ -318,8 +322,12 @@ def get_args() -> argparse.Namespace:
         command.add_argument("--pilot", type=Path, default=PILOT_CORPUS, help="the pilot's pretokenized corpus")
         command.add_argument("--new", type=Path, default=NEW_CORPUS, help="the new pretokenized corpus")
     commands.choices["test"].add_argument("--max-workers", type=int, default=0, help="files scanned in parallel")
-    commands.choices["test"].add_argument("--save-ids", action="store_true")
-    commands.choices["validation"].add_argument("--reverse", action="store_true")
+    commands.choices["test"].add_argument(
+        "--save-ids", action="store_true", help="save matched document ids for the sensitivity check"
+    )
+    commands.choices["validation"].add_argument(
+        "--reverse", action="store_true", help="check pilot validation documents against rebuilt training"
+    )
     return parser.parse_args()
 
 

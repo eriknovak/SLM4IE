@@ -1222,7 +1222,15 @@ def sweep(
     data_dir: Path,
     backbones: list[str],
 ) -> None:
-    """Rank encoder rates for each checkpoint using seed zero and validation data alone."""
+    """Rank encoder rates for each checkpoint using seed zero and validation data alone.
+
+    Args:
+        experiment: The experiment the sweep runs belong to.
+        config: The experiment config with the `suk` block merged over it.
+        config_path: Where the config was read from.
+        data_dir: The experiment's data folder.
+        backbones: Backbone keys to sweep.
+    """
     # share the training and validation inputs across rates
     records = training_records(config, data_dir, SUK)
     validation = pooled_validation(config)
@@ -1278,7 +1286,7 @@ def train(
         data_dir: The experiment's data folder; models go to `final/models/<run name>-<tier>/`.
         backbones: Backbone keys to train.
         seeds: Training seeds.
-        training_data: `pile-ner`, or `pile-ner+suk` for the second comparison.
+        training_data: `pile-ner`, `pile-ner+suk`, or `suk` (Slovene-only R2 training).
         tier: The run tier tag; a run trains from the study of the same tier.
         worker: This worker's index and the worker count.
 
@@ -1528,7 +1536,7 @@ def run(
 
     Args:
         experiment: The experiment the runs belong to.
-        command: `smoke`, `search`, `train`, `repredict` or `score-released`.
+        command: `smoke`, `sweep`, `search`, `train`, `repredict` or `score-released`.
         config_path: The experiment config; the experiment's own when omitted.
         data_dir: The experiment's data folder; the experiment's own when omitted.
         backbones: Backbone keys; when omitted, the config's smoke list for `smoke`, the backbones without
@@ -1536,8 +1544,10 @@ def run(
         gpus: Comma-separated GPU ids, one worker per GPU.
         worker_command: The command each worker runs; required with several GPUs.
         tier: `scratch` for a test run, `tracked` for a run a conclusion cites.
-        seed_set: A seed list of the config for `train`; `compared` for `pile-ner+suk`, `default` otherwise.
-        training_data: `pile-ner`, or `pile-ner+suk` for `train` with the SUK training split added.
+        seed_set: A seed list of the config for `train`; `compared` for `pile-ner+suk`, `r2` for `suk`,
+            `default` otherwise.
+        training_data: `pile-ner`, `pile-ner+suk`, or `suk` (excluded from `TRAINING_DATA` because older
+            scripts pass `TRAINING_DATA` to CLI choices and `run` gates `suk` to Round 2).
         prediction_set: The config's re-prediction set `repredict` runs.
 
     Returns:

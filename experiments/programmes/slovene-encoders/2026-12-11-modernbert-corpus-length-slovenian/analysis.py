@@ -125,11 +125,23 @@ R2_PAIRS = (
     ("C7", "four-pass-suk", "pilot-length-suk"),
     ("C8", "pilot-suk", "pilot-suk"),
 )
+R1_BACKBONE_COMMIT = "9a401674b9f04aa475d15f4ce65703dba21ac98c"
+R1_PRETRAIN_COMMIT = "720e32a"
+R2_SWEEP_COMMIT = "a81d00c4778ba2d004e41b9114a5713804ed6fae"
+R2_WARMUP_LOG_STEP = 250
 R2_MARGIN = 1.0
-TRACKED = "tags.tier = 'tracked' and tags.type = 'baseline' and tags.round = 'R1' and attributes.status = 'FINISHED'"
+BOOTSTRAP_SEED = 17
+BOOTSTRAP_RESAMPLES = 1000
+LOSS_SPIKE_DELTA = 0.5
+NORM_SPIKE_RATIO = 3
+PILOT_TOKENS = 66_839_400_000
+TRACKED_TEMPLATE = (
+    "tags.tier = 'tracked' and tags.type = 'baseline' and tags.round = '{round}' and attributes.status = 'FINISHED'"
+    " and tags.branch = '{branch}' and tags.base_commit = '{commit}'"
+)
 # detached training snapshots recorded HEAD as the branch
-BACKBONES = TRACKED + " and tags.branch = 'HEAD' and tags.base_commit = '9a401674b9f04aa475d15f4ce65703dba21ac98c'"
-PRETRAINING = TRACKED + f" and tags.branch = 'exp/{EXPERIMENT.slug}' and tags.base_commit = '720e32a'"
+BACKBONES = TRACKED_TEMPLATE.format(round="R1", branch="HEAD", commit=R1_BACKBONE_COMMIT)
+PRETRAINING = TRACKED_TEMPLATE.format(round="R1", branch=f"exp/{EXPERIMENT.slug}", commit=R1_PRETRAIN_COMMIT)
 VALIDATION = EXPERIMENT.data_dir / "interim" / "validation-20261229"
 PILOT_RUN = "0e0b096cf1524a028905c8c2d1085f45"
 BIN_SIZE = 500
@@ -242,7 +254,7 @@ def scored_runs(
     query = CALIBRATION_RUNS if calibration else BACKBONES
     variants = (CALIBRATED, CALIBRATION_REFERENCE) if calibration else VARIANTS
     if slovene:
-        query = TRACKED.replace("'R1'", "'R2'") + f" and tags.branch = 'HEAD' and tags.base_commit = '{R2_COMMIT}'"
+        query = TRACKED_TEMPLATE.format(round="R2", branch="HEAD", commit=R2_COMMIT)
         variants = R2_VARIANTS
     found = find_runs(EXPERIMENT.mlflow_experiment, query)
     scored_entries = entries or pooled
@@ -265,8 +277,9 @@ def scored_runs(
             if history:
                 train_loss_last20 = mean(p.value for p in history[-LOSS_TAIL_STEPS:])
                 train_loss_final = history[-1].value
-                after_warmup = [p.value for p in history if p.step > 250]
-                train_loss_max_after_warmup = max(after_warmup) if after_warmup else None
+                if slovene:
+                    after_warmup = [p.value for p in history if p.step > R2_WARMUP_LOG_STEP]
+                    train_loss_max_after_warmup = max(after_warmup) if after_warmup else None
         groups[variant].append(
             {
                 "run_id": run.info.run_id,
@@ -294,7 +307,7 @@ def margin_tables(groups: dict[str, list[dict[str, Any]]], pooled: list[str]) ->
     """Write the calibration runs' scores and the margin their paired interval sets.
 
     Args:
-        groups: The calibration runs per checkpoint, from `calibration_runs`.
+        groups: The calibration runs per checkpoint, from `scored_runs`.
         pooled: The datasets pooled for the comparison.
 
     Returns:
@@ -646,7 +659,7 @@ def sweep_table() -> None:
     found = find_runs(
         EXPERIMENT.mlflow_experiment,
         "tags.round = 'R2' and tags.type = 'tuning' and attributes.status = 'FINISHED' and tags.tier = 'scratch' "
-        "and tags.base_commit = 'a81d00c4778ba2d004e41b9114a5713804ed6fae'",
+        f"and tags.base_commit = '{R2_SWEEP_COMMIT}'",
     )
     order = {name: i for i, name in enumerate(R2_VARIANTS)}
     rows = []
@@ -779,8 +792,9 @@ def slovene_tables(*, sensitivity: bool) -> None:
     save_table(comparisons, TABLES / "suk-f1-by-comparison.csv")
 
     # replace only this round's readings and audit checks
+    r2_clauses = {row[0] for row in R2_PAIRS}
     with (TABLES / "clause-readings.csv").open() as source:
-        previous = [r for r in csv.DictReader(source) if r["clause"] in {"C1", "C2", "C3"}]
+        previous = [r for r in csv.DictReader(source) if r["clause"] not in r2_clauses]
     readings = [
         dict(
             clause=r["clause"],
@@ -820,18 +834,23 @@ def slovene_tables(*, sensitivity: bool) -> None:
     save_table(audit, TABLES / "audit-count-by-check.csv")
 
 
-def document_loss(rows: list[dict[str, str]]) -> dict[str, Any]:
-    """Resample documents within a source using the validation scorer's seed and masking counts."""
-    # aggregate chunks before resampling
+def _document_loss_totals(rows: list[dict[str, str]]) -> dict[str, list[float]]:
+    """Aggregate masked-token counts and summed cross-entropy per document."""
     totals: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0])
     for row in rows:
         pair = totals[row["document"]]
         pair[0] += int(row["masked_tokens"])
         pair[1] += float(row["loss_sum"])
+    return totals
+
+
+def document_loss(rows: list[dict[str, str]]) -> dict[str, Any]:
+    """Resample documents within a source using the validation scorer's seed and masking counts."""
+    totals = _document_loss_totals(rows)
     counts, sums = np.array([totals[key] for key in sorted(totals)]).T
 
     # match the exported scorer, weighting each draw by its masked tokens
-    draws = np.random.default_rng(17).integers(0, len(counts), size=(1000, len(counts)))
+    draws = np.random.default_rng(BOOTSTRAP_SEED).integers(0, len(counts), size=(BOOTSTRAP_RESAMPLES, len(counts)))
     means = sums[draws].sum(axis=1) / counts[draws].sum(axis=1)
     return dict(
         documents=len(counts),
@@ -858,20 +877,13 @@ def paired_loss_difference(
     samples_a: list[dict[str, str]], samples_b: list[dict[str, str]]
 ) -> tuple[float, float, float]:
     """Bootstrap the paired document-level loss difference of checkpoint A minus checkpoint B."""
-    totals = []
-    for samples in (samples_a, samples_b):
-        doc_totals: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0])
-        for row in samples:
-            pair = doc_totals[row["document"]]
-            pair[0] += int(row["masked_tokens"])
-            pair[1] += float(row["loss_sum"])
-        totals.append(doc_totals)
+    totals = [_document_loss_totals(samples) for samples in (samples_a, samples_b)]
     if totals[0].keys() != totals[1].keys():
         raise ValueError("Paired validation requires identical document sets")
     docs = sorted(totals[0])
     counts_a, sums_a = np.array([totals[0][d] for d in docs]).T
     counts_b, sums_b = np.array([totals[1][d] for d in docs]).T
-    draws = np.random.default_rng(17).integers(0, len(docs), size=(1000, len(docs)))
+    draws = np.random.default_rng(BOOTSTRAP_SEED).integers(0, len(docs), size=(BOOTSTRAP_RESAMPLES, len(docs)))
     diffs = sums_a[draws].sum(axis=1) / counts_a[draws].sum(axis=1) - sums_b[draws].sum(axis=1) / counts_b[draws].sum(
         axis=1
     )
@@ -976,8 +988,8 @@ def training_bins(
                 norm=mean(norms) if observed else None,
                 norm_max=max(norms) if observed else None,
                 norm_min=min(norms) if observed else None,
-                loss_spike=int(max(losses) - mean(losses) > 0.5) if complete else None,
-                norm_spike=int(max(norms) > 3 * mean(norms)) if observed else None,
+                loss_spike=int(max(losses) - mean(losses) > LOSS_SPIKE_DELTA) if complete else None,
+                norm_spike=int(max(norms) > NORM_SPIKE_RATIO * mean(norms)) if observed else None,
                 run_id=run_id,
             )
         )
@@ -995,7 +1007,7 @@ def training_tables() -> None:
         raise ValueError("Expected one pretraining history per rebuilt checkpoint")
     bins = []
     stability = []
-    pilot_rows, pilot_samples = export_rows("pilot", 66_839_400_000, PILOT_RUN)
+    pilot_rows, pilot_samples = export_rows("pilot", PILOT_TOKENS, PILOT_RUN)
     exports = list(pilot_rows)
     samples_by_variant = {"pilot": pilot_samples}
     curve = []
@@ -1024,9 +1036,6 @@ def training_tables() -> None:
         throughputs = [
             val for step, val in histories["throughput/tokens_per_sec"].items() if tokens.get(step, 0) >= WARMUP
         ]
-        wall_h = (
-            (run.info.end_time - run.info.start_time) / 3_600_000 if run.info.end_time and run.info.start_time else None
-        )
         stability.append(
             dict(
                 variant=variant,
@@ -1049,7 +1058,6 @@ def training_tables() -> None:
                 norm_min=min(after),
                 norm_max=max(after),
                 throughput_tokens_per_s=mean(throughputs) if throughputs else None,
-                wall_hours=wall_h,
                 run_id=run_id,
             )
         )
@@ -1203,7 +1211,7 @@ def prompt_runs() -> dict:
     with (TABLES / "suk-f1-by-run.csv").open() as source:
         models = {r["run_id"]: r for r in csv.DictReader(source)}
     expected = {(variant, seed, prompt) for variant in R2_VARIANTS for seed in range(1, 11) for prompt in PROMPTS}
-    query = TRACKED.replace("'R1'", "'R3'") + f" and tags.branch = 'HEAD' and tags.base_commit = '{R3_COMMIT}'"
+    query = TRACKED_TEMPLATE.format(round="R3", branch="HEAD", commit=R3_COMMIT)
     runs = {}
     for run in find_runs(EXPERIMENT.mlflow_experiment, query):
         tags = run.data.tags
@@ -1221,7 +1229,9 @@ def prompt_runs() -> dict:
 def prompt_rates(counts: np.ndarray) -> np.ndarray:
     """Return shared F1 and recall, then wrong-label percentages for locations and organizations."""
     hits, predicted, gold, loc, locations, org, organizations = np.moveaxis(counts, -1, 0)
-    return 100 * np.stack((2 * hits / (predicted + gold), hits / gold, loc / locations, org / organizations), axis=-1)
+    pairs = ((2 * hits, predicted + gold), (hits, gold), (loc, locations), (org, organizations))
+    ratios = [np.divide(num, denom, out=np.zeros_like(num, dtype=float), where=denom > 0) for num, denom in pairs]
+    return 100 * np.stack(ratios, axis=-1)
 
 
 def spread(values: list[float], name: str) -> dict:
@@ -1320,7 +1330,7 @@ def prompt_tables() -> None:
                         )
                     )
         print(f"Scored {dataset} across {len(groups)} conditions", flush=True)
-        contrasts.extend(prompt_contrasts(dataset, groups))
+        contrasts.extend(prompt_contrasts(dataset, {key: [item[3] for item in group] for key, group in groups.items()}))
 
     # refresh only the round three audit
     with (TABLES / "audit-count-by-check.csv").open() as source:
@@ -1375,25 +1385,31 @@ def prompt_readings() -> None:
     save_table(rows, path)
 
 
-def prompt_contrasts(dataset: str, groups: dict) -> list[dict]:
-    """Resample documents jointly, pairing seed draws except for the disjoint pilot halves."""
+def prompt_contrasts(dataset: str, groups: dict[tuple[str, str, str], list[np.ndarray]]) -> list[dict]:
+    """Resample documents jointly, pairing seeds within a checkpoint and drawing independently across checkpoints."""
+    sample = next(iter(groups.values()))
+    n_seeds = len(sample)
+    if n_seeds % 2:
+        raise ValueError(f"Split-half pilot control requires an even number of seeds, got {n_seeds}")
+    half = n_seeds // 2
+    size, n_metrics = sample[0].shape
     rng = np.random.default_rng(SEED)
-    size = len(next(iter(groups.values()))[0][3])
     weights = rng.multinomial(size, np.full(size, 1 / size), size=N_RESAMPLES).astype(float)
-    paired = rng.integers(10, size=(N_RESAMPLES, 10))
-    halves = rng.integers(5, size=(2, N_RESAMPLES, 5))
+    paired = rng.integers(n_seeds, size=(N_RESAMPLES, n_seeds))
+    halves = rng.integers(half, size=(2, N_RESAMPLES, half))
+    independent = rng.integers(n_seeds, size=(2, N_RESAMPLES, n_seeds))
     indices = np.arange(N_RESAMPLES)[:, None]
     rows = []
     for rule in ("validation", "fixed", "floor"):
-        # each resampled document contributes its seven counts to every seed
+        # each resampled document contributes its counts to every seed
         points, draws = {}, {}
         for (threshold, variant, prompt), group in groups.items():
             if threshold != rule:
                 continue
-            matrix = np.stack([item[3] for item in group], axis=1)
+            matrix = np.stack(group, axis=1)
             totals = weights @ matrix.reshape(size, -1)
             points[variant, prompt] = prompt_rates(matrix.sum(axis=0))
-            draws[variant, prompt] = prompt_rates(totals.reshape(N_RESAMPLES, 10, 7))
+            draws[variant, prompt] = prompt_rates(totals.reshape(N_RESAMPLES, n_seeds, n_metrics))
 
         comparisons = []
         for variant in R2_VARIANTS:
@@ -1411,11 +1427,16 @@ def prompt_contrasts(dataset: str, groups: dict) -> list[dict]:
         for kind, variant, prompt, reference, baseline in comparisons:
             left, right = (variant, prompt), (reference, baseline)
             if left == right:
-                estimate = points[left][5:].mean(axis=0) - points[right][:5].mean(axis=0)
-                samples = (draws[left][indices, 5 + halves[0]] - draws[right][indices, halves[1]]).mean(axis=1)
-            else:
+                estimate = points[left][half:].mean(axis=0) - points[right][:half].mean(axis=0)
+                samples = (draws[left][indices, half + halves[0]] - draws[right][indices, halves[1]]).mean(axis=1)
+            elif variant == reference:
                 estimate = (points[left] - points[right]).mean(axis=0)
                 samples = (draws[left] - draws[right])[indices, paired].mean(axis=1)
+            else:
+                estimate = points[left].mean(axis=0) - points[right].mean(axis=0)
+                samples = draws[left][indices, independent[0]].mean(axis=1) - draws[right][
+                    indices, independent[1]
+                ].mean(axis=1)
             for i, metric in enumerate(PROMPT_METRICS):
                 primary = (
                     dataset == "slavicner"
@@ -1565,8 +1586,12 @@ def slovene_figure() -> None:
             title="Entity recognition after Slovene fine-tuning",
             xlabel="Pooled test strict span F1 difference (points)",
             ylabel="Comparison",
-            vspans={"xmin": -1.0, "xmax": 1.0, "label": "Equivalence margin (±1 point)"},
-            vlines=[{"x": 0.0, "label": "No difference"}, {"x": -1.0, "style": bound}, {"x": 1.0, "style": bound}],
+            vspans={"xmin": -R2_MARGIN, "xmax": R2_MARGIN, "label": "Equivalence margin (±1 point)"},
+            vlines=[
+                {"x": 0.0, "label": "No difference"},
+                {"x": -R2_MARGIN, "style": bound},
+                {"x": R2_MARGIN, "style": bound},
+            ],
             show_values=True,
             values_title="Difference [95% interval]",
             value_format="{x:.2f}",

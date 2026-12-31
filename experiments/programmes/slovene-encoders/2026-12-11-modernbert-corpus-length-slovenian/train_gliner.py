@@ -18,7 +18,12 @@ backbones and seeds.
 
 Args:
     smoke --backbones KEY ...    backbones to smoke-test; the config's smoke list when omitted
+    sweep --backbones KEY ...    backbones to sweep encoder learning rates on Slovene validation
     train --backbones KEY ...    backbones to train; every backbone when omitted
+    repredict --set NAME         Round 3 prompt set from repredictions (`--backbones` defaults to pilot on scratch)
+    --training-data NAME         `pile-ner` (R1) or `suk` (R2) for smoke, sweep, and train
+    --seed-set NAME              `default` (R1) or `r2` (R2) for train
+    --round NAME                 experiment round tag: `R1`, `R2`, or `R3`
     --gpus IDS                   comma-separated GPU ids, e.g. 0,1; one worker per GPU
     --tier NAME                  scratch for a test run, tracked for a run a conclusion cites
 

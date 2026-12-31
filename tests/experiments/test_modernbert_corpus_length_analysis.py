@@ -110,6 +110,44 @@ def test_label_error_requires_exact_boundaries_and_score_over_threshold() -> Non
     assert classify(gold, [wrong], 0.5)["LOC", "ORG"] == 1
 
 
+def test_prompt_contrasts_resamples_seeds_independently_across_checkpoints() -> None:
+    """Identical seed-level spread cancels within a checkpoint but stays uncertain across checkpoints."""
+    import numpy as np
+
+    analysis = _load()
+    # five high seeds and five low seeds with identical per-document counts
+    high = np.array([[2, 2, 2, 0, 1, 0, 1]], dtype=float)
+    low = np.array([[1, 2, 2, 1, 1, 1, 1]], dtype=float)
+    seeds = [high] * 5 + [low] * 5
+    groups = {
+        (rule, variant, prompt): seeds
+        for rule in ("validation", "fixed", "floor")
+        for variant in analysis.R2_VARIANTS
+        for prompt in analysis.PROMPTS
+    }
+    rows = analysis.prompt_contrasts("slavicner", groups)
+    within = next(
+        r
+        for r in rows
+        if r["threshold_rule"] == "validation" and r["comparison"] == "prompt" and r["metric"] == "shared_f1"
+    )
+    across = next(
+        r
+        for r in rows
+        if r["threshold_rule"] == "validation" and r["comparison"] == "checkpoint" and r["metric"] == "shared_f1"
+    )
+    assert (within["ci_low"], within["ci_high"]) == (0.0, 0.0)
+    assert across["ci_low"] < 0.0 < across["ci_high"]
+
+
+def test_prompt_rates_returns_zero_on_empty_denominators() -> None:
+    """Zero-mention subsets must yield 0.0 instead of NaN."""
+    import numpy as np
+
+    analysis = _load()
+    assert analysis.prompt_rates(np.zeros((1, 7), dtype=float)).tolist() == [[0.0, 0.0, 0.0, 0.0]]
+
+
 def test_seed_pairing_cancels_identical_runs() -> None:
     """Matching the seed draws must cancel differences across identical sets of runs."""
     from slm4ie.evaluation.scoring import Counts

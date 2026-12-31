@@ -5,7 +5,7 @@ short: ModernBERT corpus and length
 category: methods
 branch: exp/modernbert-corpus-length-slovenian
 base_commit: 6e9a993
-status: running
+status: concluded
 kind:
 ticket: "#103"
 pr:
@@ -23,7 +23,7 @@ evidence:
   F6: {kind: downstream, measured_on: encoder-transformers/modernbert}
   F8: {kind: downstream, measured_on: encoder-transformers/modernbert}
 types: [baseline]
-concluded:
+concluded: 2026-12-31
 ---
 
 # Does ModernBERT-base pretrained longer on the rebuilt Slovene corpus make a better GLiNER backbone than the pilot, and do six passes beat four?
@@ -73,11 +73,13 @@ reproduce) is in [DESIGN.md](DESIGN.md).
   - **C9 · measured · R3 — How SlavicNER, ssj500k and SUK shared-label F1 and confusion rates change across prompt order and label inventory**: separates prompt-order overfitting from label competition and domain shift ([D9]; measured by [M7]).
     - read on the 2×2 factorial tables of shared-label (`PER`, `LOC`, `ORG`) F1, dataset-matched per-label F1, full confusion matrices (including `unmatched`) and per-seed collapse counts across all four checkpoints at fixed Round 2 thresholds, 0.5 and 0.05-floor recall
     - reported as per-checkpoint means, medians, ranges, seed-paired within-checkpoint contrasts, Holm–Bonferroni primary SlavicNER `LOC`/`ORG` intervals, `six-pass` minus `pilot` intervals and the `pilot-suk` split-seed control (seeds 6–10 minus 1–5), noting single pretraining runs per corpus
-  - **Read beside the clauses, not as clauses**: the four-pass branch against the pilot; every checkpoint's strict span F1 per test set, and at the fixed threshold of 0.5; the pilot's score here beside its 72.9 points in modernbert-gliner-slovenian, and SloBERTa's 73.1 there; the pilot's and the new model's masked-token loss on the old validation split; tokens per word of the tokenizer on each source of the new corpus; the count of pilot training documents in the new validation split, expected 0; the count of test documents that share a run of 32 tokens, about 12 words, with the old and with the new training split; throughput, GPU use and wall-clock hours.
+  - **Read beside the clauses, not as clauses**: the four-pass branch against the pilot; every checkpoint's strict span F1 per test set, and at the fixed threshold of 0.5; the pilot's score here beside its 72.9 points in modernbert-gliner-slovenian, and SloBERTa's 73.1 there; the pilot's and the new model's masked-token loss on the old validation split; [tokens per word](tables/tokens-per-word-by-source.csv) of the tokenizer on each source of the new corpus; the count of pilot training documents in the new validation split, expected 0; the count of test documents that share a run of 16 alphanumeric tokens (originally 32 tokens; updated across all four NER sets in [F1], [M6]) with the old and with the new training split; throughput, GPU use and wall-clock hours.
 
 ## Answer
 
-- **Answer**: open
+- **Answer**: Pretraining ModernBERT-base for six passes on the rebuilt Slovene corpus lowers masked-token loss past four passes ([Q1], [F4]), but gives no gain over the pilot or the four-pass branch as a GLiNER backbone on the pooled ssj500k and SUK test set: the models are equivalent within ±1.0 point after Slovene SUK supervision ([C4], [C5], [C6], [C7], [C8], [F6]) and within ±1.5 points between four and six passes and at matched length after English training ([C2], [C3], [F2], [F3]), while English zero-shot six-pass against the pilot stays undecided ([C1], [F1]). An apparent SlavicNER drop along the rebuilt run disappears once prompts keep training label order ([C9], [F8]).
+- **Caveat**: Round 1 reused the pilot's English fine-tuning settings without per-checkpoint tuning, triggering loss spikes on longer runs ([D3], [F2]), and Round 2 pooled scores are dominated by in-domain SUK near ceiling (4,304 of 5,335 mentions, 96.46 to 96.74 F1) ([F6]).
+- **Limitations**: One pretraining run per corpus with branched decays leaves pretraining-seed variance unmeasured ([D2], [F1]–[F6], [F8]); 1,096 early pretraining batches lack logs, leaving Q2 unanswered in full ([M5], [F5]); three near-duplicate news articles span the locked `ner/suk` splits ([M6], [F6]); Round 3 re-predicted one news topic (`ner/slavicner`) at fixed Round 2 thresholds without testing shuffled-prompt training ([D9], [F8]).
 
 ## Findings
 
@@ -89,12 +91,13 @@ reproduce) is in [DESIGN.md](DESIGN.md).
 - **Reading**:
   - **The pilot scored higher on both pooled test sets and on SlavicNER.** Six passes scored lowest across all four test sets pooled (68.69 against 69.85), and four passes also trailed the pilot at 72.38. Here the pilot’s 73.12 supports [modernbert-gliner-slovenian:F7], sitting level with SloBERTa’s 73.1 there at thresholds picked on validation ([D7]).
   - **The comparison with the pilot [C1] is undecided.** The interval for six passes minus pilot spans −1.84 to +0.67 points, excluding a gain beyond the 1.5-point calibrated margin ([D6]) while allowing a loss beyond it. Three of six-pass’s five seeds spiked in training loss during English GLiNER fine-tuning at the pilot’s learning rate, confounding the gap with fine-tuning mismatch ([F2]).
-  - **Stable fine-tuning on Slovene supervision would settle the gap.** Resampling documents and seeds leaves pretraining-seed variance unmeasured. Punctuation-normalized 16-token passages shared with unlabelled pretraining text occur in 226 of 530 pooled test documents for the rebuilt corpus (83 of 88 ssj500k, 143 of 442 SUK) against 195 for the pilot (67 and 128), plus 135 and 134 of 138 SlavicNER documents ([shared passages](tables/test-documents-in-train-by-corpus.csv)).
+  - **Per-checkpoint learning-rate tuning would separate backbone quality from optimization mismatch.** Round 2 tests Slovene-supervised extraction directly while leaving English-to-Slovene zero-shot transfer at per-checkpoint rates open. Resampling documents and seeds leaves pretraining-seed variance unmeasured. Punctuation-normalized 16-token passages shared with unlabelled pretraining text occur in 226 of 530 pooled test documents for the rebuilt corpus (83 of 88 ssj500k, 143 of 442 SUK) against 195 for the pilot (67 and 128), plus 135 and 134 of 138 SlavicNER documents ([shared passages](tables/test-documents-in-train-by-corpus.csv)).
 - **Implication**: Round R2 sweeps encoder learning rates on Slovene-only SUK supervision before deciding whether the pilot stays ([D8]).
 - **History**:
   - 2026-12-30 First comparison from the [seeded predictions](tables/train-backbone-f1-by-run.csv).
   - 2026-12-30 Added Janes-Tag, SlavicNER and all-four-set scores, pilot reference against modernbert-gliner-slovenian:F7, and the GLiNER training-loss instability caveat.
   - 2026-12-30 Updated shared-passage counts after normalizing punctuation spacing and adding Janes-Tag and SlavicNER.
+  - 2026-12-31 Clarified that Round 2 tests Slovene-supervised extraction rather than English-to-Slovene transfer at per-checkpoint rates.
 
 ### F2 — Extra passes leave entity recognition within the equivalence margin · key
 
@@ -149,7 +152,7 @@ reproduce) is in [DESIGN.md](DESIGN.md).
   - **Complete batch logs over the missing early windows and pre-restart segments could settle the count.** Observed post-warmup dynamics give no evidence of sustained divergence.
 - **History**:
   - 2026-12-30 First reading after removing repeated batches from resumed runs.
-  - 2026-12-30 Separated post-warmup loss spikes (0) from warmup descent (1), noted the pass-five near-spike at batch 24,670, and recorded post-warmup throughput (416k to 421k tokens/s) and wall-clock hours in the stability table.
+  - 2026-12-30 Separated post-warmup loss spikes (0) from warmup descent (1), noted the pass-five near-spike at batch 24,670, and recorded post-warmup throughput (416k to 421k tokens/s) in the stability table.
 
 ### F6 — Longer pretraining leaves pooled entity recognition within the equivalence margin · key
 
@@ -158,37 +161,39 @@ reproduce) is in [DESIGN.md](DESIGN.md).
 - **Result**: ![All paired 95% intervals lie inside the shaded one-point margin. Each row subtracts the second model’s score from the first. The original pilot and the 2.4-pass rebuilt model both saw 66.8 billion tokens. The last row compares original pilot seed groups. Intervals resample test documents and fine-tuning seeds.](figures/suk-f1-by-comparison.svg) [Scores, thresholds and training losses per run](tables/suk-f1-by-run.csv) · [Original seed-zero learning rate sweep](tables/suk-sweep-f1-by-rate.csv)
 - **Reading**:
   - **All four checkpoints averaged above 92 points, near ceiling on in-domain SUK.** The [pilot scored 92.40 against 92.27 after six passes and 92.26 after four](tables/suk-f1-by-variant.csv), with SUK at 96.46 to 96.74 across 4,304 of 5,335 pooled mentions ([dataset counts](tables/dataset-entity-recognition-statistics.csv)) and Janes-Tag at 27.51 to 28.43. Ten of 40 runs hit the 0.95 threshold ceiling, and six-pass seed 1 spiked to 116.46 training loss mid-run before recovering. Exact-text [audits](tables/audit-count-by-check.csv) found zero identical splits, though three near-duplicate SentiCoref news articles (110 gold mentions) spanned SUK train and test.
-  - **Six passes were equivalent to the pilot [C4] and four passes [C5], as were the matched-length [C6], four-pass [C7] and pilot-half [C8] checks.** Bonferroni-adjusted 98.75% simultaneous intervals and matched-seed draws stayed inside the one-point margin ([comparisons](tables/suk-f1-by-comparison.csv)). Intervals hold pretraining seeds, single-seed rate selection (where pilot rates 1e-5 to 4e-5 sat inside run noise) and validation thresholds fixed.
+  - **Six passes were equivalent to the pilot [C4] and four passes [C5], as were the matched-length [C6], four-pass [C7] and pilot split-seed [C8] checks.** Bonferroni-adjusted 98.75% simultaneous intervals and matched-seed draws stayed inside the one-point margin ([comparisons](tables/suk-f1-by-comparison.csv)). Intervals hold pretraining seeds, single-seed rate selection (where pilot rates 1e-5 to 4e-5 sat inside run noise) and validation thresholds fixed.
   - **Removing all documents sharing punctuation-normalized passages with unlabelled pretraining text leaves 304 documents and widens intervals past the margin.** On that [304-document subset](tables/suk-unshared-f1-by-comparison.csv), only six against four passes stays equivalent (−0.87 to +0.94), while C4, C6, C7 and the pilot control C8 turn undecided. On [ssj500k alone](tables/suk-transfer-f1-by-dataset.csv), six minus pilot spans −0.74 to +1.19 points.
 - **Implication**: The pooled comparison gives no reason to extend training past four passes for SUK-supervised NER, while leaving non-NER tasks and English-only transfer [F1] open.
 - **History**:
   - 2026-12-30 Scored ten seeds per checkpoint with validation-selected thresholds and checked both [pretraining corpora](tables/test-documents-in-train-by-corpus.csv).
   - 2026-12-30 Added MLflow run ids, seed-zero sweep table, training-loss spike audit, near-duplicate SUK caveat, Bonferroni wording, and punctuation-normalized 304-document sensitivity check.
 
-### F7 — Longer pretraining amplifies prompt-order label flips on SlavicNER · supporting F6
+### F7 — SlavicNER prompt-order label flips grow along the rebuilt run · supporting F6
 
 - **Summary**: SlavicNER strict span F1 fell monotonically across rebuilt checkpoints from 82.64 for the pilot to 66.83 after six passes.
 - **Result**: [Test scores and intervals by dataset and threshold](tables/suk-transfer-f1-by-dataset.csv) · [Scores per run](tables/suk-f1-by-run.csv) · [SlavicNER label errors](tables/suk-slavicner-errors-by-label.csv)
 - **Reading**:
-  - **Transfer degraded steadily with pretraining length on the rebuilt corpus.** Mean SlavicNER strict span F1 dropped from 82.64 (pilot) to 79.38 (rebuilt corpus, 2.4 passes), 75.92 (rebuilt corpus, 4 passes) and 66.83 (rebuilt corpus, 6 passes) ([variant table](tables/suk-f1-by-variant.csv)). Six passes trailed the pilot by 15.81 points (−23.94 to −8.09), lower in nine of ten seeds at picked thresholds and all ten at 0.5.
+  - **Transfer fell monotonically along the rebuilt pretraining run, starting below the pilot at equal token budget.** Mean SlavicNER strict span F1 dropped from 82.64 (pilot, 4 passes on the original corpus) to 79.38 (rebuilt, 2.4 passes), 75.92 (rebuilt, 4 passes) and 66.83 (rebuilt, 6 passes) ([variant table](tables/suk-f1-by-variant.csv)). Six passes trailed the pilot by 15.81 points (−23.94 to −8.09), lower in nine of ten seeds at picked thresholds and all ten at 0.5.
   - **The drop comes from discrete per-seed flips across two labels, not gradual noise.** On six passes, [location F1 fell from 89.81 to 50.29 and organization F1 from 50.61 to 9.84](tables/suk-f1-by-label.csv), while person F1 stayed near 90. Across seeds, 39.3% of gold locations were labeled as organizations (against 6.7% for the pilot) and 39.5% of gold organizations were labeled as events (against 0.0% for the pilot). Four of ten six-pass seeds scored 51.5–52.3 F1. Three met the stricter definition of collapse in [F8].
   - **This exploratory result qualifies [F6] and points to fixed training prompt order.** Every SUK training window kept the five Slovene labels in fixed order, causing GLiNER to skip label shuffling, while SlavicNER swaps location and organization and replaces the last two slots with event and product. [F8] isolates the effect of swapping those labels while keeping the documents and models fixed.
 - **History**:
   - 2026-12-30 Examined label errors after seeing the transfer gap. The pooled comparisons and their thresholds stayed fixed.
   - 2026-12-30 Added the 39.5% organization-to-event collapse, monotonic progression across rebuilt checkpoints, discrete per-seed flips, and the unshuffled training-prompt mechanism.
   - 2026-12-31 Distinguished low scores from the majority-error rule applied in [F8].
+  - 2026-12-31 Scoped the title and first bullet to the single rebuilt pretraining trajectory and noted the matched-budget difference against the pilot.
 
 ### F8 — Restoring training order recovers SlavicNER performance after longer pretraining · key
 
 - **Summary**: Putting location before organization raised six-pass SlavicNER F1 from 66.83 to 83.41 with the same five labels.
 - **Result**: ![This figure scores only people, locations and organizations at the original validation-selected thresholds. The summary scores all five SlavicNER labels. Each row swaps location and organization while keeping the model and label set fixed. Negative values favor the training order, location before organization. The final name identifies the label set. Intervals resample documents and seeds together.](figures/prompt-order-contrasts-by-condition.svg) [Scores by model and prompt](tables/prompt-order-f1-by-condition.csv) · [Paired comparisons](tables/prompt-order-contrasts-by-condition.csv) · [Seeds and source runs](tables/prompt-order-by-seed.csv)
 - **Reading**:
-  - **[C9] is answered.** With SlavicNER labels and location first, the original pilot scored 83.43 against 83.41 after six passes. Reversing those labels gave 82.64 and 66.83.
-  - **Order mattered more after longer pretraining.** On people, locations and organizations, reversing order cost 3.52, 6.43 and 14.10 points after 2.4, 4 and 6 passes. The six-pass interval was −22.45 to −6.16. Pilot control intervals included zero.
-  - **Wrong labels increased at exact boundaries.** With organization first, six-pass location errors exceeded the pilot’s by 37.02 percentage points. The adjusted interval was 2.54 to 73.11. Organization errors rose by 38.09 points (19.09 to 53.70). Both intervals included zero with location first. See [label scores](tables/prompt-order-f1-by-label.csv) and [confusion counts](tables/prompt-order-errors-by-label.csv).
-  - **Reversing training order raised collapses from zero to three of ten seeds.** Collapse requires wrong exact-boundary labels for over half of both gold types. Misses count separately. At threshold 0.5 the counts were four and zero.
-  - **Order also mattered on SUK.** Swapping these labels lowered six-pass shared-label F1 from 97.23 to 58.37 on SUK. On ssj500k it fell from 78.93 to 57.41. Changing only the inventory with location first moved SlavicNER shared-label F1 under 0.01 points.
-  - **Inventory changed the errors.** With organization first, replacing SlavicNER labels with SUK labels reduced organization misclassifications from 40.68% to 18.51%. Misses rose from 50.30% to 71.67%.
+  - **[C9] is answered.** With SlavicNER labels and location first, the original pilot scored 83.43 against 83.41 after six passes on all five labels; reversing them gave 82.64 and 66.83.
+  - **Order mattered more along the rebuilt run.** On shared labels, reversing order cost 3.52, 6.43 and 14.10 points after 2.4, 4 and 6 passes (−22.45 to −6.16 at six passes; −0.79 for the pilot). All pilot control intervals included zero.
+  - **Wrong labels rose at exact boundaries.** Under organization-first SlavicNER labels, six-pass location errors exceeded the pilot’s by 37.02 points (adjusted interval 3.40 to 72.99) and organization errors by 38.09 (19.74 to 53.97). All four location-first adjusted intervals and SUK-label organization error (−0.40 to +35.14) included zero ([label scores](tables/prompt-order-f1-by-label.csv), [confusion counts](tables/prompt-order-errors-by-label.csv)).
+  - **Reversing order raised collapses from zero to three of ten seeds.** Collapse requires wrong exact-boundary labels on over half of both gold types; misses count separately. At 0.5 and 0.05 thresholds, counts were four against zero and 0.05-floor shared recall fell from 82.26% to 66.69%.
+  - **Order also mattered on SUK.** Swapping lowered six-pass shared F1 from 97.23 to 58.37 on SUK and from 78.93 to 57.41 on ssj500k. Changing only inventory with location first moved SlavicNER shared F1 by at most 0.02 points across checkpoints (under 0.01 for six-pass).
+  - **Inventory changed the errors.** With organization first, SUK labels cut organization misclassifications from 40.68% to 18.51% while misses rose from 50.30% to 71.67%.
 - **Implication**: Keep training order fixed when comparing checkpoints. One topic and one pretraining run per corpus limit generalization. Shuffled training remains untested.
 - **History**:
   - 2026-12-31 Compared four prompts per saved model. The [audit](tables/audit-count-by-check.csv) verified identical original-prompt spans and scores across all 26,720 document predictions.
+  - 2026-12-31 Resampled seeds independently across checkpoints, added 0.05-floor recall, and tightened the inventory and rebuilt-run wording.

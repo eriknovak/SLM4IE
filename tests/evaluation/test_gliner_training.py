@@ -176,9 +176,8 @@ def test_sweep_selects_lowest_best_threshold_across_validation_entries(monkeypat
 def test_suk_requires_its_own_pilot_smoke(tmp_path: Path) -> None:
     """An English pilot pass cannot qualify another checkpoint for Slovene training."""
     experiment = GlinerExperiment.from_script(
-        Path(
-            "experiments/programmes/slovene-encoders/2026-12-11-modernbert-corpus-length-slovenian/train_gliner.py"
-        ).resolve(),
+        Path(__file__).resolve().parents[2]
+        / "experiments/programmes/slovene-encoders/2026-12-11-modernbert-corpus-length-slovenian/train_gliner.py",
         round="R2",
     )
     smoke = tmp_path / "interim/smoke"
@@ -186,6 +185,17 @@ def test_suk_requires_its_own_pilot_smoke(tmp_path: Path) -> None:
     (smoke / "pilot.json").write_text('{"passed": true}')
     with pytest.raises(ValueError, match="pilot-suk.json"):
         run(experiment, "train", data_dir=tmp_path, backbones=["six-pass"], training_data="suk", seed_set="r2")
+
+
+def test_suk_rejects_unregistered_calibration_backbone(tmp_path: Path) -> None:
+    """Slovene-only training rejects the R1 calibration checkpoint even after pilot-suk smoke passes."""
+    experiment = GlinerExperiment.from_script(
+        Path(__file__).resolve().parents[2]
+        / "experiments/programmes/slovene-encoders/2026-12-11-modernbert-corpus-length-slovenian/train_gliner.py",
+        round="R2",
+    )
+    smoke = tmp_path / "interim/smoke"
+    smoke.mkdir(parents=True)
     (smoke / "pilot-suk.json").write_text('{"passed": true}')
     with pytest.raises(KeyError, match="pilot-half"):
         run(experiment, "train", data_dir=tmp_path, backbones=["pilot-half"], training_data="suk", seed_set="r2")
