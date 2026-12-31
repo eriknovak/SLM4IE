@@ -5,6 +5,7 @@ Args:
     --sweep: Run the seed-0 encoder learning-rate sweep and save selected-rates.json.
     --rates: Path to selected-rates.json for tracked training (default: <interim>/round-two-sweep/selected-rates.json).
     --check-splits: Verify ssj_ud cross-split disjointness, label counts and unrepresentable NER boundaries.
+    --smoke: Validate a short fit on the selected rate before tracked training.
 Example:
     python experiments/programmes/slovene-encoders/2026-12-31-modernbert-length-tasks/train_tasks_r2.py --sweep --results round-two-sweep
 """
@@ -226,7 +227,9 @@ def check_splits(tables: Path) -> None:
 # ===============================
 
 
-def train_r2(model, train_split, validation, folder, seed, encoder_lr, epochs, patience, log=mlflow.log_metrics):
+def train_r2(
+    model, train_split, validation, folder, seed, encoder_lr, epochs, patience, log=mlflow.log_metrics, *, smoke=False
+):
     """Fit one seeded Round 2 model and verify reload parity on validation counts."""
     task = model.head.task
     size = SETTINGS_R2["batch_size"]
@@ -237,7 +240,7 @@ def train_r2(model, train_split, validation, folder, seed, encoder_lr, epochs, p
     scheduler = get_linear_schedule_with_warmup(optimizer, int(SETTINGS_R2["warmup_ratio"] * steps), steps)
     generator = torch.Generator().manual_seed(seed)
     best, best_epoch, best_counts = -1.0, 0, None
-    for epoch in range(1, epochs + 1):
+    for epoch in range(1, 2 if smoke else epochs + 1):
         model.train()
         order = torch.randperm(len(features), generator=generator).tolist()
         losses = []
@@ -452,12 +455,7 @@ def test_fit_r2(task, checkpoint, folder, validation, tests, names):
     write_counts(folder, results)
     run_id = (folder / "run_id.txt").read_text().strip()
     client = mlflow.MlflowClient()
-    try:
-        client.get_run(run_id)
-    except mlflow.exceptions.MlflowException as error:
-        if error.error_code != "RESOURCE_DOES_NOT_EXIST":
-            raise
-        return
+    client.get_run(run_id)
     for split, dataset, counts in results:
         for metric, value in scores(counts).items():
             client.log_metric(run_id, f"{split}_{dataset}_{metric}", value)
@@ -524,8 +522,40 @@ def run_matrix_r2(results: Path, rates_path: Path, commit: str) -> None:
 # ===============================
 
 
+def smoke_fit(rates_path, commit):
+    """Exercise the selected rate and actual scheduler, stopping after the first epoch."""
+    from tempfile import TemporaryDirectory
+
+    verify_round_inputs()
+    task, variant, seed = "ner", VARIANTS_R2[0], SEEDS_R2[0]
+    rate = json.loads(rates_path.read_text())[task][variant]
+    checkpoint = VARIANT_CHECKPOINTS[variant]
+    tokenizer = AutoTokenizer.from_pretrained(EXPORTS / checkpoint, local_files_only=True)
+    training, names = load_split(task, "train", tokenizer)
+    validation, _ = load_split(task, "val", tokenizer, names)
+    set_seed(seed)
+    tags = run_tags_r2(task, variant, checkpoint, seed, commit, "scratch")
+    with TemporaryDirectory(dir=DATA / "interim") as temp, mlflow.start_run(run_name="modernbert-r2-smoke", tags=tags):
+        model = Model(EXPORTS / checkpoint, task, names).to(DEVICE)
+        mlflow.log_params(dict(**SETTINGS_R2, encoder_lr=rate))
+        _, score, _ = train_r2(
+            model,
+            training,
+            validation,
+            Path(temp),
+            seed,
+            rate,
+            CONFIG_R2["epochs"][task],
+            CONFIG_R2["patience"][task],
+            smoke=True,
+        )
+        if not 0 < score < 1:
+            raise ValueError(f"Degenerate validation score {score}")
+
+
 def get_args():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--smoke", action="store_true", help="Run one scratch epoch at the chosen encoder rate")
     parser.add_argument("--results", default="round-two", help="Directory name under experiment interim data")
     parser.add_argument("--sweep", action="store_true", help="Run seed-0 encoder learning-rate sweep")
     parser.add_argument("--rates", type=Path, help="Path to selected-rates.json from the sweep")
@@ -549,7 +579,10 @@ def main():
         run_sweep(DATA / "interim" / args.results, commit)
         return
     rates_path = args.rates or (DATA / "interim/round-two-sweep/selected-rates.json")
-    run_matrix_r2(DATA / "interim" / args.results, rates_path, commit)
+    if args.smoke:
+        smoke_fit(rates_path, commit)
+    else:
+        run_matrix_r2(DATA / "interim" / args.results, rates_path, commit)
 
 
 if __name__ == "__main__":

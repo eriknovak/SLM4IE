@@ -197,7 +197,8 @@ def _record_metric(tables, key, scores, documents, independent, variants, run_id
         )
 
     for i, j in combinations(range(len(variants)), 2):
-        delta = scores[j] - scores[i]
+        # seed numbering across checkpoints conveys no pairing
+        seed_se = np.sqrt((scores[j].var(ddof=1) + scores[i].var(ddof=1)) / len(seeds))
         diff_doc = documents[:, j] - documents[:, i]
         diff_ind = independent[:, j] - independent[:, i]
         row = {
@@ -205,16 +206,17 @@ def _record_metric(tables, key, scores, documents, independent, variants, run_id
             "variant": variants[j],
             "reference": variants[i],
             "difference_points": float(scores[j].mean() - scores[i].mean()),
-            **_summary(delta, diff_doc, diff_ind),
+            **_interval(diff_doc, "document"),
+            **_interval(diff_ind, "independent"),
+            "valid_draws": len(diff_ind),
+            "independent_seed_se": float(seed_se),
+            "seed_ranges_disjoint": bool(scores[j].min() > scores[i].max() or scores[i].min() > scores[j].max()),
             "p_document": _two_sided_p(diff_doc),
             "p_independent": _two_sided_p(diff_ind),
             "bonferroni_low": None,
             "bonferroni_high": None,
             "holm_p_independent": None,
         }
-        for k, seed in enumerate(seeds):
-            row[f"seed_{seed}"] = float(delta[k])
-        row["same_direction"] = bool((delta > 0).all() or (delta < 0).all())
         tables["r2-difference-by-duration"].append(row)
 
     if key["split"] == "val" and key["metric"] == PRIMARY[key["task"]]:
@@ -482,6 +484,7 @@ def compare_r2(results: Path, output: Path, draws: int = DEFAULT_DRAWS, *, valid
                     documents_with_targets=docs_with_targets,
                     classes=None,
                     members=None,
+                    conditional_interval=len(doc_s) < draws,
                 )
                 _record_metric(tables, key, scores, doc_s, ind_s, VARIANTS_R2, run_ids, SEEDS_R2)
                 if split == "test" and metric_name == PRIMARY[task]:
@@ -523,6 +526,7 @@ def compare_r2(results: Path, output: Path, draws: int = DEFAULT_DRAWS, *, valid
                     documents=len(documents),
                     documents_with_targets=None,
                     classes=len(members),
+                    conditional_interval=len(doc_s) < draws,
                     members=" ".join(m.removeprefix("label_").removeprefix("tag_f1_") for m in members),
                 )
                 _record_metric(tables, key, scores, doc_s, ind_s, VARIANTS_R2, run_ids, SEEDS_R2)

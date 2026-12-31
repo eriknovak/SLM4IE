@@ -24,7 +24,15 @@ import mlflow
 from datachart.charts import Histogram
 
 from compare_scores import PRIMARY, SEEDS, VARIANTS, compare
-from compare_scores_r2 import CONTROL_SEEDS, CONTROL_VARIANT, SEEDS_R2, VARIANTS_R2, compare_r2
+from compare_scores_r2 import (
+    CONFIG_R2,
+    CONTROL_PARENT,
+    CONTROL_SEEDS,
+    CONTROL_VARIANT,
+    SEEDS_R2,
+    VARIANTS_R2,
+    compare_r2,
+)
 from prepare_tasks import HERE, PROJECT, SLUG, digest, read_rows
 
 EXPERIMENTS = next(p for p in HERE.parents if p.name == "experiments")
@@ -245,9 +253,61 @@ def duration_readings(results, tables):
     return readings
 
 
+def verify_sweep(root, tables):
+    """Reconstruct every seed-zero selection from validation and resolve the remote runs."""
+    sweep = root / "round-two-sweep"
+    selected = json.loads((sweep / "selected-rates.json").read_text())
+    rows = read_table(sweep / "tables/r2-sweep-by-rate.csv")
+    revisions = {row["commit"] for row in rows}
+    if len(revisions) != 1:
+        raise ValueError("Mixed sweep revisions")
+    revision = revisions.pop()
+    tags = dict(tier="scratch", branch=f"exp/{SLUG}", type="tuning", round="R2", base_commit=revision)
+    runs = mlflow.search_runs(
+        experiment_names=[f"slm4ie/{SLUG}"],
+        filter_string=" AND ".join(f"tags.{k} = '{v}'" for k, v in tags.items()),
+        output_format="list",
+    )
+    index = {r.data.tags.get("labflow.source_run", r.info.run_id): r for r in runs if r.info.status == "FINISHED"}
+    for row in rows:
+        run = index[row["run_id"]]
+        if (
+            any(run.data.tags[key] != row[key] for key in ("task", "variant", "seed"))
+            or int(row["seed"]) != CONFIG_R2["sweep_seed"]
+        ):
+            raise ValueError("Incorrect sweep identity")
+        if float(run.data.params["encoder_lr"]) != float(row["encoder_lr"]) or not math.isclose(
+            100 * run.data.metrics["best_validation"], float(row["best_validation_points"])
+        ):
+            raise ValueError("Incorrect sweep rate or score")
+        row["run_id"] = run.info.run_id
+
+    # compare the initial grid, one permitted extension and the final choice
+    for task, variant in product(PRIMARY, VARIANTS_R2):
+        group = [r for r in rows if (r["task"], r["variant"]) == (task, variant)]
+        scores = {float(r["encoder_lr"]): float(r["best_validation_points"]) for r in group}
+        grid = set(CONFIG_R2["sweep_rates"])
+        first = max(sorted(grid), key=scores.get)
+        if first in CONFIG_R2["sweep_edge_extensions"]:
+            grid.add(CONFIG_R2["sweep_edge_extensions"][first])
+        winner = max(sorted(scores), key=scores.get)
+        marked = [float(r["encoder_lr"]) for r in group if r["selected"] == "True"]
+        if set(scores) != grid or len(group) != len(grid) or winner != selected[task][variant] or marked != [winner]:
+            raise ValueError(f"Incorrect sweep selection for {task} {variant}")
+    save_table(rows, tables / "r2-sweep-by-rate.csv")
+    return selected
+
+
 def tuned_duration_readings(results_r2: Path, tables: Path, commit_r2: str | None = None):
     """Rebuild Round 2 from document counts, verify against MLflow and return R2 clause rows."""
     tags = dict(tier="tracked", branch=f"exp/{SLUG}", type="ablation", round="R2")
+    selected = verify_sweep(results_r2.parent, tables)
+    if json.loads((results_r2 / "selected-rates.json").read_text()) != selected:
+        raise ValueError("Frozen training rates differ from validation selection")
+    for name in ("r2-ssj-overlap-by-split.csv", "r2-label-counts-by-split.csv", "r2-boundary-alignment-by-split.csv"):
+        save_table(read_table(results_r2.parent / "round-two-audit" / "tables" / name), tables / name)
+    if not commit_r2:
+        commit_r2 = (results_r2 / "ner" / VARIANTS_R2[0] / str(SEEDS_R2[0]) / "commit.txt").read_text().strip()
     if commit_r2:
         tags["base_commit"] = commit_r2
     runs = mlflow.search_runs(
@@ -266,6 +326,14 @@ def tuned_duration_readings(results_r2: Path, tables: Path, commit_r2: str | Non
             identity = tuple(run.data.tags[key] for key in ("task", "variant", "seed"))
             if identity != (task, variant, str(seed)):
                 raise ValueError(f"Round 2 tracking mismatch for {folder}")
+            parent = CONTROL_PARENT if variant == CONTROL_VARIANT else variant
+            if float(run.data.params["encoder_lr"]) != selected[task][parent]:
+                raise ValueError(f"Incorrect trained rate for {folder}")
+            dataset = "suk" if task == "ner" else "ssj_ud"
+            for split in ("val", "test"):
+                metric = f"{split}_{dataset}_{PRIMARY[task]}"
+                if metric not in run.data.metrics:
+                    raise ValueError(f"Missing tracked {metric} for {folder}")
             if commit_r2 and (folder / "commit.txt").read_text().strip() != commit_r2:
                 raise ValueError(f"Round 2 commit mismatch for {folder}")
             matched[source] = run
@@ -313,6 +381,22 @@ def tuned_duration_readings(results_r2: Path, tables: Path, commit_r2: str | Non
             )
         )
     save_table(curve_rows, tables / "r2-training-curves-by-run.csv")
+    audit = read_table(tables / "audit-count-by-check.csv")
+    audit[2].update(
+        count=min(
+            sum(r["task"] == task and r["variant"] == variant for r in curve_rows)
+            for task, variant in product(PRIMARY, (*VARIANTS_R2, CONTROL_VARIANT))
+        ),
+        expected=len(SEEDS_R2),
+        note="Round 2",
+    )
+    audit[3].update(
+        count=len(matched),
+        expected=len(PRIMARY) * (len(SEEDS_R2) * len(VARIANTS_R2) + len(CONTROL_SEEDS)),
+        note="Round 2",
+    )
+    audit[4].update(count=len(read_table(tables / "r2-sweep-by-rate.csv")), note="Round 2 tuning only")
+    save_table(audit, tables / "audit-count-by-check.csv")
 
     clauses = {"ner": "C4", "pos": "C5", "parse": "C6"}
     readings = []

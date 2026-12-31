@@ -105,6 +105,18 @@ def test_identical_r2_runs_have_zero_diff_and_control_excluded_from_retention(tm
     assert all(float(r["first_place_share"]) == pytest.approx(1 / 3) for r in ranks)
 
 
+def test_independent_seeds_expose_variability_even_with_identical_seed_order(tmp_path):
+    _write_r2_runs(tmp_path, test_gain=lambda task, v, s: s % 2)
+    tables = tmp_path / "tables"
+    compare_r2(tmp_path, tables, draws=500)
+    diffs = _rows(tables / "r2-difference-by-duration.csv")
+    row = next(r for r in diffs if r["metric"] == "strict_f1" and r["split"] == "test")
+    assert float(row["independent_se"]) > float(row["document_se"])
+    assert float(row["independent_seed_se"]) > 0
+    assert row["seed_ranges_disjoint"] == "False"
+    assert all(r["conditional_interval"] == "True" for r in diffs if r["metric"] == "macro_f1_all")
+
+
 def test_missing_controls_fail_closed(tmp_path):
     _write_r2_runs(tmp_path, with_control=False)
     with pytest.raises(ValueError, match="Missing control"):
