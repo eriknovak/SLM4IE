@@ -1,0 +1,10 @@
+dataset,split,documents,mentions,empty_documents
+ssj500k,val,91,993,32
+ssj500k,test,88,1031,32
+suk,train,1937,21200,689
+suk,val,401,4349,141
+suk,test,442,4304,177
+janes_tag,val,439,750,123
+janes_tag,test,424,641,132
+slavicner,val,52,1884,0
+slavicner,test,138,6823,0

@@ -47,16 +47,19 @@ backbones:
   pilot-length:
     model: ModernBERT-base on the rebuilt corpus, decayed at the pilot's length
     local: final/modernbert-checkpoints/pilot-length
+    sha256: 8442771f50a0eb67361f7f46a2877cabf9d7a6e6eaac37722b43e6dcacc82177
     architecture: span
     settings: *pilot_settings
   four-pass:
     model: ModernBERT-base on the rebuilt corpus, decayed after four passes
     local: final/modernbert-checkpoints/four-pass
+    sha256: 4611dac022425d744682aabb9767920c90380c6c14499a7c963fd998aa9c52c9
     architecture: span
     settings: *pilot_settings
   six-pass:
     model: ModernBERT-base on the rebuilt corpus, six passes
     local: final/modernbert-checkpoints/six-pass
+    sha256: 9c746b28e5f6cafe8436c62044b9039d200dfdcd84bfbfe67ee3a6390cbb3b52
     architecture: span
     settings: *pilot_settings
 
@@ -111,6 +114,29 @@ schedule:
 # training seeds; seed 0 is left out, since the study's winning trial trained the pilot at it (D3)
 seeds:
   default: [1, 2, 3, 4, 5]
+  r2: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+
+# D8. Hold out 50 training windows for the smoke probe only.
+suk:
+  expected_records: 3359
+  checkpoints: [pilot, pilot-length, four-pass, six-pass]
+  encoder_rates: [5.0e-6, 1.0e-5, 2.0e-5, 4.0e-5, 8.0e-5]
+  selected_rates:
+    pilot: 4.0e-5
+    pilot-length: 4.0e-5
+    four-pass: 4.0e-5
+    six-pass: 4.0e-5
+  head: {lr_others: 0.000164, warmup_ratio: 0.0904, weight_decay: 0.0545}
+  schedule: {steps: 2500, eval_every: 500, log_every: 50}
+  smoke: {backbones: [pilot], records: 3309, probe_records: 50, steps: 500, log_every: 25, seed: 0, lr_encoder: 2.0e-5}
+  label_strings:
+    PER: oseba
+    LOC: lokacija
+    ORG: organizacija
+    MISC: ostalo
+    DERIV-PER: svojilni pridevnik iz imena
+    EVT: dogodek
+    PRO: izdelek
 
 # every span is saved with its score down to this floor, so each run's threshold is picked
 # on validation (D7)
@@ -123,3 +149,37 @@ evaluation:
   batch_size: 8
   entries: [ner/ssj500k, ner/suk, ner/janes_tag, ner/slavicner]
   pooled: [ner/ssj500k, ner/suk]
+
+# D9. The source models and thresholds stay fixed across all four prompts.
+repredictions:
+  suk-prompt: &suk_prompt
+    source_round: R2
+    source_tier: tracked
+    source_table: tables/suk-f1-by-run.csv
+    expected_sources: 40
+    scratch_seed: 1
+    training_data: suk
+    entries: [ner/slavicner, ner/ssj500k, ner/suk]
+    splits: [test]
+    prompt_labels:
+      ner/slavicner: &suk_labels [PER, LOC, ORG, MISC, DERIV-PER]
+      ner/ssj500k: *suk_labels
+      ner/suk: *suk_labels
+  slavicner-aligned:
+    <<: *suk_prompt
+    prompt_labels:
+      ner/slavicner: &aligned [PER, LOC, ORG, EVT, PRO]
+      ner/ssj500k: *aligned
+      ner/suk: *aligned
+  suk-swapped:
+    <<: *suk_prompt
+    prompt_labels:
+      ner/slavicner: &swapped [PER, ORG, LOC, MISC, DERIV-PER]
+      ner/ssj500k: *swapped
+      ner/suk: *swapped
+  slavicner-prompt:
+    <<: *suk_prompt
+    prompt_labels:
+      ner/slavicner: &slavicner_labels [PER, ORG, LOC, EVT, PRO]
+      ner/ssj500k: *slavicner_labels
+      ner/suk: *slavicner_labels

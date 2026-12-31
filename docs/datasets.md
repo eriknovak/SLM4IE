@@ -138,11 +138,17 @@ and older siParl (3.0) and Gigafida (2.0) releases. It is not downloadable, so
 it stays disabled and its members remain their own representatives; declaring
 the relation makes obtaining it a one-line change.
 
-**Unconfirmed, left disjoint.** Gigafida against SentiNews (same portals,
-2007–2016) and against ssj500k (sampled from FidaPLUS, Gigafida's predecessor):
-neither publisher says the texts were kept, and the benchmarks were not
-measured. KZB against OSS measured 1%, Šolar under 1% against everything, and
-PoVeJMo-VeMo-Med under 10%; SuperGLUE-SL is translated from English.
+**Benchmark text overlap with pretraining sources.** Benchmarks carry
+`role: benchmark` so their labels never enter pretraining, but punctuation-normalized
+16-token alphanumeric scans (2026-12-30; `experiments/programmes/slovene-encoders/2026-12-11-modernbert-corpus-length-slovenian/tables/test-documents-in-train-by-corpus.csv`)
+confirm that unlabelled NER test passages recur in the pretraining corpora: the
+rebuilt pretraining split shares at least one 16-token alphanumeric passage with
+83 of 88 `ner/ssj500k` test documents, 143 of 442 `ner/suk` test documents, 29 of
+424 `ner/janes_tag` test documents, and 135 of 138 `ner/slavicner` test documents
+(against 67, 128, 16, and 134 for the pilot pretraining split). Non-NER benchmark
+overlap has not been recorded in a committed table. KZB against OSS measured 1%,
+Šolar under 1% against everything, and PoVeJMo-VeMo-Med under 10%; SuperGLUE-SL
+is translated from English.
 
 **User-generated text.** Only the Janes corpora are documented as
 user-generated, and they are disabled for their register. The web crawls

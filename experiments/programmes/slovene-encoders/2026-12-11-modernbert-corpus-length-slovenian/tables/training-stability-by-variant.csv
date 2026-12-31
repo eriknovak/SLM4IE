@@ -1,0 +1,4 @@
+model,variant,batches,logged,repeated_loss,repeated_norm,incomplete,loss_spikes_after_warmup,loss_spikes_warmup,norm_spikes,norm_min,norm_max,throughput_tokens_per_s,run_id
+Rebuilt corpus · 2.4 passes,pilot-length,1645,1645,495,48,0,0,0,0,0.0973455160856247,0.25287750363349915,415916.5661194028,e338cf2ef6804ab2b4e44e570c3dfdd6
+Rebuilt corpus · 4 passes,four-pass,2476,2476,0,0,0,0,0,0,0.0885985717177391,0.21146509051322937,421358.6650833218,3bde0847517e4a8a99f4f8040eaab32d
+Rebuilt corpus · 6 passes,six-pass,36501,35405,944,93,3,0,1,1,0.0779232606291771,1.4474525451660156,420807.63118834776,4672e445cbbf4b1fa2f56d6fef1a791f

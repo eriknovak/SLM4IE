@@ -98,7 +98,14 @@ entries:
   ner/suk:
     role: finetune_only
     # SUK integrates ssj500k, which ner/ssj500k trains on; drop those documents.
-    source: { kind: extracted, keys: [suk], exclude: [ssj500k] }
+    # Five SentiCoref article pairs share 35–93% of their 32-token windows under
+    # two ids (454/7188, 1803/5806, 2708/3459, 5709/10080, 8255/8256), putting
+    # three twins across train and test; drop the later id of each pair.
+    source:
+      kind: extracted
+      keys: [suk]
+      exclude: [ssj500k]
+      exclude_doc_ids: [senticoref3459, senticoref5806, senticoref7188, senticoref8256, senticoref10080]
     splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [PER, LOC, ORG, MISC, DERIV-PER]
     language: sl
@@ -134,8 +141,13 @@ entries:
 
   pos/suk:
     role: finetune_only
-    # SUK integrates ssj500k, which pos/ssj500k trains on; drop those documents.
-    source: { kind: extracted, keys: [suk], exclude: [ssj500k] }
+    # SUK integrates ssj500k, which pos/ssj500k trains on; drop those documents
+    # and the five near-duplicate SentiCoref twins listed under ner/suk.
+    source:
+      kind: extracted
+      keys: [suk]
+      exclude: [ssj500k]
+      exclude_doc_ids: [senticoref3459, senticoref5806, senticoref7188, senticoref8256, senticoref10080]
     splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [ADJ, ADP, ADV, AUX, CCONJ, DET, INTJ, NOUN, NUM, PART, PRON, PROPN, PUNCT, SCONJ, SYM, VERB, X]
     language: sl
