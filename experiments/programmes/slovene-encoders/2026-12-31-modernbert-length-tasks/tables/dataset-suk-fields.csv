@@ -1,0 +1,5 @@
+field,type,distinct,values
+id,text,2775,
+text,text,2775,
+spans,text,1685,
+document,text,2775,

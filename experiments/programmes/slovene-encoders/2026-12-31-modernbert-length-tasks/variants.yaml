@@ -1,0 +1,13 @@
+variants:
+  pilot-length:
+    round: R1
+    parent: modernbert-corpus-length-slovenian#pilot-length
+    what: Fine-tune the rebuilt model decayed after about 2.36 passes.
+  four-pass:
+    round: R1
+    parent: modernbert-corpus-length-slovenian#four-pass
+    what: Fine-tune the same trajectory decayed after four passes.
+  six-pass:
+    round: R1
+    parent: modernbert-corpus-length-slovenian#six-pass
+    what: Fine-tune the same trajectory decayed after six passes.

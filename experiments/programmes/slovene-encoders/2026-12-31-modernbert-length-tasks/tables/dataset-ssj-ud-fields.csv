@@ -1,0 +1,7 @@
+field,type,distinct,values
+id,text,13435,
+document,text,617,
+words,text,13386,
+tags,text,13069,
+heads,text,11553,
+relations,text,12973,
