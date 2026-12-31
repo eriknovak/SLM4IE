@@ -75,6 +75,31 @@ def test_margin_is_half_the_width_rounded_up_to_half_a_point_and_at_least_one(wi
     assert _load().margin_from_width(width) == margin
 
 
+def test_prompt_collapse_requires_two_strict_majorities_and_ignores_misses() -> None:
+    """A missing location and a shifted boundary do not count as mislabelling."""
+    analysis = _load()
+    gold = [dict(start=i, end=i + 1, label=tag) for i, tag in enumerate(["LOC", "LOC", "ORG", "ORG"])]
+    wrong = [dict(span, label="PER") for span in gold]
+    shifted = [dict(start=1, end=3, label="PER")]
+    cells = analysis.prompt_confusion(gold, wrong[:1] + shifted + wrong[2:])
+    assert cells["LOC", "unmatched"] == cells["unmatched", "PER"] == 1
+    assert not analysis.collapsed(cells)
+    assert analysis.collapsed(analysis.prompt_confusion(gold, wrong))
+
+
+def test_shared_labels_exclude_unseen_predictions_but_count_wrong_exact_labels() -> None:
+    """A location called an event is a missed location for F1 and a flip for the diagnostic."""
+    analysis = _load()
+    gold = [dict(start=i, end=i + 1, label=tag) for i, tag in enumerate(["LOC", "ORG", "PER", "PRO"])]
+    predictions = [dict(span, score=0.8) for span in gold]
+    predictions[0]["label"] = "EVT"
+    predictions[2]["score"] = 0.5
+    cells, scores, documents = analysis.prompt_scores([{"id": "a", "spans": gold}], {"a": predictions}, 0.5)
+    assert scores["shared"].f1 == 0.5
+    assert cells["LOC", "EVT"] == cells["PER", "unmatched"] == 1
+    assert analysis.prompt_rates(documents.sum(axis=0)) == pytest.approx([50, 100 / 3, 100, 0])
+
+
 def test_label_error_requires_exact_boundaries_and_score_over_threshold() -> None:
     """A span at threshold and a partial overlap cannot count as a swapped label."""
     gold = [{"start": 0, "end": 5, "label": "LOC"}]

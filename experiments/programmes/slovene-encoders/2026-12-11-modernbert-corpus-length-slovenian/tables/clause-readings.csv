@@ -7,3 +7,19 @@ C5,six-pass-suk,0.016281447795518655,-0.29622905372573577,0.3370104621845093,,1.
 C6,pilot-length-suk,-0.3346283161471342,-0.6681923603764839,0.014860278199020879,,1.0,equivalent
 C7,four-pass-suk,0.1943982232823771,-0.12472815826622462,0.5273225821956448,,1.0,equivalent
 C8,pilot-suk-seeds-6-10,0.050918676276112684,-0.2704356790497136,0.3796005587061913,,1.0,equivalent
+C9,SlavicNER shared F1 · Rebuilt corpus · 4 passes · SlavicNER labels · Location first,86.55521318565503,,,,,answered
+C9,SlavicNER shared F1 · Rebuilt corpus · 4 passes · SlavicNER labels · Organization first,80.12364843597153,,,,,answered
+C9,SlavicNER shared F1 · Rebuilt corpus · 4 passes · SUK labels · Location first,86.55230506328034,,,,,answered
+C9,SlavicNER shared F1 · Rebuilt corpus · 4 passes · SUK labels · Organization first,79.33369563733729,,,,,answered
+C9,SlavicNER shared F1 · Rebuilt corpus · 2.4 passes · SlavicNER labels · Location first,86.24019557524736,,,,,answered
+C9,SlavicNER shared F1 · Rebuilt corpus · 2.4 passes · SlavicNER labels · Organization first,82.71574209870249,,,,,answered
+C9,SlavicNER shared F1 · Rebuilt corpus · 2.4 passes · SUK labels · Location first,86.22328705400966,,,,,answered
+C9,SlavicNER shared F1 · Rebuilt corpus · 2.4 passes · SUK labels · Organization first,82.846684587732,,,,,answered
+C9,SlavicNER shared F1 · Original pilot · 4 passes · SlavicNER labels · Location first,86.49401626351974,,,,,answered
+C9,SlavicNER shared F1 · Original pilot · 4 passes · SlavicNER labels · Organization first,85.70389069765538,,,,,answered
+C9,SlavicNER shared F1 · Original pilot · 4 passes · SUK labels · Location first,86.50953919840504,,,,,answered
+C9,SlavicNER shared F1 · Original pilot · 4 passes · SUK labels · Organization first,85.03358066624281,,,,,answered
+C9,SlavicNER shared F1 · Rebuilt corpus · 6 passes · SlavicNER labels · Location first,86.54232447093965,,,,,answered
+C9,SlavicNER shared F1 · Rebuilt corpus · 6 passes · SlavicNER labels · Organization first,72.44309578241301,,,,,answered
+C9,SlavicNER shared F1 · Rebuilt corpus · 6 passes · SUK labels · Location first,86.54138398399327,,,,,answered
+C9,SlavicNER shared F1 · Rebuilt corpus · 6 passes · SUK labels · Organization first,72.25999323787799,,,,,answered

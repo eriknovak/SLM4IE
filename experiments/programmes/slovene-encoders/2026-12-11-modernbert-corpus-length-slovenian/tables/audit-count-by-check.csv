@@ -3,8 +3,11 @@ rows shared between splits,0,0,Pooled test versus validation
 fewest rows per cell,530,,Pooled test
 fewest seeds per configuration,5,5,GLiNER
 tracked runs,23,23,GLiNER and pretraining
-scratch runs,0,,Results pass reads tracked runs only; 10 calibration scratch runs set D6
+scratch runs,0,0,Results pass reads tracked runs only; 10 calibration scratch runs set D6
 rows shared between splits,0,0,R2 SUK train versus 492 pooled val documents
 rows shared between splits,0,0,R2 SUK train versus 530 pooled test documents
 tracked runs,40,40,R2 Slovene training
 fewest seeds per configuration,10,10,R2 per checkpoint before splitting the pilot control
+rows shared between splits,0,0,R3 SUK train versus SlavicNER test
+tracked runs,160,160,R3 model and prompt pairs
+identical predictions,26720,26720,R3 documents with identical Round 2 spans and scores

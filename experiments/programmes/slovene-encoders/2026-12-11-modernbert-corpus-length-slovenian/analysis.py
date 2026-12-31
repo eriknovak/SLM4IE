@@ -5,6 +5,7 @@ One step per subcommand:
 - `data` tables the rebuilt corpus from its pretokenize manifest, the tokens per word of each
   source from the manifest and the curated corpus's word counts, and the training settings from
   the six-pass config; all three inputs are copied into configs/ without local paths.
+- `round3` checks matching prompts and compares order and inventory on the saved test predictions.
 - `round2` scores the Slovene runs. `sensitivity` repeats the comparisons excluding shared
   documents after count_split_overlap.py test --save-ids. `old-validation` compares the exports
   on both splits after count_split_overlap.py validation --reverse.
@@ -13,7 +14,7 @@ One step per subcommand:
   the pooled test documents at it, and halves the width of the two-level paired interval.
 
 Args:
-    step: data, margin, training, figures, round2, sensitivity, old-validation or results (default: both rounds).
+    step: data, margin, training, figures, round2, round3, sensitivity, old-validation or results (all rounds).
         Training and results use the four document-resampled exports in interim/validation-20261229.
         Score each with the pilot's bootstrap_loss.py using --batch-size 16 --by-document
         and --name set to its variant. Figures reads the saved tables without the tracker.
@@ -41,7 +42,7 @@ import numpy as np
 import yaml
 
 from slm4ie.evaluation.gliner_training import GlinerExperiment, load_split
-from slm4ie.evaluation.scoring import N_RESAMPLES, SEED, Counts, seeded_paired_difference_interval
+from slm4ie.evaluation.scoring import N_RESAMPLES, SEED, Counts, score_document, seeded_paired_difference_interval
 from slm4ie.utils.config import load_yaml
 
 EXPERIMENTS = next(p for p in Path(__file__).resolve().parents if p.name == "experiments")
@@ -108,6 +109,15 @@ MODEL_LABELS = {
 R2_VARIANTS = tuple(f"{name}-suk" for name in VARIANTS)
 MODEL_COLORS = {"pilot": PALETTE[0], "pilot-length": PALETTE[3], "four-pass": PALETTE[1], "six-pass": PALETTE[4]}
 R2_COMMIT = "6e12e0b6d56a1df1e3723920b3deaca6c34dc557"
+R3_COMMIT = "d901dc7591bc69d81bddad910e04bb80e3d4a3db"
+SHARED = ("PER", "LOC", "ORG")
+PROMPTS = {
+    "suk-prompt": ("Location first", "SUK"),
+    "slavicner-aligned": ("Location first", "SlavicNER"),
+    "suk-swapped": ("Organization first", "SUK"),
+    "slavicner-prompt": ("Organization first", "SlavicNER"),
+}
+PROMPT_METRICS = ("shared_f1", "shared_recall", "location_error", "organization_error")
 R2_PAIRS = (
     ("C4", "six-pass-suk", "pilot-suk"),
     ("C5", "six-pass-suk", "four-pass-suk"),
@@ -341,6 +351,8 @@ def backbone_tables(pooled: list[str], entries: list[str], floor: float) -> list
     summary_keys = (
         "validation_f1",
         "test_f1",
+        "relaxed_f1",
+        "partial_f1",
         "fixed_f1",
         "precision",
         "recall",
@@ -359,6 +371,8 @@ def backbone_tables(pooled: list[str], entries: list[str], floor: float) -> list
                     "threshold": run["threshold"],
                     "validation_f1": 100 * run["val_f1"],
                     "test_f1": 100 * pooled_strict.f1,
+                    "relaxed_f1": 100 * pooled_counts(run["scores"], pooled, "relaxed").f1,
+                    "partial_f1": 100 * pooled_counts(run["scores"], pooled, "partial").f1,
                     "fixed_f1": 100 * pooled_counts(run["fixed"], pooled).f1,
                     "precision": 100 * pooled_strict.precision,
                     "recall": 100 * pooled_strict.recall,
@@ -440,6 +454,8 @@ def backbone_tables(pooled: list[str], entries: list[str], floor: float) -> list
     tuning = {normalised_hash(e["text"]) for name in pooled for e in load_split(f"ner/{name}", "val")}
     test = [e for name in pooled for e in load_split(f"ner/{name}", "test")]
     shared = sum(normalised_hash(e["text"]) in tuning for e in test)
+    sources = find_runs(EXPERIMENT.mlflow_experiment, BACKBONES) + find_runs(EXPERIMENT.mlflow_experiment, PRETRAINING)
+    tiers = Counter(run.data.tags["tier"] for run in sources)
     save_table(
         [
             dict(check="rows shared between splits", count=shared, expected=0, note="Pooled test versus validation"),
@@ -447,11 +463,11 @@ def backbone_tables(pooled: list[str], entries: list[str], floor: float) -> list
             dict(
                 check="fewest seeds per configuration", count=min(map(len, groups.values())), expected=5, note="GLiNER"
             ),
-            dict(check="tracked runs", count=len(rows) + len(VARIANTS) - 1, expected=23, note="GLiNER and pretraining"),
+            dict(check="tracked runs", count=tiers["tracked"], expected=23, note="GLiNER and pretraining"),
             dict(
                 check="scratch runs",
-                count=0,
-                expected=None,
+                count=tiers["scratch"],
+                expected=0,
                 note="Results pass reads tracked runs only; 10 calibration scratch runs set D6",
             ),
         ],
@@ -629,7 +645,8 @@ def sweep_table() -> None:
     client = MlflowClient(resolve_tracking_uri(None))
     found = find_runs(
         EXPERIMENT.mlflow_experiment,
-        "tags.round = 'R2' and tags.type = 'tuning' and attributes.status = 'FINISHED'",
+        "tags.round = 'R2' and tags.type = 'tuning' and attributes.status = 'FINISHED' and tags.tier = 'scratch' "
+        "and tags.base_commit = 'a81d00c4778ba2d004e41b9114a5713804ed6fae'",
     )
     order = {name: i for i, name in enumerate(R2_VARIANTS)}
     rows = []
@@ -641,6 +658,7 @@ def sweep_table() -> None:
         rows.append(
             dict(
                 variant=variant,
+                tier=run.data.tags["tier"],
                 lr_encoder=float(run.data.params["lr_encoder"]),
                 validation_f1=100 * float(run.data.metrics["val_pooled_span_f1"]),
                 picked_threshold=float(run.data.metrics["picked_threshold"]),
@@ -651,6 +669,9 @@ def sweep_table() -> None:
             )
         )
     rows.sort(key=lambda r: (order[r["variant"]], r["lr_encoder"], r["base_commit"]))
+    rates = load_yaml(EXPERIMENT.config_path)["suk"]["encoder_rates"]
+    if sorted((r["variant"], r["lr_encoder"]) for r in rows) != sorted((v, rate) for v in order for rate in rates):
+        raise ValueError("Missing or repeated checkpoint and rate in the original sweep")
     save_table(rows, TABLES / "suk-sweep-f1-by-rate.csv")
 
 
@@ -694,6 +715,8 @@ def slovene_tables(*, sensitivity: bool) -> None:
                 dict(
                     validation_f1=100 * run["val_f1"],
                     test_f1=100 * counts.f1,
+                    relaxed_f1=100 * pooled_counts(scores, pooled, "relaxed").f1,
+                    partial_f1=100 * pooled_counts(scores, pooled, "partial").f1,
                     precision=100 * counts.precision,
                     recall=100 * counts.recall,
                     fixed_f1=100 * pooled_counts(run["fixed"], pooled).f1,
@@ -1099,6 +1122,332 @@ def training_tables() -> None:
 
 
 # ===============================
+# Prompt order and label inventory
+# ===============================
+
+
+def prompt_confusion(gold: list[dict], predicted: list[dict]) -> Counter:
+    """Match exact boundaries once, preferring correct labels before counting flips."""
+    locations = defaultdict(set)
+    for span in gold:
+        locations[span["start"], span["end"]].add(span["label"])
+    guesses = defaultdict(set)
+    for span in predicted:
+        guesses[span["start"], span["end"]].add(span["label"])
+
+    cells = Counter()
+    for key in locations.keys() | guesses.keys():
+        actual, output = locations[key], guesses[key]
+        for tag in actual & output:
+            cells[tag, tag] += 1
+        missing, extra = actual - output, output - actual
+        if missing and extra and (len(missing) > 1 or len(extra) > 1):
+            raise ValueError(f"Ambiguous label pairing at {key}")
+        if missing and extra:
+            cells[missing.pop(), extra.pop()] += 1
+        cells.update((tag, "unmatched") for tag in missing)
+        cells.update(("unmatched", tag) for tag in extra)
+    return cells
+
+
+def error_counts(cells: Counter, label: str) -> tuple[int, int]:
+    """Return wrong exact-boundary labels and the full gold denominator."""
+    total = sum(value for (tag, _), value in cells.items() if tag == label)
+    return total - cells[label, label] - cells[label, "unmatched"], total
+
+
+def collapsed(cells: Counter) -> bool:
+    """Require a strict majority of wrong exact-boundary labels for both types."""
+    return all(2 * wrong > total for wrong, total in (error_counts(cells, tag) for tag in ("LOC", "ORG")))
+
+
+def prompt_predictions(folder: Path, dataset: str, ids: set[str]) -> dict[str, list]:
+    """Reject missing, duplicated or unexpected documents before pairing."""
+    with gzip.open(folder / f"test-{dataset}.jsonl.gz", "rt", encoding="utf-8") as lines:
+        rows = list(map(json.loads, lines))
+    spans = {r["id"]: r["spans"] for r in rows}
+    if set(spans) != ids or len(rows) != len(ids):
+        raise ValueError(f"Document mismatch in {folder}, {dataset}")
+    return spans
+
+
+def prompt_scores(examples: list[dict], predictions: dict, threshold: float) -> tuple:
+    """Score common labels on both sides and keep document counts for paired resampling."""
+    cells = Counter()
+    scores = defaultdict(Counts)
+    documents = []
+    for doc in examples:
+        gold = doc["spans"]
+        predicted = [s for s in predictions[doc["id"]] if s["score"] > threshold]
+        matrix = prompt_confusion(gold, predicted)
+        cells.update(matrix)
+        full = score_document(predicted, gold)
+        for tag, count in full.by_label.items():
+            scores[tag] += count
+        scores["all"] += full.strict
+        shared = score_document(
+            [s for s in predicted if s["label"] in SHARED], [s for s in gold if s["label"] in SHARED]
+        )
+        scores["shared"] += shared.strict
+        scores["relaxed"] += shared.relaxed
+        scores["partial"] += shared.partial
+        hits = shared.strict
+        documents.append(
+            [hits.true_positives, hits.predicted, hits.gold, *error_counts(matrix, "LOC"), *error_counts(matrix, "ORG")]
+        )
+    return cells, scores, np.array(documents, dtype=float)
+
+
+def prompt_runs() -> dict:
+    """Join every tracked prompt run to its recorded Round 2 source and seed."""
+    with (TABLES / "suk-f1-by-run.csv").open() as source:
+        models = {r["run_id"]: r for r in csv.DictReader(source)}
+    expected = {(variant, seed, prompt) for variant in R2_VARIANTS for seed in range(1, 11) for prompt in PROMPTS}
+    query = TRACKED.replace("'R1'", "'R3'") + f" and tags.branch = 'HEAD' and tags.base_commit = '{R3_COMMIT}'"
+    runs = {}
+    for run in find_runs(EXPERIMENT.mlflow_experiment, query):
+        tags = run.data.tags
+        model = models[tags["source_run_id"]]
+        prompt = run.data.params["prediction_set"]
+        key = (model["variant"], int(model["seed"]), prompt)
+        if key in runs or tags["seed"] != model["seed"] or tags["variant"] != f"{model['variant']}-{prompt}":
+            raise ValueError(f"Duplicate or mismatched run {run.info.run_id}")
+        runs[key] = model, run.info.run_id
+    if set(runs) != expected or len(models) != 40:
+        raise ValueError(f"Round 3 coverage differs at {expected ^ runs.keys()}")
+    return runs
+
+
+def prompt_rates(counts: np.ndarray) -> np.ndarray:
+    """Return shared F1 and recall, then wrong-label percentages for locations and organizations."""
+    hits, predicted, gold, loc, locations, org, organizations = np.moveaxis(counts, -1, 0)
+    return 100 * np.stack((2 * hits / (predicted + gold), hits / gold, loc / locations, org / organizations), axis=-1)
+
+
+def spread(values: list[float], name: str) -> dict:
+    """Summarize variation among the fine-tuning seeds in one condition."""
+    return {
+        name: mean(values),
+        **{
+            f"{name}_{label}": value
+            for label, value in zip(
+                ("min", "q1", "median", "q3", "max"), np.percentile(values, [0, 25, 50, 75, 100]), strict=True
+            )
+        },
+    }
+
+
+def prompt_tables() -> None:
+    """Check original prompts, then score each factorial cell at all three thresholds."""
+    runs = prompt_runs()
+    config = load_yaml(EXPERIMENT.config_path)
+    conditions, labels, errors, seeds, contrasts = [], [], [], [], []
+    matched = 0
+    for dataset in ("slavicner", "ssj500k", "suk"):
+        examples = load_split(f"ner/{dataset}", "test")
+        ids = {e["id"] for e in examples}
+        original = "slavicner-prompt" if dataset == "slavicner" else "suk-prompt"
+        target_labels = config["repredictions"][original]["prompt_labels"][f"ner/{dataset}"]
+        groups = defaultdict(list)
+        for (variant, seed, prompt), (model, run_id) in sorted(runs.items()):
+            predicted = prompt_predictions(predictions_dir(run_id, EXPERIMENT.data_dir), dataset, ids)
+            if prompt == original:
+                old = prompt_predictions(predictions_dir(model["run_id"], EXPERIMENT.data_dir), dataset, ids)
+                if old != predicted:
+                    raise ValueError(f"Round 2 predictions or scores changed for {run_id}, {dataset}")
+                matched += len(ids)
+            for rule, threshold in (
+                ("validation", float(model["threshold"])),
+                ("fixed", 0.5),
+                ("floor", config["prediction_floor"]),
+            ):
+                cells, scores, documents = prompt_scores(examples, predicted, threshold)
+                order, inventory = PROMPTS[prompt]
+                base = dict(dataset=dataset, variant=variant, order=order, inventory=inventory, threshold_rule=rule)
+                metrics: dict[str, float] = dict(zip(PROMPT_METRICS, prompt_rates(documents.sum(axis=0)), strict=True))
+                metrics.update(
+                    all_f1=100 * scores["all"].f1,
+                    shared_relaxed_f1=100 * scores["relaxed"].f1,
+                    shared_partial_f1=100 * scores["partial"].f1,
+                )
+                seeds.append(
+                    dict(
+                        **base,
+                        seed=seed,
+                        threshold=threshold,
+                        **metrics,
+                        collapsed=int(collapsed(cells)),
+                        source_run_id=model["run_id"],
+                        run_id=run_id,
+                    )
+                )
+                groups[rule, variant, prompt].append((base, cells, scores, documents, metrics))
+
+        # pool confusion counts and preserve each seed's scores
+        for (rule, variant, prompt), group in groups.items():
+            base = group[0][0]
+            matrix = sum((item[1] for item in group), Counter())
+            summary = dict(
+                **base, seeds=len(group), documents=len(ids), collapsed_seeds=sum(collapsed(item[1]) for item in group)
+            )
+            for metric in group[0][4]:
+                summary.update(spread([item[4][metric] for item in group], metric))
+            conditions.append(summary)
+            for tag in target_labels:
+                values = [item[2][tag] for item in group]
+                labels.append(
+                    dict(
+                        **base,
+                        label=tag,
+                        gold=values[0].gold,
+                        **spread([100 * v.f1 for v in values], "f1"),
+                        **spread([100 * v.recall for v in values], "recall"),
+                    )
+                )
+            outputs = config["repredictions"][prompt]["prompt_labels"][f"ner/{dataset}"]
+            for actual in [*target_labels, "unmatched"]:
+                total = sum(matrix[actual, guess] for guess in [*outputs, "unmatched"])
+                for guess in [*outputs, "unmatched"]:
+                    count = matrix[actual, guess]
+                    errors.append(
+                        dict(
+                            **base,
+                            gold=actual,
+                            predicted=guess,
+                            occurrences=count,
+                            total=total,
+                            percent=100 * count / total if total else None,
+                        )
+                    )
+        print(f"Scored {dataset} across {len(groups)} conditions", flush=True)
+        contrasts.extend(prompt_contrasts(dataset, groups))
+
+    # refresh only the round three audit
+    with (TABLES / "audit-count-by-check.csv").open() as source:
+        audit = [r for r in csv.DictReader(source) if not r["note"].startswith("R3 ")]
+    train = {normalised_hash(e["text"]) for e in load_split("ner/suk", "train")}
+    overlap = sum(normalised_hash(e["text"]) in train for e in load_split("ner/slavicner", "test"))
+    audit.extend(
+        [
+            dict(
+                check="rows shared between splits", count=overlap, expected=0, note="R3 SUK train versus SlavicNER test"
+            ),
+            dict(check="tracked runs", count=len(runs), expected=160, note="R3 model and prompt pairs"),
+            dict(
+                check="identical predictions",
+                count=matched,
+                expected=40 * (138 + 88 + 442),
+                note="R3 documents with identical Round 2 spans and scores",
+            ),
+        ]
+    )
+    for name, rows in (
+        ("f1-by-condition", conditions),
+        ("f1-by-label", labels),
+        ("errors-by-label", errors),
+        ("by-seed", seeds),
+        ("contrasts-by-condition", contrasts),
+    ):
+        save_table(rows, TABLES / f"prompt-order-{name}.csv")
+    save_table(audit, TABLES / "audit-count-by-check.csv")
+
+
+def prompt_readings() -> None:
+    """Record each prompt's mean SlavicNER shared-label F1 at validation thresholds for C9."""
+    path = TABLES / "clause-readings.csv"
+    with path.open() as source:
+        rows = [r for r in csv.DictReader(source) if r["clause"] != "C9"]
+    with (TABLES / "prompt-order-f1-by-condition.csv").open() as source:
+        for r in csv.DictReader(source):
+            if r["dataset"] == "slavicner" and r["threshold_rule"] == "validation":
+                rows.append(
+                    dict(
+                        clause="C9",
+                        qualifier=f"SlavicNER shared F1 · {r['model']} · {r['inventory']} labels · {r['order']}",
+                        value=r["shared_f1"],
+                        ci_low="",
+                        ci_high="",
+                        bar="",
+                        margin="",
+                        outcome="answered",
+                    )
+                )
+    save_table(rows, path)
+
+
+def prompt_contrasts(dataset: str, groups: dict) -> list[dict]:
+    """Resample documents jointly, pairing seed draws except for the disjoint pilot halves."""
+    rng = np.random.default_rng(SEED)
+    size = len(next(iter(groups.values()))[0][3])
+    weights = rng.multinomial(size, np.full(size, 1 / size), size=N_RESAMPLES).astype(float)
+    paired = rng.integers(10, size=(N_RESAMPLES, 10))
+    halves = rng.integers(5, size=(2, N_RESAMPLES, 5))
+    indices = np.arange(N_RESAMPLES)[:, None]
+    rows = []
+    for rule in ("validation", "fixed", "floor"):
+        # each resampled document contributes its seven counts to every seed
+        points, draws = {}, {}
+        for (threshold, variant, prompt), group in groups.items():
+            if threshold != rule:
+                continue
+            matrix = np.stack([item[3] for item in group], axis=1)
+            totals = weights @ matrix.reshape(size, -1)
+            points[variant, prompt] = prompt_rates(matrix.sum(axis=0))
+            draws[variant, prompt] = prompt_rates(totals.reshape(N_RESAMPLES, 10, 7))
+
+        comparisons = []
+        for variant in R2_VARIANTS:
+            for new, old in (
+                ("suk-swapped", "suk-prompt"),
+                ("slavicner-aligned", "suk-prompt"),
+                ("slavicner-prompt", "slavicner-aligned"),
+                ("slavicner-prompt", "suk-swapped"),
+            ):
+                comparisons.append(("prompt", variant, new, variant, old))
+        for prompt in PROMPTS:
+            comparisons.append(("checkpoint", "six-pass-suk", prompt, "pilot-suk", prompt))
+            comparisons.append(("seeds 6–10 minus 1–5", "pilot-suk", prompt, "pilot-suk", prompt))
+
+        for kind, variant, prompt, reference, baseline in comparisons:
+            left, right = (variant, prompt), (reference, baseline)
+            if left == right:
+                estimate = points[left][5:].mean(axis=0) - points[right][:5].mean(axis=0)
+                samples = (draws[left][indices, 5 + halves[0]] - draws[right][indices, halves[1]]).mean(axis=1)
+            else:
+                estimate = (points[left] - points[right]).mean(axis=0)
+                samples = (draws[left] - draws[right])[indices, paired].mean(axis=1)
+            for i, metric in enumerate(PROMPT_METRICS):
+                primary = (
+                    dataset == "slavicner"
+                    and rule == "validation"
+                    and kind == "checkpoint"
+                    and metric.endswith("_error")
+                )
+                tail = 0.025 / 8 if primary else 0.025
+                low, high = np.quantile(samples[:, i], [tail, 1 - tail])
+                rows.append(
+                    dict(
+                        dataset=dataset,
+                        threshold_rule=rule,
+                        comparison=kind,
+                        variant=variant,
+                        reference=reference,
+                        order=PROMPTS[prompt][0],
+                        inventory=PROMPTS[prompt][1],
+                        reference_order=PROMPTS[baseline][0],
+                        reference_inventory=PROMPTS[baseline][1],
+                        metric=metric,
+                        scope="primary" if primary else "exploratory",
+                        difference=estimate[i],
+                        confidence=100 * (1 - 2 * tail),
+                        ci_low=low,
+                        ci_high=high,
+                    )
+                )
+    return rows
+
+
+# ===============================
 # Figures
 # ===============================
 
@@ -1141,10 +1490,12 @@ def validation_figure(rows: list[dict[str, str]]) -> Any:
         pilot = r["variant"] == "pilot"
         value = float(r["loss"])
         axis.errorbar(
-            [float(r["tokens_b"]) + {"pilot": -2, "pilot-length": 2}.get(r["variant"], 0)],
+            [float(r["tokens_b"])],
             [value],
             yerr=[[value - float(r["ci_low"])], [float(r["ci_high"]) - value]],
             fmt="s" if pilot else "o",
+            markerfacecolor="none" if pilot else MODEL_COLORS[r["variant"]],
+            markersize=11 if pilot else 6,
             capsize=3,
             color=MODEL_COLORS[r["variant"]],
             label=MODEL_LABELS[r["variant"]],
@@ -1232,6 +1583,49 @@ def slovene_figure() -> None:
     )
 
 
+def prompt_figure() -> None:
+    """Compare order within each model and label inventory on SlavicNER."""
+    with (TABLES / "prompt-order-contrasts-by-condition.csv").open() as source:
+        rows = [
+            r
+            for r in csv.DictReader(source)
+            if r["dataset"] == "slavicner"
+            and r["threshold_rule"] == "validation"
+            and r["comparison"] == "prompt"
+            and r["metric"] == "shared_f1"
+            and r["order"] != r["reference_order"]
+        ]
+    records: list[ForestRecordAttrs] = [
+        ForestRecordAttrs(
+            label=f"{r['model']} · {r['inventory']}",
+            estimate=float(r["difference"]),
+            low=float(r["ci_low"]),
+            high=float(r["ci_high"]),
+            emphasis="highlight",
+        )
+        for r in rows
+    ]
+    save_figure(
+        lambda: ForestChart(
+            records,
+            title="SlavicNER after Slovene fine-tuning",
+            xlabel="Organization first − location first (shared-label F1 points)",
+            ylabel="Pretraining model · prompt labels",
+            vlines=[{"x": 0.0, "label": "No difference"}],
+            show_values=True,
+            values_title="Difference [95% interval]",
+            value_format="{x:.2f}",
+            style=cast(ForestStyleAttrs, {"plot_forest_interval_width": 2.0}),
+            figsize=FULL_WIDTH,
+            show_grid=SHOW_GRID.X,
+            show_legend=True,
+            legend={"location": LEGEND_LOCATION.OUTSIDE_BOTTOM},
+        ),
+        RECORD_DIR / "figures" / "prompt-order-contrasts-by-condition.svg",
+        claim=Claim("C9", "Shared-label F1"),
+    )
+
+
 def figures(*, log: bool = False) -> None:
     """Draw the loss and stability figures from the saved training tables."""
     (RECORD_DIR / "figures").mkdir(exist_ok=True)
@@ -1261,7 +1655,17 @@ def get_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument(
         "step",
-        choices=["data", "margin", "training", "results", "figures", "round2", "sensitivity", "old-validation"],
+        choices=[
+            "data",
+            "margin",
+            "training",
+            "results",
+            "figures",
+            "round2",
+            "round3",
+            "sensitivity",
+            "old-validation",
+        ],
         nargs="?",
         default="results",
         help="Summarize data, calibrate the margin or score the tracked runs",
@@ -1281,6 +1685,11 @@ def main(args: argparse.Namespace) -> None:
     if args.step == "old-validation":
         validation_split_table()
         return
+    if args.step == "round3":
+        prompt_tables()
+        prompt_readings()
+        prompt_figure()
+        return
     if args.step in ("round2", "sensitivity"):
         slovene_tables(sensitivity=args.step == "sensitivity")
         slovene_figure()
@@ -1288,6 +1697,7 @@ def main(args: argparse.Namespace) -> None:
     if args.step == "figures":
         figures()
         slovene_figure()
+        prompt_figure()
         return
     if args.step in ("training", "results"):
         training_tables()
@@ -1302,6 +1712,9 @@ def main(args: argparse.Namespace) -> None:
         slovene_tables(sensitivity=True)
         slovene_figure()
         validation_split_table()
+        prompt_tables()
+        prompt_readings()
+        prompt_figure()
         return
     if args.step == "margin":
         config = load_yaml(EXPERIMENT.config_path)
