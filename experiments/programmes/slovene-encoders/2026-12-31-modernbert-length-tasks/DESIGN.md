@@ -10,7 +10,7 @@ The [experiment record](README.md) contains the question and findings.
 - **Tests**: Does longer pretraining help grammatical prediction once entity scores level off?
 - **Clauses**: C1, C2, C3, Q1
 - **Budget**: 27 independent fine-tunes without a time cap. Stop a fit after three epochs without improvement.
-- **Pre-registered at**:
+- **Pre-registered at**: 64e4713
 - **Closed**:
 
 ## Design
@@ -33,7 +33,7 @@ The [experiment record](README.md) contains the question and findings.
 
 - **SUK** (benchmark; gold labels): one item is a document with typed character spans. Keep the registry exclusions and original document splits. Read the frozen copy in the final data directory. [Size](tables/dataset-suk-summary.csv) [Fields](tables/dataset-suk-fields.csv) [Counts](tables/dataset-suk-statistics.csv)
 - **Janes-Tag** (benchmark; gold labels): one item is a social media document. Use only its test split for transfer. Read the frozen copy in the final data directory. [Size](tables/dataset-janes-tag-summary.csv) [Fields](tables/dataset-janes-tag-fields.csv) [Counts](tables/dataset-janes-tag-statistics.csv)
-- **Slovenian-SSJ** (benchmark; gold labels): one item is a sentence with words, universal tags, heads and relations. Retain the published splits and document identifiers. Read the frozen copy in the final data directory. [Size](tables/dataset-ssj-ud-summary.csv) [Fields](tables/dataset-ssj-ud-fields.csv) [Counts](tables/dataset-ssj-ud-statistics.csv)
+- **Slovenian-SSJ** (benchmark; gold labels): one item is a sentence with words, universal tags, heads and relations. Retain the published splits and document identifiers. Read the frozen copy in the final data directory. [Size](tables/dataset-ssj-ud-summary.csv) [Fields](tables/dataset-ssj-ud-fields.csv) [Counts](tables/dataset-ssj-ud-statistics.csv) [Most test documents contain fewer than 1,000 words. The longest contains about 4,000.](figures/dataset-ssj-ud-documents-by-length.svg)
 
 ## Methods
 
@@ -69,6 +69,20 @@ The [experiment record](README.md) contains the question and findings.
   7. Omit draws without the target tag from all paired scores for that tag. Report the valid draw count.
 - **Code**: `compare_scores.py::compare`
 
+### M4 — Check model inputs and checkpoint recovery
+
+- **Input**: The prepared splits from [M1] and the settings in `configs/ablation-duration.yaml`.
+- **Output**: Input alignment, small batch fitting, throughput and checkpoint recovery checks.
+- **How**: Test the checks on deliberately faulty inputs. Compare original words with grouped tokens. Fit short examples with and without words. Repeat validation before and after restoring the weights.
+- **Code**: `sanity.py::run_checks`
+
+### M5 — Verify the reported scores against tracked runs
+
+- **Input**: Frozen split statistics, tracked model identifiers and the counts from [M2].
+- **Output**: Dataset summaries, paired score tables and duration choices.
+- **How**: Match each run to the registered revision, task, duration and seed. Recompute the comparisons [M3]. Check the scores against MLflow and the choices against the saved validation decisions.
+- **Code**: `analysis.py::duration_readings`
+
 ## Decisions
 
 ### D1 — Reuse only the rebuilt pretraining trajectory
@@ -100,10 +114,11 @@ The [experiment record](README.md) contains the question and findings.
 
 ```bash
 python experiments/programmes/slovene-encoders/2026-12-31-modernbert-length-tasks/prepare_tasks.py
-python experiments/programmes/slovene-encoders/2026-12-31-modernbert-length-tasks/analysis.py
+python experiments/programmes/slovene-encoders/2026-12-31-modernbert-length-tasks/analysis.py --datasets-only
+python experiments/programmes/slovene-encoders/2026-12-31-modernbert-length-tasks/sanity.py plant
 python experiments/programmes/slovene-encoders/2026-12-31-modernbert-length-tasks/sanity.py data
 python experiments/programmes/slovene-encoders/2026-12-31-modernbert-length-tasks/sanity.py training
 python experiments/programmes/slovene-encoders/2026-12-31-modernbert-length-tasks/sanity.py resources
 python experiments/programmes/slovene-encoders/2026-12-31-modernbert-length-tasks/train_tasks.py --results round-one
-python experiments/programmes/slovene-encoders/2026-12-31-modernbert-length-tasks/compare_scores.py --results data/experiments/modernbert-length-tasks/interim/round-one --output experiments/programmes/slovene-encoders/2026-12-31-modernbert-length-tasks/tables
+python experiments/programmes/slovene-encoders/2026-12-31-modernbert-length-tasks/analysis.py
 ```

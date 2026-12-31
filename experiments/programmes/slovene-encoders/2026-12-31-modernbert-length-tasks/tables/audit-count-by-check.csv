@@ -1,0 +1,6 @@
+check,count,expected,note
+rows shared between splits,,,Prior split review outside this comparison
+fewest rows per cell,1,,Documents with targets
+fewest seeds per configuration,3,3,
+tracked runs,27,27,
+scratch runs,0,,
