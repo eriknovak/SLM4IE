@@ -114,8 +114,8 @@ COLUMN_WIDTHS_PX: dict[str, int] = {
     "two-column": 374,
     "full-width": 963,
 }
-# a figure whose width over height is under this takes half the row, as the record
-# page sets it (labflow_report/record.py NARROW_FIGURE; a test keeps the two equal)
+# figures below this ratio take half a row (labflow/references/figures.md)
+# the optional test compares this cutoff with labflow/checker/create_assets.py
 NARROW_FIGURE = 1.8
 CSS_PX_PER_INCH = 96
 # the figure sizes that pass the floor, one per place; the module docstring has the table
