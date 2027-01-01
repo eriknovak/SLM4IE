@@ -1,0 +1,7 @@
+task,dataset,metric,resampling,val_top1,val_choice,test_top1,top1_agrees,choice_matches_test_top1
+ner,suk,strict_f1,document,six-pass-tuned,pilot-length-tuned,six-pass-tuned,True,False
+ner,suk,strict_f1,independent,six-pass-tuned,pilot-length-tuned,six-pass-tuned,True,False
+pos,ssj_ud,accuracy,document,six-pass-tuned,pilot-length-tuned,pilot-length-tuned,False,True
+pos,ssj_ud,accuracy,independent,six-pass-tuned,pilot-length-tuned,pilot-length-tuned,False,True
+parse,ssj_ud,las,document,six-pass-tuned,pilot-length-tuned,six-pass-tuned,True,False
+parse,ssj_ud,las,independent,six-pass-tuned,pilot-length-tuned,six-pass-tuned,True,False

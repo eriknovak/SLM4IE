@@ -19,6 +19,10 @@ evidence:
   F2: {kind: downstream, measured_on: encoder-transformers/modernbert}
   F3: {kind: downstream, measured_on: encoder-transformers/modernbert}
   F4: {kind: downstream, measured_on: encoder-transformers/modernbert}
+  F6: {kind: downstream, measured_on: encoder-transformers/modernbert}
+  F7: {kind: downstream, measured_on: encoder-transformers/modernbert}
+  F8: {kind: downstream, measured_on: encoder-transformers/modernbert}
+  F9: {kind: downstream, measured_on: encoder-transformers/modernbert}
 types: [ablation]
 concluded:
 ---
@@ -138,3 +142,50 @@ The [design](DESIGN.md) describes the checkpoints, splits and scoring.
 - **Implication**: Round 2 sweeps encoder learning rates per checkpoint and task, raises entity and parsing epoch caps, and runs five seeds.
 - **History**:
   - 2026-12-31 Extracted epoch histories for all 27 tracked runs from MLflow.
+
+### F6 — Tuned entity scores change little beyond four passes · key
+
+- **Summary**: Exact entity F1 rose from 95.79 to 95.94 on SUK. Janes-Tag changed from 22.44 to 22.35.
+- **Runs**: `328b57d249904886b622631e78d38537`, `d0cec890c80e4fb39454101b3f2654ee`, `ef35926f184e4af284eb59d62947dcee`, `99c0543010204ebdbfe23610eb575f26`, `c69f5c7624bc4412943639bdfc003bf1`, `c3e712f828a7407fbbe83acfe45fa7be`, `f41e7cce7815479d8b3aa0ce5dfc2222`, `b884025294ff43e485ebbaf8d0d8b91c`, `f0427c36668e43419f756c7c420bb93a`, `052eba49a88745fc802d5e3485a5ac51`, `b8c6335bc83b4616b1cfd0919bea6491`, `1e16b094f6a840309e6c5253a7776e7b`, `afc056db92b349879708a7e23fa49712`, `bb4f06ede7a441f2b7923a192201ffcb`, `e44263c69e134c45930fd668b353aef6`
+- **Result**: [Tuned entity scores, label support and macro averages](tables/r2-score-by-duration.csv)
+- **Reading**:
+  - **The earlier transfer drop did not recur.** [C4] is answered. The [six-minus-four intervals](tables/r2-difference-by-duration.csv) span −0.29 to +0.61 points on SUK and −2.46 to +2.07 on Janes-Tag. These intervals resample paired documents and draw seeds independently for each duration.
+  - **Giving labels equal weight leaves the difference uncertain.** Both macro intervals include zero on both datasets. Only five Janes-Tag documents contain [derived person names](tables/r2-label-counts-by-split.csv). More examples could change their contribution.
+  - **Partial overlap tells a different story.** Janes-Tag partial F1 fell from 54.78 at 2.36 passes to 48.74 at six. Its unadjusted interval spans −10.43 to −1.76 points. This secondary measure accepts one shared character with matching type.
+- **History**:
+  - 2027-01-01 Compared [individual runs](tables/r2-score-by-run.csv) after rate selection. The [boundary audit](tables/r2-boundary-alignment-by-split.csv) retains all references.
+
+### F7 — Tuned tagging accuracy remains near its ceiling · key
+
+- **Summary**: From four to six passes, accuracy rose from 99.107% to 99.142%. Supported-tag macro F1 rose from 96.95 to 97.06.
+- **Runs**: `20c1133819264002b8e3add6e1dc5942`, `3775f4b8935b46e09554d5e64b8c8d14`, `997104525a4c477bbb10245bfb702f42`, `4f3cd8da75074539ab7016851fbd186e`, `13d9adad25d54d328046f20e25549bbe`, `571c1cc80ac0451d8e6a7d1a0ebd654d`, `4be6d63c4da04ff0aacc50198823cd34`, `15e6097751e64b508a58dc97654ffdd0`, `f440f84a0be045618b12c68d64a58c26`, `32e200dfcc2a41be896b515b65617513`, `52643701799c47fbbf044618cc101e73`, `b184c54d98c3414b9d4c0a67ecb0c2ac`, `eaf69a56b687448ca7291bb50b224fab`, `4bdf6ee1b74a4a30a1834859e456b50f`, `fb40998a754f4f0fb66ee68ad3645755`
+- **Result**: [Per-tag and macro scores with valid resampling counts](tables/r2-score-by-duration.csv)
+- **Reading**:
+  - **Neither measure resolves a gain.** [C5] is answered. The [independent-seed intervals](tables/r2-difference-by-duration.csv) span −0.05 to +0.13 percentage points for accuracy and −0.27 to +0.56 points for supported-tag macro F1.
+  - **Rare tags change the direction.** Across all tags, macro F1 fell from 97.08 to 96.71. Only 6,301 of 10,000 draws had every denominator. Interjections occur in one document. More documents could reverse the ranking.
+- **History**:
+  - 2027-01-01 The supported average gives equal weight to the 15 tags present in at least ten test documents.
+
+### F8 — Tuned parsing gains depend on comparison adjustment · key
+
+- **Summary**: Labeled attachment rose from 94.85% at four passes to 95.13% at six. The unadjusted 95% interval was +0.04 to +0.50 percentage points.
+- **Runs**: `ff3a77e2fe024bc987a4430e78938c28`, `3fd4014c6a994def9b9f36af8af670f4`, `66253ede1a3547bb9c8364f1411ccf8a`, `fe17892ac76a4bb1ae62f428d0db31f7`, `0b334eb5a546492892d432c053bff619`, `ee28687ca5254a55814bb598c4e19e54`, `440cb657cf764d7cb2c141b98413837f`, `ee3ab4d7ecd44f1196eb5a6f713d5c68`, `27640d75038d460681e0c649975ff4ed`, `cf8fe0f5ef90436ba41e9225d72318e5`, `54eb2906c8384e3da6fec1c62fd36d44`, `960d6d021c874ac09caee851159c54b6`, `d1bc7e64afbd4fcb9d376d7d40130457`, `787095cbc4c5475091272388f5c3d1c9`, `afcf4e3e6dea42e384e58c98f4716eca`
+- **Result**: [Attachment differences with paired documents, independent seeds and adjustment across primary comparisons](tables/r2-difference-by-duration.csv)
+- **Reading**:
+  - **The gain is suggestive.** [C6] is answered. The Holm adjustment across twelve primary comparisons gives p = 0.286. The simultaneous interval spans −0.08 to +0.62 percentage points.
+  - **The comparison depends on the reference.** Six passes against 2.36 gives an interval from −0.03 to +0.53 points. [Unlabeled attachment](tables/r2-score-by-duration.csv) rose from 96.10% at four passes to 96.28% at six. Its interval includes zero.
+  - **Longer training could change the ordering.** Four of five six-pass fits reached the epoch limit. One peaked there, according to the [training curves](tables/r2-training-curves-by-run.csv).
+- **History**:
+  - 2027-01-01 Compared tuned models on the same [document splits](tables/r2-ssj-overlap-by-split.csv).
+
+### F9 — The longest schedule leads validation but the shortest qualifies · key
+
+- **Summary**: Six passes led all three validation means. Both uncertainty estimates retained 2.36 passes across all tasks.
+- **Runs**: `328b57d249904886b622631e78d38537`, `d0cec890c80e4fb39454101b3f2654ee`, `ef35926f184e4af284eb59d62947dcee`, `99c0543010204ebdbfe23610eb575f26`, `c69f5c7624bc4412943639bdfc003bf1`, `c3e712f828a7407fbbe83acfe45fa7be`, `f41e7cce7815479d8b3aa0ce5dfc2222`, `b884025294ff43e485ebbaf8d0d8b91c`, `f0427c36668e43419f756c7c420bb93a`, `052eba49a88745fc802d5e3485a5ac51`, `b8c6335bc83b4616b1cfd0919bea6491`, `1e16b094f6a840309e6c5253a7776e7b`, `afc056db92b349879708a7e23fa49712`, `bb4f06ede7a441f2b7923a192201ffcb`, `e44263c69e134c45930fd668b353aef6`, `e28f891efcb6407cbfd27960bb4dfa9f`, `2c45bb7829e241adac10404151548732`, `232e7713db1044f69439d0e634db1bb9`, `9a602935cb7f4d4b8ab713ec40b65788`, `2812b53b74ce4c3dabbcaf8661abda9c`, `20c1133819264002b8e3add6e1dc5942`, `3775f4b8935b46e09554d5e64b8c8d14`, `997104525a4c477bbb10245bfb702f42`, `4f3cd8da75074539ab7016851fbd186e`, `13d9adad25d54d328046f20e25549bbe`, `571c1cc80ac0451d8e6a7d1a0ebd654d`, `4be6d63c4da04ff0aacc50198823cd34`, `15e6097751e64b508a58dc97654ffdd0`, `f440f84a0be045618b12c68d64a58c26`, `32e200dfcc2a41be896b515b65617513`, `52643701799c47fbbf044618cc101e73`, `b184c54d98c3414b9d4c0a67ecb0c2ac`, `eaf69a56b687448ca7291bb50b224fab`, `4bdf6ee1b74a4a30a1834859e456b50f`, `fb40998a754f4f0fb66ee68ad3645755`, `74ab74d18d4b494f9dbc27c2401cd5c9`, `b96c8506591a4b728b3199d766a10bac`, `bc66f0bec80440d7b43945d5109ff95e`, `11267b039f574ef288f413028d3073be`, `97524834df7a4357bcb533aaa8a15982`, `ff3a77e2fe024bc987a4430e78938c28`, `3fd4014c6a994def9b9f36af8af670f4`, `66253ede1a3547bb9c8364f1411ccf8a`, `fe17892ac76a4bb1ae62f428d0db31f7`, `0b334eb5a546492892d432c053bff619`, `ee28687ca5254a55814bb598c4e19e54`, `440cb657cf764d7cb2c141b98413837f`, `ee3ab4d7ecd44f1196eb5a6f713d5c68`, `27640d75038d460681e0c649975ff4ed`, `cf8fe0f5ef90436ba41e9225d72318e5`, `54eb2906c8384e3da6fec1c62fd36d44`, `960d6d021c874ac09caee851159c54b6`, `d1bc7e64afbd4fcb9d376d7d40130457`, `787095cbc4c5475091272388f5c3d1c9`, `afcf4e3e6dea42e384e58c98f4716eca`, `69529fc015714c6e9ff706467debcbf0`, `91e70ce69d8443178f5c8c25b2102f3b`, `270d6881b02c43be872c268ddd31345f`, `6ec9ce403c904d7b90ee9a907153655e`, `c80ca29d3b2b4c70bbdc6187391fa7be`
+- **Result**: [Validation leaders, shortest retained schedules and test leaders](tables/r2-validation-test-agreement-by-task.csv)
+- **Reading**:
+  - **Validation and test leaders agreed on two tasks.** [Q2] is answered. Six passes led on SUK and parsing. The shortest led tagging. Six passes ranked first in [94.6% of parsing test resamples](tables/r2-rank-frequency-by-duration.csv).
+  - **Validation gaps were small.** The shortest checkpoint stayed [within one standard error](tables/r2-retention-by-duration.csv) of each leader. Both methods selected the [same common duration](tables/r2-recommendation-by-task.csv). This rule favors lower cost without establishing equivalence.
+  - **Training variation matters.** Every [split-seed control interval](tables/r2-control-by-task.csv) included zero. No primary difference survived the [Holm adjustment](tables/r2-difference-by-duration.csv). Repeating [rate selection](tables/r2-sweep-by-rate.csv) with another seed could change the ranking.
+- **History**:
+  - 2027-01-01 Compared the combined recipe against the earlier ranking [F4]. Learning rates, epoch limits, patience and seed count changed together.

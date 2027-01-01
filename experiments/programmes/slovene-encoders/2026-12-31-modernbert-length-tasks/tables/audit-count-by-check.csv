@@ -1,6 +1,6 @@
 check,count,expected,note
 rows shared between splits,,,Prior split review outside this comparison
 fewest rows per cell,1,,Documents with targets
-fewest seeds per configuration,3,3,
-tracked runs,27,27,
-scratch runs,0,,
+fewest seeds per configuration,5,5,Round 2
+tracked runs,60,60,Round 2
+scratch runs,45,,Round 2 tuning only

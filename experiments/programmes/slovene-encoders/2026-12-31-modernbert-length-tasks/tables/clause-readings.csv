@@ -17,3 +17,21 @@ Q1,document parse pilot-length,66838751852,,,,,answered
 Q1,joint ner pilot-length,66838751852,,,,,answered
 Q1,joint pos pilot-length,66838751852,,,,,answered
 Q1,joint parse pilot-length,66838751852,,,,,answered
+C4,pilot-length-tuned janes_tag,22.921826780739142,18.69463001310021,27.375644750755452,,,answered
+C4,four-pass-tuned janes_tag,22.437619319370054,18.168795461925882,27.00471457410765,,,answered
+C4,six-pass-tuned janes_tag,22.353888516337033,18.10113488984587,26.83612475416512,,,answered
+C4,pilot-length-tuned suk,95.40675349312014,94.452446071678,96.2588220062889,,,answered
+C4,four-pass-tuned suk,95.7928845467374,94.87651995022678,96.61178917955463,,,answered
+C4,six-pass-tuned suk,95.94219426893683,95.08765166796186,96.70574027559049,,,answered
+C5,pilot-length-tuned ssj_ud,99.15336844587691,98.95719004520411,99.32605950860537,,,answered
+C5,four-pass-tuned ssj_ud,99.10698844430469,98.86012684890613,99.29297732747258,,,answered
+C5,six-pass-tuned ssj_ud,99.14236302177503,98.89245617461846,99.35560867484435,,,answered
+C6,pilot-length-tuned ssj_ud,94.89269711500668,94.21418431306519,95.51016107687946,,,answered
+C6,four-pass-tuned ssj_ud,94.84946152032073,94.18454731929333,95.41841701892831,,,answered
+C6,six-pass-tuned ssj_ud,95.13167203836176,94.46051803132573,95.72577474215339,,,answered
+Q2,document ner pilot-length-tuned,66838751852,,,,,answered
+Q2,document pos pilot-length-tuned,66838751852,,,,,answered
+Q2,document parse pilot-length-tuned,66838751852,,,,,answered
+Q2,independent ner pilot-length-tuned,66838751852,,,,,answered
+Q2,independent pos pilot-length-tuned,66838751852,,,,,answered
+Q2,independent parse pilot-length-tuned,66838751852,,,,,answered

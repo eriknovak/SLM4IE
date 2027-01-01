@@ -1,0 +1,7 @@
+task,metric,resampling,task_choice,task_tokens,common_choice,common_tokens
+ner,strict_f1,document,pilot-length-tuned,66838751852,pilot-length-tuned,66838751852
+pos,accuracy,document,pilot-length-tuned,66838751852,pilot-length-tuned,66838751852
+parse,las,document,pilot-length-tuned,66838751852,pilot-length-tuned,66838751852
+ner,strict_f1,independent,pilot-length-tuned,66838751852,pilot-length-tuned,66838751852
+pos,accuracy,independent,pilot-length-tuned,66838751852,pilot-length-tuned,66838751852
+parse,las,independent,pilot-length-tuned,66838751852,pilot-length-tuned,66838751852

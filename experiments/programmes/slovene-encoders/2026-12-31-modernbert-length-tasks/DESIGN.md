@@ -106,7 +106,7 @@ The [experiment record](README.md) contains the question and findings.
 ### M6 — Sweep encoder rates and fit five tuned seeds per checkpoint
 
 - **Input**: Frozen splits from [M1], task heads from [M2] and Round 2 settings in `configs/ablation-duration-r2.yaml`.
-- **Output**: `selected-rates.json`, per-document counts including per-label NER and per-tag POS F1 counts, and MLflow tracked runs.
+- **Output**: `selected-rates.json`, per-label entity counts, per-tag part-of-speech counts and MLflow tracked runs.
 - **How**:
   1. Audit `ssj_ud` cross-split document-ID disjointness, per-label gold entity counts and unrepresentable NER boundaries.
   2. Sweep `encoder_lr` over `{1e-5, 2e-5, 4e-5, 8e-5}` on seed 0 (extending one step on grid-edge picks) using validation alone.
@@ -121,11 +121,12 @@ The [experiment record](README.md) contains the question and findings.
 - **Output**: Round 2 score, difference, retention, recommendation, agreement and control tables.
 - **How**:
   1. Resample documents (shared across durations) and five seeds independently per duration over 10,000 draws.
-  2. Compute micro strict F1, 5-label and 3-label (`PER`, `LOC`, `ORG`) macro F1, relaxed and partial F1 for NER; word accuracy, supported-tag (≥10 docs) and 17-tag macro F1 for POS; LAS and UAS for parsing.
+  2. Compute exact pooled, five-label, three-label, relaxed and partial entity F1. Score tagging by accuracy and macro F1 across supported tags and all tags. Report labeled and unlabeled attachment.
   3. Exclude `four-pass-control` from validation retention; compare it against `four-pass-tuned` in `r2-control-by-task.csv`.
   4. Apply the Holm adjustment to two-sided bootstrap tail frequencies across the 12 primary test pairs as a sensitivity check.
   5. Compare unrounded validation and test leaders on SUK and Slovenian-SSJ. Divide first-place credit equally among ties within each draw.
   6. Report the tags represented in at least ten documents on each split. Only the test subset defines the reported supported-tag test score.
+  7. Flag conditional intervals when any class has a zero denominator in some draws. Compare seed means without pairing seed indices across checkpoints.
 - **Code**: `compare_scores_r2.py::compare_r2`
 - **Round**: R2
 
@@ -154,7 +155,7 @@ The [experiment record](README.md) contains the question and findings.
 
 ### D4 — Tune encoder learning rates per checkpoint and align metrics with SloBERTa
 
-- **Decision**: Sweep `encoder_lr` over `{1e-5, 2e-5, 4e-5, 8e-5}` per task and checkpoint on seed 0 using the primary micro validation metric (lowest rate on ties, extending one step only on a grid-edge pick); raise caps to 15 epochs (patience 4) for NER and POS and 30 (patience 5) for parsing; run five seeds with independent seed resampling plus a five-seed split control (`four-pass-control`, excluded from retention) on all three tasks; report 5-label and 3-label (`PER`/`LOC`/`ORG`) NER macro F1, partial F1, supported-tag (≥10 test docs) and 17-tag POS macro F1, and Holm–Bonferroni sensitivity on the 12 primary pairs.
+- **Decision**: Tune the encoder rate on seed zero for each task and duration [M6]. Raise the epoch limits and run five evaluation seeds per checkpoint. Compare macro scores alongside pooled scores [M7]. Check split-seed controls and adjust the twelve primary comparisons together.
 - **Why**: Fixed 2e-5 slowed longer checkpoints ([F5]), 99.1% tagging accuracy saturates on Slovenian-SSJ 2.19 as in SloBERTa's UD 2.3 evaluation [@ulcar2021sloberta] ([F2]), and 1-document tags (`INTJ`) dominate unweighted 17-tag macro F1. Five seeds and independent resampling avoid three-seed matched-bootstrap under-dispersion ([F4]).
 - **History**:
   - 2026-12-31 (after [F5]; user) Opened Round 2 to separate pretraining duration from fine-tuning plasticity and add SloBERTa-aligned macro metrics.
@@ -175,5 +176,12 @@ python experiments/programmes/slovene-encoders/2026-12-31-modernbert-length-task
 python experiments/programmes/slovene-encoders/2026-12-31-modernbert-length-tasks/sanity.py training
 python experiments/programmes/slovene-encoders/2026-12-31-modernbert-length-tasks/sanity.py resources
 python experiments/programmes/slovene-encoders/2026-12-31-modernbert-length-tasks/train_tasks.py --results round-one
-python experiments/programmes/slovene-encoders/2026-12-31-modernbert-length-tasks/analysis.py
+
+# Round two audit and rate selection (commit 01c7721)
+python experiments/programmes/slovene-encoders/2026-12-31-modernbert-length-tasks/train_tasks_r2.py --check-splits
+python experiments/programmes/slovene-encoders/2026-12-31-modernbert-length-tasks/train_tasks_r2.py --sweep --results round-two-sweep
+
+# Tuned fits and controls (commit 3d7e282)
+python experiments/programmes/slovene-encoders/2026-12-31-modernbert-length-tasks/train_tasks_r2.py --results round-two
+python experiments/programmes/slovene-encoders/2026-12-31-modernbert-length-tasks/analysis.py --commit-r2 3d7e2825fbd75090807b72d0db0d2d42fb559c66
 ```
