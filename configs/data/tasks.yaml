@@ -302,62 +302,59 @@ entries:
     license: cc-by-sa-4.0
 
   # --- SuperGLUE-SL subtasks --------------------------------------------
-  # The source test files carry no gold labels and are never read: a held_out
-  # entry hashes its labelled source train and val records into val/test. WiC
-  # is in neither bundle, so no wsd/wic entry is declared.
+  # Keep labelled training data and divide source validation into val/test.
+  # Neither bundle supplies labelled tests or WiC.
   nli/cb:
-    role: held_out               # source train + val pooled into val/test
+    role: finetune_only
     source: { kind: raw, keys: [superglue_sl] }
-    splits: { val: val.jsonl.gz, test: test.jsonl.gz }
+    splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [entailment, neutral, contradiction]
     language: sl
     license: cc-by-4.0
 
   nli/rte:
-    role: held_out               # source train + val pooled into val/test
+    role: finetune_only
     source: { kind: raw, keys: [superglue_sl] }
-    splits: { val: val.jsonl.gz, test: test.jsonl.gz }
+    splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [entailment, not_entailment]
     language: sl
     license: cc-by-4.0
 
   qa/boolq:
-    role: held_out               # source train + val pooled into val/test
+    role: finetune_only
     source: { kind: raw, keys: [superglue_sl] }
-    splits: { val: val.jsonl.gz, test: test.jsonl.gz }
+    splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [true, false]
     language: sl
     license: cc-by-4.0
 
   qa/multirc:
-    role: held_out               # source train + val pooled into val/test
+    role: finetune_only
     source: { kind: raw, keys: [superglue_sl] }
-    splits: { val: val.jsonl.gz, test: test.jsonl.gz }
+    splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [true, false]
     language: sl
     license: cc-by-4.0
 
   coref/wsc:
-    role: held_out               # source train + val pooled into val/test
+    role: finetune_only
     source: { kind: raw, keys: [superglue_sl] }
-    splits: { val: val.jsonl.gz, test: test.jsonl.gz }
+    splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [true, false]
     language: sl
     license: cc-by-4.0
 
   commonsense/copa:
-    role: held_out               # source train + val pooled into val/test
+    role: finetune_only
     source: { kind: raw, keys: [superglue_sl] }
-    splits: { val: val.jsonl.gz, test: test.jsonl.gz }
+    splits: { train: train.jsonl.gz, val: val.jsonl.gz, test: test.jsonl.gz }
     labels: [0, 1]
     language: sl
     license: cc-by-4.0
 
 # Named collections of entry keys; a script selects one with --collection NAME.
 collections:
-  # Every entry the showcase reports. The SuperGLUE-SL entries join once #73 has
-  # switched them to finetune_only. There is no Twitter sentiment entry: #74
-  # found the tweet texts unavailable and dropped it.
+  # Every registry entry, including tasks that support evaluation only.
   slovene_benchmark:
     - ner/ssj500k
     - ner/suk
@@ -371,6 +368,12 @@ collections:
     - sentiment/sentinews
     - sentiment/parlasent
     - nli/si_nli
+    - nli/cb
+    - nli/rte
+    - qa/boolq
+    - qa/multirc
+    - coref/wsc
+    - commonsense/copa
     - relation/slorel
     - entity_sentiment/senticoref
     - extractive_qa/squad2_sl

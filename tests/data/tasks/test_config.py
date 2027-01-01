@@ -38,10 +38,19 @@ def test_has_twenty_four_entries(tasks_config: TasksConfig) -> None:
     assert len(tasks_config.entries) == 24
 
 
-def test_slovene_benchmark_holds_every_entry_but_superglue(tasks_config: TasksConfig) -> None:
-    """The showcase collection lists every registry entry outside SuperGLUE-SL, which joins after #73."""
-    expected = {e.key for e in tasks_config.entries if e.converter != "superglue"}
+def test_slovene_benchmark_holds_every_entry(tasks_config: TasksConfig) -> None:
+    """The benchmark includes every registered entry."""
+    expected = {e.key for e in tasks_config.entries}
     assert set(tasks_config.collections["slovene_benchmark"]) == expected
+
+
+def test_superglue_entries_support_per_entry_finetuning(tasks_config: TasksConfig) -> None:
+    """Each SuperGLUE-SL task keeps training isolated from zero-shot training."""
+    entries = {e.key: e for e in tasks_config.entries if e.converter == "superglue"}
+    assert set(entries) == {"nli/cb", "nli/rte", "qa/boolq", "qa/multirc", "coref/wsc", "commonsense/copa"}
+    for entry in entries.values():
+        assert entry.role == "finetune_only"
+        assert set(entry.splits) == {"train", "val", "test"}
 
 
 def test_parlasent_is_a_finetune_only_entry(tasks_config: TasksConfig) -> None:
