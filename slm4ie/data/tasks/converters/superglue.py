@@ -19,8 +19,10 @@ SOURCE split policy) from the labelled source `train` and `val` files:
 * a `held_out` entry pools source `train` and `val` and splits them into
   `val` / `test`.
 
-Both splits hash the record's split key, `<subtask>/<source split>/<index>`,
-with the run loop's `assign_hash_split`. A record without a recognised gold
+Both splits hash the record's split key, `<subtask>/<source split>/<index>`.
+MultiRC fine-tuning ranks labelled validation passages by hash because
+independent buckets can leave the tiny test set empty. Other splits use
+the run loop's `assign_hash_split`. A record without a recognised gold
 label is dropped and counted, never given a default. Each example id names
 the source split and the record's position in its source file, since the
 source `idx` repeats within a file.
@@ -31,6 +33,7 @@ downloaded zip (`SuperGLUE-HumanT.zip`), read in place, with each subtask's
 `train.jsonl` and `val.jsonl` under `json/<Subtask>/`.
 """
 
+import hashlib
 import json
 import logging
 import zipfile
@@ -51,7 +54,7 @@ from slm4ie.data.tasks.run import (
     assign_hash_split,
     label_allow_set,
 )
-from slm4ie.data.tasks.splits import SPLIT_TRAIN, SPLIT_VAL
+from slm4ie.data.tasks.splits import SPLIT_TEST, SPLIT_TRAIN, SPLIT_VAL
 
 # ===============================
 # Logging
@@ -410,6 +413,8 @@ def _convert_source_file(
     split: str,
     outputs: list[str],
     allow: set[str] | None,
+    *,
+    rank_passages: bool,
 ) -> Iterator[tuple[str, dict[str, Any]]]:
     """Yield `(output_split, example)` pairs for one labelled source file.
 
@@ -426,6 +431,7 @@ def _convert_source_file(
         split: Source split name (`train` / `val`).
         outputs: Output splits the file's records are hashed across.
         allow: Optional label allow-list.
+        rank_passages: Divide labelled validation passages by hash rank.
 
     Yields:
         `(output_split, example_dict)` pairs.
@@ -434,17 +440,30 @@ def _convert_source_file(
     subtask = SUBTASK_DIRS[key]
     dataset = key.split("/", 1)[1]
     convert = _RECORD_CONVERTERS[key]
+    passages: list[tuple[bytes, int, list[dict[str, Any]]]] = []
     kept = dropped = labelled = 0
     for index, record in enumerate(_iter_source_records(src_path)):
-        output = assign_hash_split(f"{subtask}/{split}/{index}", outputs)
+        split_key = f"{subtask}/{split}/{index}"
         result = convert(record, f"{dataset}:{split}:{index}", allow)
         examples = result if isinstance(result, list) else [result]
         dropped += sum(example is None for example in examples)
         kept_here = [example for example in examples if example is not None]
         labelled += bool(kept_here)
         kept += len(kept_here)
+        if rank_passages and kept_here:
+            digest = hashlib.blake2s(split_key.encode()).digest()
+            passages.append((digest, index, kept_here))
+            continue
+        output = assign_hash_split(split_key, outputs)
         for example in kept_here:
             yield output, dict(example)
+
+    # keep all answers together and give validation the odd passage
+    passages.sort(key=lambda item: (item[0], item[1]))
+    for rank, (_, _, answers) in enumerate(passages):
+        output = SPLIT_TEST if rank < len(passages) // 2 else SPLIT_VAL
+        for answer in answers:
+            yield output, dict(answer)
 
     # report the counts
     logger.info(
@@ -552,4 +571,10 @@ class SuperglueConverter(TaskConverter):
                     logger.warning("No source file for split %r of %s in %s; skipping split.", split, key, subtask_dir)
                     continue
 
-                yield from _convert_source_file(src_path, key, split, outputs, allow)
+                rank_passages = (
+                    key == "qa/multirc"
+                    and SPLIT_TRAIN in splits
+                    and split == SPLIT_VAL
+                    and set(outputs) == {SPLIT_VAL, SPLIT_TEST}
+                )
+                yield from _convert_source_file(src_path, key, split, outputs, allow, rank_passages=rank_passages)

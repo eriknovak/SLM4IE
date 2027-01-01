@@ -76,8 +76,7 @@ def _write_tasks_yaml(
 ) -> Path:
     """Build a single-entry tasks.yaml pointing at a raw SuperGLUE bundle.
 
-    A `held_out` entry declares only `val`/`test` splits, as the registry's
-    SuperGLUE-SL entries do; any other role also declares `train`.
+    A `held_out` entry declares only `val`/`test`. Other roles also declare `train`.
 
     Args:
         tmp_path: pytest tmp_path root.
@@ -600,6 +599,36 @@ class TestSplitsFromLabelledSources:
         assert len(split_of) == 20
         assert all(len(names) == 1 for names in split_of.values())
         assert splits["val"] and splits["test"]
+
+    @pytest.mark.parametrize(("positions", "test_position"), [([0, 1, 2], 2), ([0, 2, 3], 2)])
+    def test_multirc_ranks_only_labelled_passages(
+        self, tmp_path: Path, positions: list[int], test_position: int
+    ) -> None:
+        """The lowest hash among three labelled passages belongs to source position two."""
+        # keep a gap in one fixture to catch renumbering after filtering
+        passages = []
+        for index in range(max(positions) + 1):
+            passage = _multirc_passage([1, None, 0] if index in positions else [None])
+            passage["passage"]["text"] = str(index)
+            passages.append(passage)
+        _write_zip_bundle(
+            tmp_path / "raw" / "superglue_sl",
+            "SuperGLUE-HumanT",
+            "MultiRC",
+            {"train": [_multirc_passage([1])], "val": passages},
+        )
+        config = _write_tasks_yaml(tmp_path, "superglue_sl", "qa", "multirc", [True, False], role="finetune_only")
+
+        # compare whole passages across repeated conversions
+        out = tmp_path / "tasks" / "qa" / "multirc"
+        _convert(config, "qa/multirc")
+        splits = _read_splits(out)
+        assert [row["id"] for row in splits["train"]] == ["multirc:train:0-q0-a0"]
+        assert [row["passage"] for row in splits["test"]] == [str(test_position)] * 2
+        expected = [str(i) for i in positions if i != test_position]
+        assert sorted(row["passage"] for row in splits["val"]) == sorted(expected * 2)
+        _convert(config, "qa/multirc")
+        assert _read_splits(out) == splits
 
     def test_finetune_entry_keeps_train(self, tmp_path: Path) -> None:
         """An entry with a train split keeps source train and splits source val into val and test."""
