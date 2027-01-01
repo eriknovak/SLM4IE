@@ -5,7 +5,7 @@ short: Duration across tasks
 category: methods
 branch: exp/modernbert-length-tasks
 base_commit: f1d43f6
-status: running
+status: concluded
 kind:
 ticket: "#107"
 pr:
@@ -24,7 +24,7 @@ evidence:
   F8: {kind: downstream, measured_on: encoder-transformers/modernbert}
   F9: {kind: downstream, measured_on: encoder-transformers/modernbert}
 types: [ablation]
-concluded:
+concluded: 2027-01-01
 ---
 
 # Does longer ModernBERT pretraining improve Slovene grammar after entity recognition gains diminish?
@@ -70,11 +70,13 @@ The [design](DESIGN.md) describes the checkpoints, splits and scoring.
 
 ## Answer
 
-- **Answer**: open
+- **Answer**: Fine-tuning changes coincided with larger gains than longer pretraining on SUK entity recognition and parsing [C4], [C6], [F6], [F8], [F9]. Six passes showed a suggestive parsing advantage, but no primary difference survived adjustment and 2.36 passes remained competitive on all validation tasks [C5], [Q2], [F7], [F8], [F9].
 - **Limitations**:
   - Shared trajectory — The checkpoints share early training ([D1]). The duration choices ([Q1], [Q2]) cannot generalize across pretraining seeds or tokenizers.
-  - Selection — Validation chooses epochs and duration ([D3]). The validation comparison ([Q1]) can overstate gains when adaptation speed differs across checkpoints ([F5]).
+  - Selection — The same validation split selected the encoder rate, epoch and duration ([D3], [M6], [M7]). The intervals in [F6]–[F9] omit uncertainty from repeating selection. Reusing validation scores may overstate performance.
   - Fixed rate in Round 1 — Holding encoder learning rate at 2e-5 ([D2]) slowed adaptation on longer checkpoints, confounding [F1]–[F4] with fine-tuning plasticity ([F5]).
+  - Single-seed rate selection — Tuning encoder rates on seed zero ([M6]) picked 1.6e-4 (above the fixed 1e-4 head rate) on six-pass entities and four-pass tagging (by 0.026 points, about seven words), confounding duration with rate choice in [F6] and [F7].
+  - Parsing early stopping — Patience five stopped all five four-pass parsing runs at epochs 15 to 24 while four of five six-pass runs trained to epoch 30 ([F8]). The stopping rule [M6] cannot distinguish faster convergence from missed gains.
   - Tagging ceiling — Slovenian-SSJ universal tagging sits near 99.1% accuracy, matching SloBERTa [@ulcar2021sloberta] and leaving about 226 test errors to separate checkpoints ([F2]).
 
 ## Findings
@@ -133,7 +135,7 @@ The [design](DESIGN.md) describes the checkpoints, splits and scoring.
 
 ### F5 — Longer pretraining slows fine-tuning adaptation under one encoder rate · supporting F4
 
-- **Summary**: At the fixed 2e-5 encoder rate, epoch-one validation fell monotonically from 2.36 to six passes on every task.
+- **Summary**: At a common 2e-5 encoder rate, epoch-one validation fell monotonically from 2.36 to six passes on every task.
 - **Result**: [Epoch-one validation, peak epoch and training loss for every tracked fit](tables/training-curves-by-run.csv)
 - **Reading**:
   - **Longer checkpoints adapted slower on every task.** Mean epoch-one validation fell from 81.37% to 71.25% to 68.95% on entity recognition, from 80.55% to 77.31% to 76.26% on parsing, and from 98.71% to 98.55% to 98.38% on tagging. Training loss stayed higher at six passes across epochs.
@@ -145,38 +147,45 @@ The [design](DESIGN.md) describes the checkpoints, splits and scoring.
 
 ### F6 — Tuned entity scores change little beyond four passes · key
 
-- **Summary**: Exact entity F1 rose from 95.79 to 95.94 on SUK. Janes-Tag changed from 22.44 to 22.35.
+- **Summary**: SUK exact F1 rose from 95.41 (2.36 passes) to 95.79 (four) and 95.94 (six). Janes-Tag moved from 22.92 to 22.44 and 22.35.
 - **Runs**: `328b57d249904886b622631e78d38537`, `d0cec890c80e4fb39454101b3f2654ee`, `ef35926f184e4af284eb59d62947dcee`, `99c0543010204ebdbfe23610eb575f26`, `c69f5c7624bc4412943639bdfc003bf1`, `c3e712f828a7407fbbe83acfe45fa7be`, `f41e7cce7815479d8b3aa0ce5dfc2222`, `b884025294ff43e485ebbaf8d0d8b91c`, `f0427c36668e43419f756c7c420bb93a`, `052eba49a88745fc802d5e3485a5ac51`, `b8c6335bc83b4616b1cfd0919bea6491`, `1e16b094f6a840309e6c5253a7776e7b`, `afc056db92b349879708a7e23fa49712`, `bb4f06ede7a441f2b7923a192201ffcb`, `e44263c69e134c45930fd668b353aef6`
 - **Result**: [Tuned entity scores, label support and macro averages](tables/r2-score-by-duration.csv)
 - **Reading**:
-  - **The earlier transfer drop did not recur.** [C4] is answered. The [six-minus-four intervals](tables/r2-difference-by-duration.csv) span −0.29 to +0.61 points on SUK and −2.46 to +2.07 on Janes-Tag. These intervals resample paired documents and draw seeds independently for each duration.
+  - **The earlier transfer drop did not recur, while SUK rose from 2.36 to six passes.** [C4] is answered. On SUK, six passes beat 2.36 passes by 0.54 points (`+0.003` to `+1.12` unadjusted, p = 0.048, Holm p = 0.532 in [paired differences](tables/r2-difference-by-duration.csv)). Six minus four spans −0.29 to +0.61 points on SUK and −2.46 to +2.07 on Janes-Tag.
   - **Giving labels equal weight leaves the difference uncertain.** Both macro intervals include zero on both datasets. Only five Janes-Tag documents contain [derived person names](tables/r2-label-counts-by-split.csv). More examples could change their contribution.
-  - **Partial overlap tells a different story.** Janes-Tag partial F1 fell from 54.78 at 2.36 passes to 48.74 at six. Its unadjusted interval spans −10.43 to −1.76 points. This secondary measure accepts one shared character with matching type.
+  - **Partial overlap fell at six passes, confounded with rate choice.** Janes-Tag partial F1 dropped from 54.78 at 2.36 passes to 48.74 at six (−10.43 to −1.76 points, unadjusted p = 0.0054). Six passes hit the top of the [sweep grid](tables/r2-sweep-by-rate.csv) at 1.6e-4, above the fixed 1e-4 head rate, so higher-rate overfitting cannot be separated from pretraining length. This secondary comparison is exploratory.
 - **History**:
   - 2027-01-01 Compared [individual runs](tables/r2-score-by-run.csv) after rate selection. The [boundary audit](tables/r2-boundary-alignment-by-split.csv) retains all references.
+  - 2027-01-01 Added 2.36-pass baselines, the six-minus-2.36 SUK comparison and the 1.6e-4 grid-edge rate confound.
+  - 2027-01-01 Marked partial overlap as exploratory outside the twelve primary comparisons.
 
 ### F7 — Tuned tagging accuracy remains near its ceiling · key
 
-- **Summary**: From four to six passes, accuracy rose from 99.107% to 99.142%. Supported-tag macro F1 rose from 96.95 to 97.06.
+- **Summary**: Slovenian-SSJ test accuracy was 99.153% at 2.36 passes, 99.107% at four and 99.142% at six. Supported-tag macro F1 was 97.15, 96.95 and 97.06.
 - **Runs**: `20c1133819264002b8e3add6e1dc5942`, `3775f4b8935b46e09554d5e64b8c8d14`, `997104525a4c477bbb10245bfb702f42`, `4f3cd8da75074539ab7016851fbd186e`, `13d9adad25d54d328046f20e25549bbe`, `571c1cc80ac0451d8e6a7d1a0ebd654d`, `4be6d63c4da04ff0aacc50198823cd34`, `15e6097751e64b508a58dc97654ffdd0`, `f440f84a0be045618b12c68d64a58c26`, `32e200dfcc2a41be896b515b65617513`, `52643701799c47fbbf044618cc101e73`, `b184c54d98c3414b9d4c0a67ecb0c2ac`, `eaf69a56b687448ca7291bb50b224fab`, `4bdf6ee1b74a4a30a1834859e456b50f`, `fb40998a754f4f0fb66ee68ad3645755`
 - **Result**: [Per-tag and macro scores with valid resampling counts](tables/r2-score-by-duration.csv)
 - **Reading**:
-  - **Neither measure resolves a gain.** [C5] is answered. The [independent-seed intervals](tables/r2-difference-by-duration.csv) span −0.05 to +0.13 percentage points for accuracy and −0.27 to +0.56 points for supported-tag macro F1.
-  - **Rare tags change the direction.** Across all tags, macro F1 fell from 97.08 to 96.71. Only 6,301 of 10,000 draws had every denominator. Interjections occur in one document. More documents could reverse the ranking.
+  - **Neither overall measure resolves a gain.** [C5] is answered. The [independent-seed intervals](tables/r2-difference-by-duration.csv) span −0.05 to +0.13 percentage points for accuracy and −0.27 to +0.56 points for supported-tag macro F1 between four and six passes.
+  - **Single-seed rate selection confounds the dip at four passes.** Four passes picked 1.6e-4 over 8e-5 on seed zero by 0.026 points (about seven words) in the [rate sweep](tables/r2-sweep-by-rate.csv), then finished last across five test seeds while 2.36 and six passes used 8e-5.
+  - **Individual tag differences are exploratory.** The 102 [test comparisons by tag](tables/r2-difference-by-duration.csv) use unadjusted p-values. Proper-noun F1 (48 documents) dropped from 95.09% at 2.36 passes to 94.25% at four (p = 0.048) and 94.37% at six (p = 0.054, observed seed ranges did not overlap). Particle accuracy (50 documents) rose at six passes by 0.58 points over 2.36 (p = 0.009) and 0.33 over four (p = 0.031). Macro F1 across all 17 tags fell from 97.08 to 96.71. Only 6,301 of 10,000 draws contained every tag because interjections occurred in one document.
 - **History**:
   - 2027-01-01 The supported average gives equal weight to the 15 tags present in at least ten test documents.
+  - 2027-01-01 Added 2.36-pass baselines, per-tag proper-noun and particle shifts, and the four-pass 1.6e-4 rate confound.
+  - 2027-01-01 Distinguished exploratory tag tests and conditional intervals from the primary comparison.
 
 ### F8 — Tuned parsing gains depend on comparison adjustment · key
 
-- **Summary**: Labeled attachment rose from 94.85% at four passes to 95.13% at six. The unadjusted 95% interval was +0.04 to +0.50 percentage points.
+- **Summary**: Labeled attachment was 94.89% (2.36 passes), 94.85% (four) and 95.13% (six). Six minus four spanned +0.04 to +0.50 points unadjusted.
 - **Runs**: `ff3a77e2fe024bc987a4430e78938c28`, `3fd4014c6a994def9b9f36af8af670f4`, `66253ede1a3547bb9c8364f1411ccf8a`, `fe17892ac76a4bb1ae62f428d0db31f7`, `0b334eb5a546492892d432c053bff619`, `ee28687ca5254a55814bb598c4e19e54`, `440cb657cf764d7cb2c141b98413837f`, `ee3ab4d7ecd44f1196eb5a6f713d5c68`, `27640d75038d460681e0c649975ff4ed`, `cf8fe0f5ef90436ba41e9225d72318e5`, `54eb2906c8384e3da6fec1c62fd36d44`, `960d6d021c874ac09caee851159c54b6`, `d1bc7e64afbd4fcb9d376d7d40130457`, `787095cbc4c5475091272388f5c3d1c9`, `afcf4e3e6dea42e384e58c98f4716eca`
 - **Result**: [Attachment differences with paired documents, independent seeds and adjustment across primary comparisons](tables/r2-difference-by-duration.csv)
 - **Reading**:
   - **The gain is suggestive.** [C6] is answered. The Holm adjustment across twelve primary comparisons gives p = 0.286. The simultaneous interval spans −0.08 to +0.62 percentage points.
-  - **The comparison depends on the reference.** Six passes against 2.36 gives an interval from −0.03 to +0.53 points. [Unlabeled attachment](tables/r2-score-by-duration.csv) rose from 96.10% at four passes to 96.28% at six. Its interval includes zero.
-  - **Longer training could change the ordering.** Four of five six-pass fits reached the epoch limit. One peaked there, according to the [training curves](tables/r2-training-curves-by-run.csv).
+  - **The comparison depends on the reference.** Six passes against 2.36 gives an interval from −0.03 to +0.53 points. [Unlabeled attachment](tables/r2-score-by-duration.csv) rose from 96.05% at 2.36 passes and 96.10% at four to 96.28% at six. All independent-seed intervals included zero. Document-only intervals excluded zero for both six-pass comparisons.
+  - **The observed gap varies across seed groups.** All five four-pass fits stopped at epochs 15 to 24 while four of five six-pass fits reached epoch 30, with one peaking there ([training curves](tables/r2-training-curves-by-run.csv)). Four-pass [control seeds](tables/r2-control-by-task.csv) reached 94.92% test labeled attachment against 94.85% for seeds one to five, shrinking six minus four from 0.28 to 0.21 points. Earlier stopping could reflect faster convergence. These fits cannot establish whether stopping hurt accuracy.
 - **History**:
   - 2027-01-01 Compared tuned models on the same [document splits](tables/r2-ssj-overlap-by-split.csv).
+  - 2027-01-01 Added 2.36-pass baseline, four-pass early-stopping epochs and split-seed control comparison.
+  - 2027-01-01 Separated observed seed variation from possible effects of stopping. Clarified which unlabeled attachment intervals included zero.
 
 ### F9 — The longest schedule leads validation but the shortest qualifies · key
 
@@ -184,8 +193,24 @@ The [design](DESIGN.md) describes the checkpoints, splits and scoring.
 - **Runs**: `328b57d249904886b622631e78d38537`, `d0cec890c80e4fb39454101b3f2654ee`, `ef35926f184e4af284eb59d62947dcee`, `99c0543010204ebdbfe23610eb575f26`, `c69f5c7624bc4412943639bdfc003bf1`, `c3e712f828a7407fbbe83acfe45fa7be`, `f41e7cce7815479d8b3aa0ce5dfc2222`, `b884025294ff43e485ebbaf8d0d8b91c`, `f0427c36668e43419f756c7c420bb93a`, `052eba49a88745fc802d5e3485a5ac51`, `b8c6335bc83b4616b1cfd0919bea6491`, `1e16b094f6a840309e6c5253a7776e7b`, `afc056db92b349879708a7e23fa49712`, `bb4f06ede7a441f2b7923a192201ffcb`, `e44263c69e134c45930fd668b353aef6`, `e28f891efcb6407cbfd27960bb4dfa9f`, `2c45bb7829e241adac10404151548732`, `232e7713db1044f69439d0e634db1bb9`, `9a602935cb7f4d4b8ab713ec40b65788`, `2812b53b74ce4c3dabbcaf8661abda9c`, `20c1133819264002b8e3add6e1dc5942`, `3775f4b8935b46e09554d5e64b8c8d14`, `997104525a4c477bbb10245bfb702f42`, `4f3cd8da75074539ab7016851fbd186e`, `13d9adad25d54d328046f20e25549bbe`, `571c1cc80ac0451d8e6a7d1a0ebd654d`, `4be6d63c4da04ff0aacc50198823cd34`, `15e6097751e64b508a58dc97654ffdd0`, `f440f84a0be045618b12c68d64a58c26`, `32e200dfcc2a41be896b515b65617513`, `52643701799c47fbbf044618cc101e73`, `b184c54d98c3414b9d4c0a67ecb0c2ac`, `eaf69a56b687448ca7291bb50b224fab`, `4bdf6ee1b74a4a30a1834859e456b50f`, `fb40998a754f4f0fb66ee68ad3645755`, `74ab74d18d4b494f9dbc27c2401cd5c9`, `b96c8506591a4b728b3199d766a10bac`, `bc66f0bec80440d7b43945d5109ff95e`, `11267b039f574ef288f413028d3073be`, `97524834df7a4357bcb533aaa8a15982`, `ff3a77e2fe024bc987a4430e78938c28`, `3fd4014c6a994def9b9f36af8af670f4`, `66253ede1a3547bb9c8364f1411ccf8a`, `fe17892ac76a4bb1ae62f428d0db31f7`, `0b334eb5a546492892d432c053bff619`, `ee28687ca5254a55814bb598c4e19e54`, `440cb657cf764d7cb2c141b98413837f`, `ee3ab4d7ecd44f1196eb5a6f713d5c68`, `27640d75038d460681e0c649975ff4ed`, `cf8fe0f5ef90436ba41e9225d72318e5`, `54eb2906c8384e3da6fec1c62fd36d44`, `960d6d021c874ac09caee851159c54b6`, `d1bc7e64afbd4fcb9d376d7d40130457`, `787095cbc4c5475091272388f5c3d1c9`, `afcf4e3e6dea42e384e58c98f4716eca`, `69529fc015714c6e9ff706467debcbf0`, `91e70ce69d8443178f5c8c25b2102f3b`, `270d6881b02c43be872c268ddd31345f`, `6ec9ce403c904d7b90ee9a907153655e`, `c80ca29d3b2b4c70bbdc6187391fa7be`
 - **Result**: [Validation leaders, shortest retained schedules and test leaders](tables/r2-validation-test-agreement-by-task.csv)
 - **Reading**:
-  - **Validation and test leaders agreed on two tasks.** [Q2] is answered. Six passes led on SUK and parsing. The shortest led tagging. Six passes ranked first in [94.6% of parsing test resamples](tables/r2-rank-frequency-by-duration.csv).
-  - **Validation gaps were small.** The shortest checkpoint stayed [within one standard error](tables/r2-retention-by-duration.csv) of each leader. Both methods selected the [same common duration](tables/r2-recommendation-by-task.csv). This rule favors lower cost without establishing equivalence.
-  - **Training variation matters.** Every [split-seed control interval](tables/r2-control-by-task.csv) included zero. No primary difference survived the [Holm adjustment](tables/r2-difference-by-duration.csv). Repeating [rate selection](tables/r2-sweep-by-rate.csv) with another seed could change the ranking.
+  - **Validation and test leaders agreed on two tasks.** [Q2] is answered. Six passes led on SUK and parsing, winning [73.4% of SUK and 94.6% of parsing test resamples](tables/r2-rank-frequency-by-duration.csv). The shortest checkpoint led tagging on test.
+  - **Validation gaps were too small to exclude the cheapest checkpoint.** Six minus 2.36 passes was 0.01 to 0.06 points on validation against 0.24 points on parsing test, so 2.36 passes stayed [within one standard error](tables/r2-retention-by-duration.csv) of each leader and won the [common choice](tables/r2-recommendation-by-task.csv). This rule favors lower cost without establishing equivalence.
+  - **Resampling documents alone understated uncertainty here.** All 25 [control intervals with independent seeds](tables/r2-control-by-task.csv) included zero. Document-only intervals excluded zero for Janes-Tag macro F1 across five labels (+0.15 to +5.05) and three core labels (+0.24 to +3.14). These related controls cannot establish calibration. No primary difference survived the [Holm adjustment](tables/r2-difference-by-duration.csv).
+  - **The ranking depends on fine-tuning.** At each checkpoint, observed changes between rounds exceeded the tuned duration spread for SUK and parsing ([F10], [test means](tables/recipe-gains-by-duration.csv)). Repeating [rate selection](tables/r2-sweep-by-rate.csv) with another seed could change the ordering.
 - **History**:
   - 2027-01-01 Compared the combined recipe against the earlier ranking [F4]. Learning rates, epoch limits, patience and seed count changed together.
+  - 2027-01-01 Added SUK test rank share, validation-versus-test gap scale and document-only false positives on the split-seed control.
+  - 2027-01-01 Reported both control exceptions and checked changes between rounds on shared seeds.
+
+### F10 — Observed differences between rounds exceed tuned duration differences · supporting F9
+
+- **Summary**: At each duration, SUK exact F1 rose by 0.89–1.29 points between rounds. Parsing labeled attachment rose by 0.54–0.96 points.
+- **Result**: [Test means and differences by checkpoint using all seeds and shared seed IDs](tables/recipe-gains-by-duration.csv)
+- **Reading**:
+  - **Both tasks scored higher in the tuned round.** Moving from fixed 2e-5 ([F1], [F3]) to tuned rates and raised epoch caps ([F6], [F8]) lifted SUK strict F1 from 94.36, 94.90 and 94.65 to 95.41, 95.79 and 95.94. Parsing labeled attachment rose from 94.28%, 94.31% and 94.17% to 94.89%, 94.85% and 95.13%.
+  - **The largest tuned duration differences were smaller.** SUK spanned 0.54 points from 2.36 to six passes. Parsing spanned 0.28 points from four to six passes and rose 0.24 points from 2.36 to six.
+  - **Restricting both rounds to seeds 1–3 preserves the pattern.** SUK gains ranged from 0.95 to 1.25 points. Parsing gains ranged from 0.55 to 0.97 points. These are descriptive comparisons.
+  - **Combined recipe changes limit attribution.** Rates, epoch caps, patience and seed count changed together between rounds, and single-seed tuning picked 1.6e-4 on two of nine cells ([sweep scores](tables/r2-sweep-by-rate.csv)); multi-seed tuning could shift individual rankings.
+- **History**:
+  - 2027-01-01 Compared Round 1 fixed-rate test scores against Round 2 tuned test scores from the verified clause readings.
+  - 2027-01-01 Corrected the parsing reference and compared the same three seed IDs across rounds.

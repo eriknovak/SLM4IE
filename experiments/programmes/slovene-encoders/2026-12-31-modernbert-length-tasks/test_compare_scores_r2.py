@@ -1,7 +1,9 @@
 """Unit tests for Round 2 macro metrics, independent-seed resampling and split-seed control."""
 
 import csv
+import importlib.util
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -70,6 +72,28 @@ def _write_r2_runs(results: Path, *, with_control: bool = True, val_gain=None, t
 def _rows(path: Path):
     with path.open() as stream:
         return list(csv.DictReader(stream))
+
+
+@pytest.mark.parametrize("options", [("--commit-r2", "abc123"), ("--results-r2", "missing"), ()])
+def test_missing_round_two_stops_before_writing_tables(tmp_path, monkeypatch, options):
+    # avoid sharing the module name with other experiment records
+    spec = importlib.util.spec_from_file_location("duration_analysis", Path(__file__).with_name("analysis.py"))
+    analysis = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(analysis)
+
+    # simulate an explicit request or an existing tuned report
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(analysis, "HERE", tmp_path)
+    monkeypatch.setattr(analysis, "DATA", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["analysis.py", *options])
+    tables = tmp_path / "tables"
+    tables.mkdir()
+    if not options:
+        (tables / "r2-score-by-run.csv").touch()
+    monkeypatch.setattr(analysis, "statistics", lambda *_: pytest.fail("Started rewriting tables"))
+
+    with pytest.raises(FileNotFoundError, match="Missing Round 2 results"):
+        analysis.main()
 
 
 def test_identical_r2_runs_have_zero_diff_and_control_excluded_from_retention(tmp_path):

@@ -19,6 +19,7 @@ import sys
 from collections import Counter
 from itertools import product
 from pathlib import Path
+from statistics import mean
 
 import mlflow
 from datachart.charts import Histogram
@@ -431,6 +432,48 @@ def tuned_duration_readings(results_r2: Path, tables: Path, commit_r2: str | Non
     return readings
 
 
+def recipe_gains(tables: Path) -> None:
+    """Compare test means across rounds, also restricting both to the same seed IDs."""
+    # index verified scores
+    scores = {}
+    for filename in ("score-by-run.csv", "r2-score-by-run.csv"):
+        for row in read_table(tables / filename):
+            task = row["task"]
+            if row["split"] != "test" or row["metric"] != PRIMARY[task]:
+                continue
+            key = (task, row["dataset"], row["variant"])
+            seed = int(row["seed"])
+            values = scores.setdefault(key, {})
+            if seed in values:
+                raise ValueError(f"Duplicate score for {key} seed {seed}")
+            values[seed] = float(row["score_points"])
+
+    # compare the full and shared seed sets
+    rows = []
+    for (task, dataset), variant in product((("ner", "suk"), ("parse", "ssj_ud")), VARIANTS):
+        fixed = scores[task, dataset, variant]
+        tuned = scores[task, dataset, f"{variant}-tuned"]
+        if set(fixed) != set(SEEDS) or set(tuned) != set(SEEDS_R2) or not fixed.keys() <= tuned.keys():
+            raise ValueError(f"Incomplete seed coverage for {task} {variant}")
+        baseline = mean(fixed.values())
+        full = mean(tuned.values())
+        shared = mean(tuned[seed] for seed in fixed)
+        rows.append(
+            dict(
+                task=task,
+                dataset=dataset,
+                metric=PRIMARY[task],
+                variant=variant,
+                round_one_points=baseline,
+                round_two_points=full,
+                gain_points=full - baseline,
+                round_two_shared_points=shared,
+                shared_gain_points=shared - baseline,
+            )
+        )
+    save_table(rows, tables / "recipe-gains-by-duration.csv")
+
+
 # ===============================
 # Main
 # ===============================
@@ -445,7 +488,7 @@ def get_args():
         help="Directory holding the frozen splits",
     )
     parser.add_argument("--results", type=Path, default=DATA / "interim/round-one", help="Root of Round 1 fits")
-    parser.add_argument("--results-r2", type=Path, default=DATA / "interim/round-two", help="Root of Round 2 fits")
+    parser.add_argument("--results-r2", type=Path, help="Root of Round 2 fits")
     parser.add_argument("--commit-r2", type=str, default=None, help="Pre-registered Round 2 git commit SHA")
     parser.add_argument("--datasets-only", action="store_true", help="Count inputs before launching any fits")
     parser.add_argument(
@@ -460,11 +503,19 @@ def main():
     if args.curves_only:
         training_curves(tracked_runs(), tables)
         return
+
+    # protect existing comparisons before writing any table
+    results_r2 = args.results_r2 or DATA / "interim/round-two"
+    needs_r2 = args.results_r2 is not None or args.commit_r2 is not None or (tables / "r2-score-by-run.csv").exists()
+    if not args.datasets_only and needs_r2 and not results_r2.is_dir():
+        raise FileNotFoundError(f"Missing Round 2 results: {results_r2}")
+
     statistics(args.final, tables)
     if not args.datasets_only:
         readings = duration_readings(args.results, tables)
-        if args.results_r2.is_dir():
-            readings.extend(tuned_duration_readings(args.results_r2, tables, args.commit_r2))
+        if results_r2.is_dir():
+            readings.extend(tuned_duration_readings(results_r2, tables, args.commit_r2))
+            recipe_gains(tables)
         save_table(readings, tables / "clause-readings.csv")
 
 
