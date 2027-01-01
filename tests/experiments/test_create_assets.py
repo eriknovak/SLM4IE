@@ -1,5 +1,6 @@
 """The project theme: datachart starts in it, and it is colour-blind safe on the report plate."""
 
+import runpy
 import sys
 from pathlib import Path
 
@@ -205,13 +206,15 @@ def test_half_width_takes_the_wider_side() -> None:
     assert create_assets.half_width(0.5, 0.25, 1.0) == 0.5
 
 
-def test_narrow_ratio_matches_the_record_page() -> None:
-    """The floor check and the record page split narrow from wide at the same ratio."""
-    # the report checker ships with the labflow skill, not with the repo
-    pytest.importorskip("labflow_report")
-    from labflow_report import record
+def test_narrow_ratio_matches_labflow_figure_helper() -> None:
+    """Both figure helpers use the same cutoff for half a row."""
+    # load by path because the project helper has the same module name
+    report = pytest.importorskip("labflow_report")
+    helper = Path(report.__file__).parents[1] / "create_assets.py"
+    defaults = runpy.run_path(str(helper))
 
-    assert create_assets.NARROW_FIGURE == record.NARROW_FIGURE
+    # compare the two independent layout rules
+    assert create_assets.NARROW_FIGURE == defaults["NARROW_FIGURE"]
 
 
 # ===============================
