@@ -1,0 +1,5 @@
+dataset,split,documents,gold_spans,unrepresentable_spans,unrepresentable_percent
+suk,train,1934,21113,14,0.06630985648652489
+suk,val,401,4349,9,0.20694412508622673
+suk,test,440,4230,4,0.09456264775413711
+janes_tag,test,424,641,2,0.31201248049922

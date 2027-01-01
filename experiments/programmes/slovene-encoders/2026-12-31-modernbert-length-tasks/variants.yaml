@@ -1,0 +1,29 @@
+variants:
+  pilot-length:
+    round: R1
+    parent: modernbert-corpus-length-slovenian#pilot-length
+    what: Fine-tune the rebuilt model decayed after about 2.36 passes.
+  four-pass:
+    round: R1
+    parent: modernbert-corpus-length-slovenian#four-pass
+    what: Fine-tune the same trajectory decayed after four passes.
+  six-pass:
+    round: R1
+    parent: modernbert-corpus-length-slovenian#six-pass
+    what: Fine-tune the same trajectory decayed after six passes.
+  pilot-length-tuned:
+    round: R2
+    parent: pilot-length
+    what: Fine-tune the 2.36-pass checkpoint with validation-tuned encoder learning rate, raised epoch caps and five seeds.
+  four-pass-tuned:
+    round: R2
+    parent: four-pass
+    what: Fine-tune the four-pass checkpoint with validation-tuned encoder learning rate, raised epoch caps and five seeds.
+  six-pass-tuned:
+    round: R2
+    parent: six-pass
+    what: Fine-tune the six-pass checkpoint with validation-tuned encoder learning rate, raised epoch caps and five seeds.
+  four-pass-control:
+    round: R2
+    parent: four-pass-tuned
+    what: Run seeds 6 to 10 of the tuned four-pass checkpoint across all three tasks as a five-seed no-effect control.

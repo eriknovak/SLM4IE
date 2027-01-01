@@ -1,0 +1,32 @@
+training:
+  head_lr: 0.0001
+  batch_size: 32
+  weight_decay: 0.01
+  warmup_ratio: 0.1
+  max_grad_norm: 1.0
+  max_length: 512
+sweep_rates: [0.00001, 0.00002, 0.00004, 0.00008]
+sweep_edge_extensions:
+  0.00001: 0.000005
+  0.00008: 0.00016
+sweep_seed: 0
+epochs: {ner: 15, pos: 15, parse: 30}
+patience: {ner: 4, pos: 4, parse: 5}
+seeds: [1, 2, 3, 4, 5]
+control_seeds: [6, 7, 8, 9, 10]
+variants:
+  pilot-length-tuned: pilot-length
+  four-pass-tuned: four-pass
+  six-pass-tuned: six-pass
+control:
+  variant: four-pass-control
+  parent: four-pass-tuned
+  checkpoint: four-pass
+supported_tag_min_docs: 10
+sha256:
+  manifest: 05c8f77774e5a181251afcf004831ad857cde2b05762ce5c5027b69c9db7eb79
+  tokenizer: 5fc0d490ee5f7827a925b8ff45b76adbad543602f20c4f399eff6968cad7a138
+  config: 5f913087931b8559dce8d1205455f1ad95cea225bea05b6afe7dcb1641714c6d
+  pilot-length: 8442771f50a0eb67361f7f46a2877cabf9d7a6e6eaac37722b43e6dcacc82177
+  four-pass: 4611dac022425d744682aabb9767920c90380c6c14499a7c963fd998aa9c52c9
+  six-pass: 9c746b28e5f6cafe8436c62044b9039d200dfdcd84bfbfe67ee3a6390cbb3b52

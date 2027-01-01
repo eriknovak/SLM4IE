@@ -11,11 +11,12 @@ the experiment record behind it, with terms in [GLOSSARY.md](GLOSSARY.md).
 
 Slovene already has encoders: SloBERTa, trained on Slovene, and multilingual ones such as XLM-R and mmBERT, which share their capacity across hundreds of languages.
 
-Open · 1 of 3 questions answered, 2 in part.
+Open · 2 of 4 questions answered, 2 in part.
 
 - **Pretraining recipe on Slovene**: answered
 - **Downstream quality of the pilot**: in part
 - **Pretraining corpus and length**: in part
+- **Duration across tasks**: answered
 
 ### [Slovene training data — a dataset for tokenizers, models and information extraction](programmes/slovene-training-data/)
 

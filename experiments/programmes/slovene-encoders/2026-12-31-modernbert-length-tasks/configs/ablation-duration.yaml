@@ -1,0 +1,17 @@
+training:
+  encoder_lr: 0.00002
+  head_lr: 0.0001
+  batch_size: 32
+  weight_decay: 0.01
+  warmup_ratio: 0.1
+  max_grad_norm: 1.0
+  patience: 3
+  max_length: 512
+epochs: {ner: 10, pos: 10, parse: 20}
+sha256:
+  manifest: 05c8f77774e5a181251afcf004831ad857cde2b05762ce5c5027b69c9db7eb79
+  tokenizer: 5fc0d490ee5f7827a925b8ff45b76adbad543602f20c4f399eff6968cad7a138
+  config: 5f913087931b8559dce8d1205455f1ad95cea225bea05b6afe7dcb1641714c6d
+  pilot-length: 8442771f50a0eb67361f7f46a2877cabf9d7a6e6eaac37722b43e6dcacc82177
+  four-pass: 4611dac022425d744682aabb9767920c90380c6c14499a7c963fd998aa9c52c9
+  six-pass: 9c746b28e5f6cafe8436c62044b9039d200dfdcd84bfbfe67ee3a6390cbb3b52

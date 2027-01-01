@@ -1,0 +1,8 @@
+dataset,split,items,documents,targets
+suk,train,1934,1934,21113
+suk,val,401,401,4349
+suk,test,440,440,4230
+janes_tag,test,424,424,641
+ssj_ud,train,10903,485,215155
+ssj_ud,val,1250,74,26500
+ssj_ud,test,1282,58,25442

@@ -1,0 +1,4 @@
+split,sentences,documents,words
+train,10903,485,215155
+val,1250,74,26500
+test,1282,58,25442
