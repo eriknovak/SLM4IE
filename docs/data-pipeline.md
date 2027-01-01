@@ -308,19 +308,19 @@ hypotheses of one premise share a split.
 `ner/suk`, `ner/janes_tag` and `ner/slavicner` are `finetune_only` and take the
 standard 70/15/15 hash split (`slavicner` as above).
 
-The six SuperGLUE-SL entries (`nli/cb`, `nli/rte`, `qa/boolq`, `qa/multirc`,
-`coref/wsc`, `commonsense/copa`) are `held_out`, and their test splits are drawn
-from labelled source files. The source `test.jsonl` files of both bundles carry
-no gold labels, so the `superglue` converter never reads them. It pools the
-labelled source `train` and `val` files and hash-splits them about 50/50 into
-`val` and `test`, keyed on the subtask, the source split and the record's
-position. All answers of one MultiRC passage share its split. A record without a
-recognised gold label is dropped, never given a default, and the drops are
-logged at `warning` level per source file. An entry with a `train` split would
-keep source `train` and split source `val` into `val` and `test`. The converter
-reads the downloaded zips in place. WiC is in neither bundle, so the registry
-declares no `wsd/wic` entry. Split sizes are in
-[datasets.md](datasets.md#superglue-sl-test-splits).
+The six SuperGLUE-SL entries use `finetune_only` and belong to `slovene_benchmark`.
+The converter reads the downloaded archives directly. It keeps labelled source training examples in training.
+It skips unlabelled source tests and logs dropped examples with missing fields or invalid labels.
+Neither archive includes WiC.
+
+For CB, RTE, BoolQ, WSC and COPA, the converter hashes each source validation record into validation or test.
+The key combines the subtask, source split and original record position.
+
+MultiRC keeps each passage together. Independent hash buckets would leave the human-translated test empty.
+The converter ranks validation passages with labelled answers by ascending BLAKE2s digest of the same key.
+Original positions break ties. The first half, rounded down, goes to testing.
+HumanT therefore has two validation passages and one test passage.
+See [rebuilt counts for both translations](datasets.md#superglue-sl-test-splits).
 
 The `sentiment` family has two entries, both read through `extracted/`:
 
@@ -461,9 +461,16 @@ uv run python scripts/prepare_datasets.py tasks nli/cb nli/rte
 
 # A named collection of the registry
 uv run python scripts/prepare_datasets.py tasks --collection slovene_benchmark
+```
 
-# SuperGLUE-SL reads the HumanT variant by default
-uv run python scripts/prepare_datasets.py tasks --all --variant googlemt
+SuperGLUE-SL uses HumanT by default. GoogleMT lacks WSC and needs a separate output folder to avoid mixing translations.
+Copy `configs/data/tasks.yaml` to `configs/data/tasks-googlemt.local.yaml` and set `roots.tasks` in the copy to `./data/tasks-googlemt`.
+Then build only the five available tasks.
+
+```bash
+uv run --group data python scripts/prepare_datasets.py tasks \
+    nli/cb nli/rte qa/boolq qa/multirc commonsense/copa \
+    --config configs/data/tasks-googlemt.local.yaml --variant googlemt
 ```
 
 Existing outputs are skipped unless `--force` is passed, and `--max-workers`
