@@ -303,22 +303,21 @@ split. Rows per split (documents for `ner`, sentences for `pos`), rebuilt
 
 ### SuperGLUE-SL test splits
 
-The source `test.jsonl` files of both SuperGLUE-SL bundles are unlabelled, so
-every SuperGLUE-SL test split is drawn from the labelled source files. Each
-`held_out` entry pools the labelled source `train` and `val` records and
-hash-splits them into `val` and `test`; records without a gold label are
-dropped and logged. GoogleMT has no WSC. The HumanT variant is the default.
-Records per split (MultiRC counts answers; HumanT has 18 labelled passages,
-GoogleMT 539):
+All six tasks use `finetune_only`. Labelled source training examples stay in training.
+Only labelled source validation examples enter validation and testing. The converter ignores unlabelled source tests.
+The [split rules](data-pipeline.md#task-datasets) keep answers from each MultiRC passage together.
 
-| Entry              | HumanT val | HumanT test | GoogleMT val | GoogleMT test |
-| ------------------ | ---------: | ----------: | -----------: | ------------: |
-| `nli/cb`           |         66 |          66 |          145 |           161 |
-| `nli/rte`          |        132 |         129 |        1,354 |         1,413 |
-| `qa/boolq`         |         66 |          44 |        6,380 |         6,317 |
-| `qa/multirc`       |        976 |         115 |       17,772 |        14,319 |
-| `coref/wsc`        |        327 |         331 |            — |             — |
-| `commonsense/copa` |        259 |         241 |          259 |           241 |
+HumanT is the default human translation. GoogleMT is a separate machine translation without WSC.
+MultiRC counts answers. The HumanT test covers just one passage, so its score cannot measure variation across passages.
+
+| Entry | HumanT train | HumanT val | HumanT test | GoogleMT train | GoogleMT val | GoogleMT test |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `nli/cb` | 110 | 11 | 11 | 250 | 22 | 34 |
+| `nli/rte` | 232 | 17 | 12 | 2,490 | 137 | 140 |
+| `qa/boolq` | 92 | 11 | 7 | 9,427 | 1,657 | 1,613 |
+| `qa/multirc` | 946 | 87 | 58 | 27,243 | 2,385 | 2,463 |
+| `coref/wsc` | 554 | 54 | 50 | — | — | — |
+| `commonsense/copa` | 400 | 51 | 49 | 400 | 51 | 49 |
 
 ## Benchmarks
 
@@ -352,8 +351,7 @@ encoder is trained on its train split, picked on val and scored on test; see
 The task registry names one collection, `slovene_benchmark`, the entries the
 showcase reports. A script selects it with `--collection slovene_benchmark`
 (`prepare_datasets.py tasks`, `finetune_encoders.py`, `evaluate_llms.py run`)
-and skips, with one log line each, the entries it cannot answer. The
-SuperGLUE-SL entries join once #73 has switched them to `finetune_only`. Rows
+and skips, with one log line each, the entries it cannot answer. Rows
 are documents for `ner`, sentences for `pos`, and examples elsewhere; the counts
 are those of the built split files.
 
@@ -371,6 +369,12 @@ are those of the built split files.
 | `sentiment/sentinews` | `sentiment` | SentiNews 1.0, document level | 7,261 | 1,576 | 1,579 | CC BY-SA 4.0 | `finetune_and_eval` | FT, S1, LLM |
 | `sentiment/parlasent` | `sentiment` | ParlaSent 1.0, Slovenian file | 1,825 | 403 | 372 | CC BY-SA 4.0 | `finetune_only` | FT, S1, LLM |
 | `nli/si_nli` | `nli` | [SI-NLI](https://www.clarin.si/repository/xmlui/handle/11356/1707); dev split by premise into val and test | 4,392 | 261 | 286 | CC BY-NC-SA 4.0 | `finetune_only` | FT, S1, LLM |
+| `nli/cb` | `nli` | SuperGLUE-SL HumanT | 110 | 11 | 11 | CC BY 4.0 | `finetune_only` | FT, S1, LLM |
+| `nli/rte` | `nli` | SuperGLUE-SL HumanT | 232 | 17 | 12 | CC BY 4.0 | `finetune_only` | FT, S1, LLM |
+| `qa/boolq` | `qa` | SuperGLUE-SL HumanT | 92 | 11 | 7 | CC BY 4.0 | `finetune_only` | FT, S1, LLM |
+| `qa/multirc` | `qa` | SuperGLUE-SL HumanT | 946 | 87 | 58 | CC BY 4.0 | `finetune_only` | FT, S1, LLM |
+| `coref/wsc` | `coref` | SuperGLUE-SL HumanT | 554 | 54 | 50 | CC BY 4.0 | `finetune_only` | FT, S1, LLM |
+| `commonsense/copa` | `commonsense` | SuperGLUE-SL HumanT | 400 | 51 | 49 | CC BY 4.0 | `finetune_only` | FT, S1, LLM |
 | `relation/slorel` | `relation` | [SloREL 1.1](https://www.clarin.si/repository/xmlui/handle/11356/1730), repeats dropped; train silver | 100,651 | 12,648 | 12,664 | CC BY 4.0 | `finetune_only` | FT, GLiNER, S1, LLM |
 | `entity_sentiment/senticoref` | `entity_sentiment` | [SentiCoref 1.0](https://www.clarin.si/repository/xmlui/handle/11356/1285), articles hash-split | 9,648 | 2,312 | 1,871 | CC BY 4.0 | `finetune_only` | FT, S1, LLM |
 | `extractive_qa/squad2_sl` | `extractive_qa` | [SQuAD 2.0, machine-translated](https://www.clarin.si/repository/xmlui/handle/11356/1756); dev split by article | 125,033 | 6,762 | 4,897 | CC BY 4.0 | `finetune_only` | FT, GLiNER, S1, LLM |
