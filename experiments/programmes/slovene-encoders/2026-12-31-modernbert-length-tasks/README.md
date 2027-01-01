@@ -8,7 +8,7 @@ base_commit: f1d43f6
 status: concluded
 kind:
 ticket: "#107"
-pr:
+pr: https://github.com/eriknovak/SLM4IE/pull/110
 mlflow: http://localhost:5555/#/experiments/23
 builds_on: [modernbert-corpus-length-slovenian]
 varies: [pretraining-recipes/over-training-small-models]
