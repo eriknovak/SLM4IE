@@ -1,4 +1,4 @@
 field,type,distinct,values
-id,string,2780,
-text,string,2780,
-spans,list[span],29853,"PER, LOC, ORG, MISC, DERIV-PER"
+id,text,2780,
+text,text,2780,
+spans,categorical,1690,"PER, LOC, ORG, MISC, DERIV-PER"

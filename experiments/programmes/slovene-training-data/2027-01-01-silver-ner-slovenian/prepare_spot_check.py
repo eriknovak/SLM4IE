@@ -4,8 +4,7 @@ Draws 10 native Slovene medical passages from curated `povejmo_vemo_med` and
 10 native Slovene scientific passages from curated `kas` (each 100 to 250 words
 of clean body prose, deterministic seed 13), writes them to
 `data/experiments/silver-ner-slovenian/final/spot-check-passages/passages.jsonl`,
-and writes the dataset summary, fields, and statistics CSVs for `suk` and
-`spot-check-passages`.
+and writes dataset summary, fields, and statistics CSVs through `save_table`.
 
 Args:
     --curated-root: Root folder of stage 06_sentence_dedup (default: data/curated/06_sentence_dedup).
@@ -20,13 +19,18 @@ Example:
 """
 
 import argparse
-import csv
 import gzip
 import json
 import random
+import sys
 from collections import Counter
 from pathlib import Path
 from typing import Any
+
+EXPERIMENTS = next(p for p in Path(__file__).resolve().parents if p.name == "experiments")
+sys.path.insert(0, str(EXPERIMENTS / "tools"))
+
+from table_rules import save_table  # noqa: E402
 
 # ===============================
 # Defaults
@@ -49,16 +53,7 @@ DEFAULT_SEED = 13
 
 
 def extract_clean_passage(text: str, min_words: int = MIN_WORDS, max_words: int = MAX_WORDS) -> str | None:
-    """Extract one clean prose passage of min_words..max_words from document paragraphs.
-
-    Args:
-        text: Raw document text.
-        min_words: Minimum word count.
-        max_words: Maximum word count.
-
-    Returns:
-        Joined paragraph run inside the word range, or None if no clean run fits.
-    """
+    """Extract one clean prose passage of min_words..max_words from document paragraphs."""
     paragraphs = [p.strip() for p in text.split("\n") if p.strip()]
     clean = [
         p
@@ -93,19 +88,7 @@ def draw_domain_passages(
     seed: int = DEFAULT_SEED,
     scan_limit: int = 400,
 ) -> list[dict[str, Any]]:
-    """Draw deterministic clean prose passages from a curated .jsonl.gz source folder.
-
-    Args:
-        source_dir: Directory containing .jsonl.gz shards.
-        domain: Domain label (`medical` or `scientific`).
-        source_name: Curated source name (`povejmo_vemo_med` or `kas`).
-        count: Number of passages to draw.
-        seed: Random seed for shuffling candidate passages.
-        scan_limit: Maximum candidate documents scanned before sampling.
-
-    Returns:
-        List of passage dictionaries with id, domain, source, source_doc_id, text, and word_count.
-    """
+    """Draw deterministic clean prose passages from a curated .jsonl.gz source folder."""
     shards = sorted(source_dir.glob("*.jsonl.gz"))
     if not shards:
         raise FileNotFoundError(f"No .jsonl.gz shards found in {source_dir}")
@@ -149,21 +132,14 @@ def draw_domain_passages(
 # ===============================
 
 
-def write_csv(path: Path, fieldnames: list[str], rows: list[dict[str, Any]]) -> None:
-    """Write a UTF-8 CSV table with header."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=fieldnames)
-        writer.writeheader()
-        writer.writerows(rows)
-
-
 def write_suk_dataset_tables(suk_root: Path, tables_dir: Path) -> None:
-    """Write dataset-suk-{summary,fields,statistics}.csv from locked ner/suk splits."""
+    """Write dataset-suk-{summary,fields,statistics}.csv through save_table."""
     split_rows: list[dict[str, Any]] = []
-    total_docs = 0
-    total_spans = 0
+    doc_ids: set[str] = set()
+    texts: set[str] = set()
+    span_lists: set[str] = set()
     all_labels: Counter[str] = Counter()
+    total_spans = 0
 
     for split in ("train", "val", "test"):
         path = suk_root / f"{split}.jsonl.gz"
@@ -172,11 +148,14 @@ def write_suk_dataset_tables(suk_root: Path, tables_dir: Path) -> None:
             for line in handle:
                 rec = json.loads(line)
                 docs += 1
+                doc_ids.add(str(rec["id"]))
+                texts.add(str(rec.get("text", "")))
+                rec_spans = rec.get("spans") or []
+                span_lists.add(json.dumps(rec_spans, sort_keys=True))
                 words += len(str(rec.get("text", "")).split())
-                for span in rec.get("spans") or []:
+                for span in rec_spans:
                     spans += 1
                     all_labels[str(span["label"])] += 1
-        total_docs += docs
         total_spans += spans
         split_rows.append(
             {
@@ -187,39 +166,38 @@ def write_suk_dataset_tables(suk_root: Path, tables_dir: Path) -> None:
             }
         )
 
-    write_csv(
-        tables_dir / "dataset-suk-summary.csv",
-        ["statistic", "value", "note"],
+    total_docs = sum(int(r["documents"]) for r in split_rows)
+    tables_dir.mkdir(parents=True, exist_ok=True)
+    save_table(
         [
             {"statistic": "documents", "value": total_docs, "note": "locked train, val, and test splits"},
             {"statistic": "splits", "value": 3, "note": "train (1937), val (401), test (442)"},
             {"statistic": "gold_spans", "value": total_spans, "note": "five SUK entity types"},
             {"statistic": "labels", "value": len(all_labels), "note": ", ".join(sorted(all_labels))},
         ],
+        tables_dir / "dataset-suk-summary.csv",
     )
-    write_csv(
-        tables_dir / "dataset-suk-fields.csv",
-        ["field", "type", "distinct", "values"],
+    save_table(
         [
-            {"field": "id", "type": "string", "distinct": total_docs, "values": ""},
-            {"field": "text", "type": "string", "distinct": total_docs, "values": ""},
+            {"field": "id", "type": "text", "distinct": len(doc_ids), "values": ""},
+            {"field": "text", "type": "text", "distinct": len(texts), "values": ""},
             {
                 "field": "spans",
-                "type": "list[span]",
-                "distinct": total_spans,
+                "type": "categorical",
+                "distinct": len(span_lists),
                 "values": "PER, LOC, ORG, MISC, DERIV-PER",
             },
         ],
+        tables_dir / "dataset-suk-fields.csv",
     )
-    write_csv(
-        tables_dir / "dataset-suk-statistics.csv",
-        ["split", "documents", "spans", "mean_words"],
+    save_table(
         sorted(split_rows, key=lambda r: -int(r["documents"])),
+        tables_dir / "dataset-suk-statistics.csv",
     )
 
 
 def write_spot_check_tables(passages: list[dict[str, Any]], tables_dir: Path) -> None:
-    """Write dataset-spot-check-passages-{summary,fields,statistics}.csv."""
+    """Write dataset-spot-check-passages-{summary,fields,statistics}.csv through save_table."""
     by_domain: dict[str, list[dict[str, Any]]] = {}
     for item in passages:
         by_domain.setdefault(str(item["domain"]), []).append(item)
@@ -233,34 +211,43 @@ def write_spot_check_tables(passages: list[dict[str, Any]], tables_dir: Path) ->
         }
         for domain, items in sorted(by_domain.items())
     ]
-    write_csv(
-        tables_dir / "dataset-spot-check-passages-summary.csv",
-        ["statistic", "value", "note"],
+    tables_dir.mkdir(parents=True, exist_ok=True)
+    save_table(
         [
             {"statistic": "passages", "value": len(passages), "note": "10 medical and 10 scientific native passages"},
             {"statistic": "domains", "value": len(by_domain), "note": "medical (povejmo_vemo_med), scientific (kas)"},
         ],
+        tables_dir / "dataset-spot-check-passages-summary.csv",
     )
-    write_csv(
-        tables_dir / "dataset-spot-check-passages-fields.csv",
-        ["field", "type", "distinct", "values"],
+    save_table(
         [
-            {"field": "id", "type": "string", "distinct": len(passages), "values": ""},
-            {"field": "domain", "type": "string", "distinct": len(by_domain), "values": "medical, scientific"},
-            {"field": "source", "type": "string", "distinct": len(by_domain), "values": "povejmo_vemo_med, kas"},
-            {"field": "text", "type": "string", "distinct": len(passages), "values": ""},
+            {"field": "id", "type": "text", "distinct": len({i["id"] for i in passages}), "values": ""},
+            {
+                "field": "source_doc_id",
+                "type": "text",
+                "distinct": len({i["source_doc_id"] for i in passages}),
+                "values": "",
+            },
+            {"field": "domain", "type": "categorical", "distinct": len(by_domain), "values": "medical, scientific"},
+            {
+                "field": "source",
+                "type": "categorical",
+                "distinct": len({i["source"] for i in passages}),
+                "values": "povejmo_vemo_med, kas",
+            },
+            {"field": "text", "type": "text", "distinct": len({i["text"] for i in passages}), "values": ""},
             {
                 "field": "word_count",
-                "type": "integer",
+                "type": "numeric",
                 "distinct": len({i["word_count"] for i in passages}),
                 "values": "",
             },
         ],
+        tables_dir / "dataset-spot-check-passages-fields.csv",
     )
-    write_csv(
-        tables_dir / "dataset-spot-check-passages-statistics.csv",
-        ["domain", "source", "passages", "mean_words"],
+    save_table(
         sorted(stat_rows, key=lambda r: -int(r["passages"])),
+        tables_dir / "dataset-spot-check-passages-statistics.csv",
     )
 
 

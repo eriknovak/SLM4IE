@@ -19,7 +19,7 @@ answer and the findings are in [README.md](README.md).
 - **What is measured**: Strict typed span F1 counts a predicted entity as correct only when its exact character start, character end, and entity label (`PER`, `LOC`, `ORG`, `MISC`, `DERIV-PER`) all match a gold span; for example, matching "Univerza v Ljubljani" as `ORG` counts, whereas matching "Ljubljani" alone or tagging it as `LOC` counts as both a false positive and a missed entity.
 - **Inputs**: The locked `ner/suk` train, validation, and test splits plus 10 native medical and 10 native scientific passages drawn from the curated Slovene corpus, described in `## Datasets`.
 - **Method / factors**: One two-arm silver pipeline feeds GLiNER training and a style separability check.
-  - Screen four price-tiered OpenRouter models on the 401 SUK validation documents with identical prompt, temperature 0, bounded reasoning, and retry rules, and spot-check the shortlisted model on 10 medical and 10 scientific passages ([M1]).
+  - Screen four price-tiered OpenRouter models on 401 SUK validation documents with bounded reasoning, retry rules, and temperature 0 / seed where supported (omitted on Anthropic Claude models per OpenRouter), plus 20 domain spot-check passages ([M1]).
   - Annotate all 1,937 SUK training documents with the winning API model, dropping unparseable replies rather than injecting empty labels, and record provenance, token counts, and cost in the GLiNER task schema ([M2]).
   - Generate 300 synthetic Slovene passages each for `MISC` and `DERIV-PER` using few-shot examples strictly from SUK train, emitting all five SUK labels and deduplicating against validation and test ([M3]).
   - Fine-tune SloBERTa GLiNER on SUK human gold, annotated silver, and annotated-plus-generated silver at matched total optimizer steps with shuffled prompt labels across five seeds per arm, plus five extra gold seeds as the no-effect control, and score on SUK test ([M4]).
@@ -105,10 +105,11 @@ answer and the findings are in [README.md](README.md).
 - **History**:
   - 2027-01-01 (before runs; user) Selected four price-tiered OpenRouter models and validation-first screening.
   - 2027-01-01 (before runs; user) Documented why Claude Opus 5.5 is excluded under the $50 cap.
+  - 2027-01-02 (before runs; user) Documented provider-specific sampling exceptions: OpenRouter omits temperature and seed on Anthropic Claude models.
 
 ### D2 — Pick the cheapest qualifying annotator within 1.5 micro and 3.0 macro F1 of the leader
 
-- **Decision**: Select the annotator for full SUK training as the lowest-cost model whose SUK validation strict micro F1 sits within 1.5 points of the leader and whose five-label macro F1 sits within 3.0 points of the leader, subject to at least 95% schema parse rate, 95% substring grounding (`text[start:end] == span_text`), and 99% valid labels.
+- **Decision**: Select the annotator for full SUK training as the lowest-cost model within 1.5 strict micro F1 and 3.0 five-label macro F1 of the leader, with at least 95% parse rate, 95% grounded mention share (`text[start:end] == span_text`), and 99% valid labels; stop if none qualifies.
 - **Why**: Frequent tags make up 94.3% of SUK spans, so a micro-only rule could pick a model that collapses on rare labels; adding a macro-F1 floor protects rare-label quality while still rewarding lower cost per 1,000 documents. Distinguishing substring grounding from gold offset match keeps the 20 unannotated domain spot-checks well-defined.
 - **Alternatives**:
   - Micro-F1 cutoff alone: risks selecting a cheap model that drops 10+ points on `MISC` and `DERIV-PER`.
@@ -116,6 +117,7 @@ answer and the findings are in [README.md](README.md).
 - **History**:
   - 2027-01-01 (before runs; user) Set the 1.5-point cost-tradeoff rule and parse/offset quality gate.
   - 2027-01-01 (before runs; user) Added the 3.0-point macro-F1 floor and clarified substring grounding on unannotated domain passages.
+  - 2027-01-02 (before runs; user) Confirmed substring grounding as the fraction of grounded mentions across the split and refused fallback outside micro/macro bounds.
 
 ### D3 — Use SloBERTa as the fixed GLiNER backbone on SUK with shuffled prompts
 

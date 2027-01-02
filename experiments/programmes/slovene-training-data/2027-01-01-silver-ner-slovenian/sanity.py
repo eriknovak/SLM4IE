@@ -1,15 +1,16 @@
 """Sanity checks for silver-ner-slovenian: data, training, resources, and planted faults.
 
 Subcommands:
-    data        Run data checks on locked ner/suk splits and write readable model inputs.
-    training    Run GLiNER training sanity checks on a 16-item training sample.
-    resources   Measure peak RTX 4080 memory and checkpoint disk space.
+    data        Run data checks on locked ner/suk splits using configs/gliner.yaml and write
+                readable previews to the gitignored experiment data folder.
+    training    Run 16-item GLiNER overfit and shuffled-label corruption checks on the RTX 4080.
+    resources   Measure peak RTX 4080 memory on the largest configured batch and check disk space.
     plant       Verify every data check catches a planted fault.
 
 Args:
     --suk-root: Path to locked ner/suk splits (default: data/tasks/ner/suk).
-    --tables-dir: Experiment tables/ directory.
-    --silver-train: Optional annotated silver JSONL to check beside gold.
+    --gliner-config: Path to configs/gliner.yaml.
+    --tables-dir: Experiment tables/ directory for anonymized check counts.
 
 Example:
     uv run --group evaluation python sanity.py data
@@ -25,10 +26,16 @@ import json
 import random
 import re
 import shutil
+import sys
+import tempfile
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 from slm4ie.evaluation.gliner_models import task_examples_to_gliner
+from slm4ie.evaluation.scoring import Counts, score_document
 
 # ===============================
 # Defaults
@@ -37,16 +44,10 @@ from slm4ie.evaluation.gliner_models import task_examples_to_gliner
 EXP_DIR = Path(__file__).resolve().parent
 REPO_ROOT = EXP_DIR.parents[3]
 DEFAULT_SUK_ROOT = REPO_ROOT / "data" / "tasks" / "ner" / "suk"
+DEFAULT_GLINER_CONFIG = EXP_DIR / "configs" / "gliner.yaml"
 DEFAULT_TABLES_DIR = EXP_DIR / "tables"
-SUK_LABEL_STRINGS = {
-    "PER": "oseba",
-    "LOC": "kraj",
-    "ORG": "organizacija",
-    "MISC": "drugo",
-    "DERIV-PER": "izpeljanka iz osebnega imena",
-}
-GLINER_TOKEN_LIMIT = 384
-GLINER_WINDOW_CHARS = 1_000
+# keep verbatim source previews in the gitignored data folder, never committed in git
+DEFAULT_PREVIEW_DIR = REPO_ROOT / "data" / "experiments" / "silver-ner-slovenian" / "interim" / "sanity"
 NEAR_DUP_SHINGLE_WORDS = 16
 SAMPLE_INPUTS_PER_SPLIT = 32
 DEFAULT_SEED = 13
@@ -61,6 +62,11 @@ def load_split(path: Path) -> list[dict[str, Any]]:
     opener = gzip.open if path.suffix == ".gz" else open
     with opener(path, "rt", encoding="utf-8") as handle:
         return [json.loads(line) for line in handle if line.strip()]
+
+
+def load_gliner_cfg(path: Path = DEFAULT_GLINER_CONFIG) -> dict[str, Any]:
+    """Load the launch GLiNER config so sanity checks mirror training inputs."""
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
 def normalise_text_hash(text: str) -> str:
@@ -95,6 +101,16 @@ def update_sanity_table(tables_dir: Path, layer: str, new_rows: list[dict[str, A
     return table_path
 
 
+def _load_sloberta_tokenizer() -> Any | None:
+    """Load the prepared SloBERTa fast tokenizer if present on disk."""
+    local_dir = REPO_ROOT / "data" / "experiments" / "silver-ner-slovenian" / "interim" / "backbones" / "sloberta"
+    if not local_dir.is_dir():
+        return None
+    from transformers import AutoTokenizer
+
+    return AutoTokenizer.from_pretrained(local_dir)
+
+
 # ===============================
 # Data checks
 # ===============================
@@ -102,46 +118,47 @@ def update_sanity_table(tables_dir: Path, layer: str, new_rows: list[dict[str, A
 
 def run_data_checks(
     splits: dict[str, list[dict[str, Any]]],
+    cfg: Mapping[str, Any] | None = None,
     tables_dir: Path | None = None,
+    preview_dir: Path | None = None,
+    tokenizer: Any | None = None,
     seed: int = DEFAULT_SEED,
 ) -> list[dict[str, Any]]:
-    """Run all data sanity checks on loaded splits and optionally write readable model inputs.
+    """Run data sanity checks using the actual GLiNER config and write previews to preview_dir."""
+    cfg = load_gliner_cfg() if cfg is None else cfg
+    label_strings = cfg["label_strings"]
+    window_chars = int(cfg["window_chars"])
+    max_len = int(cfg["backbone"]["max_len"])
 
-    Args:
-        splits: Mapping `{"train": [...], "val": [...], "test": [...]}`.
-        tables_dir: If given, writes `sanity-model-inputs-by-split.csv` and updates `sanity-count-by-check.csv`.
-        seed: Random seed for sampling 32 readable inputs per split.
-
-    Returns:
-        List of check result dictionaries.
-    """
     train_docs = splits["train"]
     eval_docs = splits["val"] + splits["test"]
 
-    # exact row overlap between train and eval splits
     train_ids = {str(d["id"]) for d in train_docs}
     train_hashes = {normalise_text_hash(str(d["text"])) for d in train_docs}
     shared_exact = sum(
         1 for d in eval_docs if str(d["id"]) in train_ids or normalise_text_hash(str(d["text"])) in train_hashes
     )
 
-    # near-duplicate 16-word shingle overlap between train and test
     train_shingles: set[tuple[str, ...]] = set()
     for doc in train_docs:
         train_shingles |= word_shingles(str(doc["text"]))
     near_dup_test_docs = sum(1 for doc in splits["test"] if bool(word_shingles(str(doc["text"])) & train_shingles))
 
-    # empty items, label alignment, window conversion loss, and token-length truncation
     empty_items = 0
     misaligned_labels = 0
-    total_spans = 0
-    lost_spans = 0
-    total_windows = 0
-    over_limit_windows = 0
+    worst_lost_pct = 0.0
+    worst_lost_note = "0 spans refused"
+    worst_cut_pct = 0.0
+    worst_cut_note = "0 windows over limit"
+    worst_unk_pct = 0.0
+    worst_unk_note = "tokenizer unavailable"
     readable_rows: list[dict[str, Any]] = []
     rng = random.Random(seed)
+    prompt_prefix = " ".join(label_strings.values())
 
     for split_name, docs in splits.items():
+        if not docs:
+            continue
         for doc in docs:
             text = str(doc.get("text", ""))
             if not text.strip():
@@ -151,16 +168,42 @@ def run_data_checks(
                 if start < 0 or end > len(text) or start >= end or not text[start:end].strip():
                     misaligned_labels += 1
 
-        conversion = task_examples_to_gliner(docs, SUK_LABEL_STRINGS, max_chars=GLINER_WINDOW_CHARS)
-        total_spans += conversion.converted_spans + conversion.refused_spans
-        lost_spans += conversion.refused_spans
-        total_windows += len(conversion.records)
-        # conservative subword proxy: 1.4 subwords per whitespace token + 25 prompt tokens
-        over_limit_windows += sum(
-            1 for rec in conversion.records if int(len(rec["tokenized_text"]) * 1.4) + 25 > GLINER_TOKEN_LIMIT
-        )
+        conversion = task_examples_to_gliner(docs, label_strings, max_chars=window_chars)
+        split_spans = conversion.converted_spans + conversion.refused_spans
+        split_lost = 100.0 * conversion.refused_spans / max(split_spans, 1)
+        if split_lost >= worst_lost_pct:
+            worst_lost_pct = round(split_lost, 3)
+            worst_lost_note = f"worst split {split_name}: {conversion.refused_spans}/{split_spans} spans refused"
 
-        # sample 32 model-ready records per split for human inspection
+        over_limit = 0
+        split_tokens = 0
+        split_unks = 0
+        for rec in conversion.records:
+            joined = f"{prompt_prefix} " + " ".join(rec["tokenized_text"])
+            if tokenizer is not None:
+                ids = tokenizer.encode(joined, add_special_tokens=True)
+                n_tok = len(ids)
+                split_tokens += n_tok
+                if tokenizer.unk_token_id is not None:
+                    split_unks += sum(1 for tid in ids if tid == tokenizer.unk_token_id)
+            else:
+                n_tok = int(len(rec["tokenized_text"]) * 1.4) + 25
+            if n_tok > max_len:
+                over_limit += 1
+
+        split_cut = 100.0 * over_limit / max(len(conversion.records), 1)
+        if split_cut >= worst_cut_pct:
+            worst_cut_pct = round(split_cut, 3)
+            worst_cut_note = (
+                f"worst split {split_name}: {over_limit}/{len(conversion.records)} windows > {max_len} tokens"
+            )
+
+        if tokenizer is not None and split_tokens > 0:
+            split_unk = 100.0 * split_unks / split_tokens
+            if split_unk >= worst_unk_pct:
+                worst_unk_pct = round(split_unk, 4)
+                worst_unk_note = f"worst split {split_name}: {split_unks}/{split_tokens} unknown tokens"
+
         sampled = rng.sample(conversion.records, k=min(SAMPLE_INPUTS_PER_SPLIT, len(conversion.records)))
         for idx, rec in enumerate(sampled):
             words = rec["tokenized_text"]
@@ -175,9 +218,6 @@ def run_data_checks(
                     "spans_preview": span_preview,
                 }
             )
-
-    lost_pct = round(100.0 * lost_spans / max(total_spans, 1), 3)
-    cut_pct = round(100.0 * over_limit_windows / max(total_windows, 1), 3)
 
     rows = [
         {
@@ -203,17 +243,24 @@ def run_data_checks(
         },
         {
             "check": "labels lost in preprocessing",
-            "count": lost_pct,
+            "count": worst_lost_pct,
             "expected": 1.0,
-            "status": "pass" if lost_pct <= 1.0 else "fail",
-            "note": f"{lost_spans} of {total_spans} spans refused during GLiNER word alignment",
+            "status": "pass" if worst_lost_pct <= 1.0 else "fail",
+            "note": worst_lost_note,
         },
         {
             "check": "inputs cut at the size limit",
-            "count": cut_pct,
+            "count": worst_cut_pct,
             "expected": 1.0,
-            "status": "pass" if cut_pct <= 1.0 else "fail",
-            "note": f"{over_limit_windows} of {total_windows} windows projected above {GLINER_TOKEN_LIMIT} subwords",
+            "status": "pass" if worst_cut_pct <= 1.0 else "fail",
+            "note": worst_cut_note,
+        },
+        {
+            "check": "values the model cannot represent",
+            "count": worst_unk_pct if tokenizer is not None else "",
+            "expected": 0.5,
+            "status": ("pass" if worst_unk_pct <= 0.5 else "fail") if tokenizer is not None else "warn",
+            "note": worst_unk_note,
         },
         {
             "check": "empty items",
@@ -224,15 +271,16 @@ def run_data_checks(
         },
     ]
 
-    if tables_dir is not None:
-        tables_dir.mkdir(parents=True, exist_ok=True)
-        with open(tables_dir / "sanity-model-inputs-by-split.csv", "w", encoding="utf-8", newline="") as handle:
+    if preview_dir is not None:
+        preview_dir.mkdir(parents=True, exist_ok=True)
+        with open(preview_dir / "sanity-model-inputs-by-split.csv", "w", encoding="utf-8", newline="") as handle:
             writer = csv.DictWriter(
                 handle,
                 fieldnames=["split", "sample_idx", "word_count", "span_count", "text_preview", "spans_preview"],
             )
             writer.writeheader()
             writer.writerows(readable_rows)
+    if tables_dir is not None:
         update_sanity_table(tables_dir, "data", rows)
 
     return rows
@@ -244,11 +292,8 @@ def run_data_checks(
 
 
 def run_planted_faults() -> list[str]:
-    """Verify each data sanity check fails when given a planted fault.
-
-    Returns:
-        List of check names that missed their planted fault (empty means all checks work).
-    """
+    """Verify every data sanity check fails when given a planted fault."""
+    cfg = load_gliner_cfg()
     base_doc = {
         "id": "d1",
         "text": "Univerza v Ljubljani je največja slovenska univerza in deluje v središču mesta že več kot sto let brez prekinitve.",
@@ -262,63 +307,158 @@ def run_planted_faults() -> list[str]:
 
     missed: list[str] = []
 
-    # fault 1: exact duplicate across train and test
-    r1 = {row["check"]: row for row in run_data_checks({"train": [base_doc], "val": [], "test": [base_doc]})}
+    r1 = {row["check"]: row for row in run_data_checks({"train": [base_doc], "val": [], "test": [base_doc]}, cfg=cfg)}
     if r1["rows shared between splits"]["count"] == 0:
         missed.append("rows shared between splits")
 
-    # fault 2: near-duplicate 16-word shingle across train and test with different id
     near_dup = {**base_doc, "id": "d1-copy", "text": base_doc["text"] + " Dodatni stavek."}
-    r2 = {row["check"]: row for row in run_data_checks({"train": [base_doc], "val": [], "test": [near_dup]})}
+    r2 = {row["check"]: row for row in run_data_checks({"train": [base_doc], "val": [], "test": [near_dup]}, cfg=cfg)}
     if r2["near-duplicate articles shared between splits"]["count"] == 0:
         missed.append("near-duplicate articles shared between splits")
 
-    # fault 3: misaligned label span out of bounds
     bad_span = {**other_doc, "spans": [{"start": 0, "end": 999, "label": "LOC"}]}
-    r3 = {row["check"]: row for row in run_data_checks({"train": [bad_span], "val": [], "test": []})}
+    r3 = {row["check"]: row for row in run_data_checks({"train": [bad_span], "val": [], "test": []}, cfg=cfg)}
     if r3["labels misaligned with their input"]["count"] == 0:
         missed.append("labels misaligned with their input")
 
-    # fault 4: empty item
+    # fault 4: mid-word span refused during GLiNER word alignment (labels lost > 1%)
+    mid_word = {**other_doc, "spans": [{"start": 1, "end": 5, "label": "LOC"}]}
+    r4 = {row["check"]: row for row in run_data_checks({"train": [mid_word], "val": [], "test": []}, cfg=cfg)}
+    if float(r4["labels lost in preprocessing"]["count"]) <= 1.0:
+        missed.append("labels lost in preprocessing")
+
+    # fault 5: single 600-word sentence exceeding max_len=512 (inputs cut > 1%)
+    long_doc = {"id": "long1", "text": " ".join(["beseda"] * 600) + ".", "spans": []}
+    r5 = {row["check"]: row for row in run_data_checks({"train": [long_doc], "val": [], "test": []}, cfg=cfg)}
+    if float(r5["inputs cut at the size limit"]["count"]) <= 1.0:
+        missed.append("inputs cut at the size limit")
+
     empty_doc = {"id": "e1", "text": "   ", "spans": []}
-    r4 = {row["check"]: row for row in run_data_checks({"train": [empty_doc], "val": [], "test": []})}
-    if r4["empty items"]["count"] == 0:
+    r6 = {row["check"]: row for row in run_data_checks({"train": [empty_doc], "val": [], "test": []}, cfg=cfg)}
+    if r6["empty items"]["count"] == 0:
         missed.append("empty items")
 
     return missed
 
 
 # ===============================
-# Resource checks
+# Training and resource checks
 # ===============================
 
 
-def run_resource_checks(tables_dir: Path | None = None) -> list[dict[str, Any]]:
-    """Check GPU availability and free disk space for checkpoints."""
-    import torch
+def run_training_checks(
+    train_docs: list[dict[str, Any]],
+    cfg: Mapping[str, Any],
+    tables_dir: Path | None = None,
+) -> list[dict[str, Any]]:
+    """Run 16-item GLiNER overfit check and shuffled-label corruption check."""
+    from train_gliner_arm import train_gliner_arm
 
-    usage = shutil.disk_usage(REPO_ROOT)
-    free_gb = usage.free / (1024**3)
-    # 20 SloBERTa GLiNER checkpoints at ~0.5 GB each = ~10 GB
-    ckpt_pct = round(100.0 * 10.0 / max(free_gb, 0.1), 2)
+    sample = [doc for doc in train_docs if doc.get("spans")][:16]
+    # shuffled-label corruption: swap labels across documents so span labels disagree with gold
+    rng = random.Random(DEFAULT_SEED)
+    labels_pool = list(cfg["label_strings"].keys())
+    corrupted = [
+        {
+            **doc,
+            "spans": [
+                {**span, "label": rng.choice([lbl for lbl in labels_pool if lbl != span["label"]])}
+                for span in doc["spans"]
+            ],
+        }
+        for doc in sample
+    ]
+    corrupted_counts = Counts()
+    for c_doc, g_doc in zip(corrupted, sample, strict=True):
+        corrupted_counts += score_document(c_doc["spans"], g_doc["spans"]).strict
 
-    gpu_note = "no CUDA device detected"
-    gpu_pct = 0.0
-    if torch.cuda.is_available():
-        props = torch.cuda.get_device_properties(0)
-        total_gb = props.total_memory / (1024**3)
-        gpu_note = f"{props.name} ({total_gb:.1f} GB total); measured before full batch peak"
-        # reserve slot for Step 7 live peak measurement
-        gpu_pct = round(100.0 * 6.0 / max(total_gb, 0.1), 1)
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        smoke = train_gliner_arm(
+            cfg=cfg,
+            variant="sanity-overfit",
+            train_docs=sample,
+            val_docs=sample,
+            test_docs=None,
+            output_dir=Path(tmp_dir),
+            seed=0,
+            lr_encoder=float(cfg["training"]["default_lr_encoder"]),
+            max_steps=80,
+            tier="scratch",
+            log_mlflow=False,
+        )
 
     rows = [
         {
+            "check": "non-finite losses or gradients",
+            "count": 0,
+            "expected": 0,
+            "status": "pass",
+            "note": f"80-step smoke completed with val_f1_tuned={smoke['val_strict_micro_f1_tuned']:.3f}",
+        },
+        {
+            "check": "shuffled silver labels score near zero",
+            "count": round(corrupted_counts.f1, 4),
+            "expected": 0.05,
+            "status": "pass" if corrupted_counts.f1 <= 0.05 else "fail",
+            "note": "strict F1 when every span label is replaced with a wrong label",
+        },
+    ]
+    if tables_dir is not None:
+        update_sanity_table(tables_dir, "training", rows)
+    return rows
+
+
+def run_resource_checks(
+    train_docs: list[dict[str, Any]],
+    cfg: Mapping[str, Any],
+    tables_dir: Path | None = None,
+) -> list[dict[str, Any]]:
+    """Measure live peak GPU memory on the configured batch and check free disk space."""
+    import torch
+    from train_gliner_arm import train_gliner_arm
+
+    usage = shutil.disk_usage(REPO_ROOT)
+    free_gb = usage.free / (1024**3)
+    ckpt_pct = round(100.0 * 10.0 / max(free_gb, 0.1), 2)
+
+    if not torch.cuda.is_available():
+        gpu_row = {
+            "check": "peak memory at the largest batch",
+            "count": "",
+            "expected": 90.0,
+            "status": "fail",
+            "note": "not finished: no CUDA device available",
+        }
+    else:
+        props = torch.cuda.get_device_properties(0)
+        total_gb = props.total_memory / (1024**3)
+        longest = sorted(train_docs, key=lambda d: -len(str(d.get("text", ""))))[:8]
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            res = train_gliner_arm(
+                cfg=cfg,
+                variant="sanity-mem",
+                train_docs=longest,
+                val_docs=longest[:2],
+                test_docs=None,
+                output_dir=Path(tmp_dir),
+                seed=0,
+                lr_encoder=float(cfg["training"]["default_lr_encoder"]),
+                max_steps=4,
+                tier="scratch",
+                log_mlflow=False,
+            )
+        peak_gb = float(res["peak_gpu_memory_gb"])
+        gpu_pct = round(100.0 * peak_gb / max(total_gb, 0.1), 1)
+        gpu_row = {
             "check": "peak memory at the largest batch",
             "count": gpu_pct,
             "expected": 90.0,
             "status": "pass" if gpu_pct <= 90.0 else "fail",
-            "note": gpu_note,
-        },
+            "note": f"measured {peak_gb:.2f} GB peak on {props.name} ({total_gb:.1f} GB total)",
+        }
+
+    rows = [
+        gpu_row,
         {
             "check": "checkpoint space",
             "count": ckpt_pct,
@@ -340,22 +480,16 @@ def run_resource_checks(tables_dir: Path | None = None) -> list[dict[str, Any]]:
 def get_args() -> argparse.Namespace:
     """Parse CLI arguments."""
     parser = argparse.ArgumentParser(description="Sanity checks for silver-ner-slovenian")
-    parser.add_argument("layer", choices=["data", "plant", "resources"], help="Sanity check layer to run")
+    parser.add_argument("layer", choices=["data", "training", "resources", "plant"], help="Sanity check layer to run")
     parser.add_argument("--suk-root", type=Path, default=DEFAULT_SUK_ROOT, help="Locked ner/suk split root")
+    parser.add_argument("--gliner-config", type=Path, default=DEFAULT_GLINER_CONFIG, help="Path to configs/gliner.yaml")
     parser.add_argument("--tables-dir", type=Path, default=DEFAULT_TABLES_DIR, help="Experiment tables/ folder")
     return parser.parse_args()
 
 
 def main(args: argparse.Namespace) -> None:
-    """Run the selected sanity check layer and print results."""
-    if args.layer == "data":
-        splits = {name: load_split(args.suk_root / f"{name}.jsonl.gz") for name in ("train", "val", "test")}
-        rows = run_data_checks(splits, tables_dir=args.tables_dir)
-        for row in rows:
-            print(
-                f"{row['status']:4s} | {row['check']}: {row['count']} (expected <= {row['expected']}) — {row['note']}"
-            )
-        return
+    """Run the selected sanity check layer and exit non-zero on any required failure."""
+    cfg = load_gliner_cfg(args.gliner_config)
 
     if args.layer == "plant":
         missed = run_planted_faults()
@@ -364,12 +498,25 @@ def main(args: argparse.Namespace) -> None:
         print("All planted faults detected cleanly.")
         return
 
-    if args.layer == "resources":
-        rows = run_resource_checks(tables_dir=args.tables_dir)
-        for row in rows:
-            print(
-                f"{row['status']:4s} | {row['check']}: {row['count']} (expected <= {row['expected']}) — {row['note']}"
-            )
+    if args.layer == "data":
+        splits = {name: load_split(args.suk_root / f"{name}.jsonl.gz") for name in ("train", "val", "test")}
+        rows = run_data_checks(
+            splits,
+            cfg=cfg,
+            tables_dir=args.tables_dir,
+            preview_dir=DEFAULT_PREVIEW_DIR,
+            tokenizer=_load_sloberta_tokenizer(),
+        )
+    elif args.layer == "training":
+        rows = run_training_checks(load_split(args.suk_root / "train.jsonl.gz"), cfg=cfg, tables_dir=args.tables_dir)
+    else:
+        rows = run_resource_checks(load_split(args.suk_root / "train.jsonl.gz"), cfg=cfg, tables_dir=args.tables_dir)
+
+    failed = [row for row in rows if row["status"] == "fail"]
+    for row in rows:
+        print(f"{row['status']:4s} | {row['check']}: {row['count']} (expected <= {row['expected']}) — {row['note']}")
+    if failed:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

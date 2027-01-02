@@ -1,15 +1,18 @@
-"""Label-matched 5-fold style-separability classifiers (TF-IDF and SloBERTa) with native control.
+"""Label-matched 5-fold style-separability classifiers (TF-IDF and SloBERTa) with native controls.
 
 Evaluates how easily generated rare-label passages are distinguished from native SUK training
 passages carrying the same target label (`MISC` or `DERIV-PER`), fitting TF-IDF strictly inside
-each CV fold to prevent vocabulary leakage, and pairs every evaluation with a native-vs-native
-random split control (expected ROC AUC near 0.50).
+each CV fold to prevent vocabulary leakage, and pairs BOTH TF-IDF and SloBERTa with a
+native-vs-native random split control (expected ROC AUC near 0.50).
 
 Args:
     --train-file: Locked SUK train JSONL.GZ (only source of native passages).
     --generated-file: One or more generated rare-label JSONL files.
     --output-json: Path to write per-label metrics, native controls, and top lexical features.
     --skip-neural: Skip fine-tuned SloBERTa 5-fold CV (fast lexical-only run).
+    --require-full-counts: Fail if either rare label lacks its full matched count (170 DERIV-PER, 295 MISC).
+    --tier: MLflow tier tag (`scratch` or `tracked`).
+    --no-mlflow: Disable MLflow logging.
     --seed: Random seed for matching and CV splits (default: 13).
 
 Example:
@@ -33,6 +36,17 @@ from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import StratifiedKFold
 from sklearn.pipeline import FeatureUnion, Pipeline
 
+from slm4ie.utils.mlflow import (
+    ensure_experiment,
+    git_branch,
+    git_commit,
+    log_artifact,
+    log_metrics,
+    log_params,
+    mlflow_run,
+)
+from slm4ie.utils.versioning import file_sha256
+
 # ===============================
 # Logging
 # ===============================
@@ -45,10 +59,12 @@ logger = logging.getLogger(__name__)
 # ===============================
 
 RARE_LABELS = ("MISC", "DERIV-PER")
+EXPECTED_MATCHED_PAIRS = {"MISC": 295, "DERIV-PER": 170}
 N_FOLDS = 5
 BOOTSTRAP_DRAWS = 2_000
 DEFAULT_SEED = 13
 SLOBERTA_MODEL = "EMBEDDIA/sloberta"
+MLFLOW_EXPERIMENT = "slm4ie/silver-ner-slovenian"
 
 # ===============================
 # Pure evaluation helpers
@@ -112,17 +128,7 @@ def evaluate_tfidf_cv(
     seed: int = DEFAULT_SEED,
     n_folds: int = N_FOLDS,
 ) -> dict[str, Any]:
-    """Run strictly in-fold 5-fold CV TF-IDF classification on matched native vs generated texts.
-
-    Args:
-        native_texts: Native SUK training texts carrying the target label.
-        generated_texts: Generated texts for the same target label.
-        seed: Random seed for subsampling and StratifiedKFold.
-        n_folds: Number of cross-validation folds.
-
-    Returns:
-        Dictionary with ROC AUC, 95% CI, synthetic detection rate, and top lexical features.
-    """
+    """Run strictly in-fold 5-fold CV TF-IDF classification on matched native vs generated texts."""
     n_match = min(len(native_texts), len(generated_texts))
     if n_match < n_folds:
         raise ValueError(f"Need at least {n_folds} matched texts per class, got {n_match}")
@@ -144,7 +150,6 @@ def evaluate_tfidf_cv(
     gen_probs = oof_probs[n_match:]
     synthetic_detected_rate = float(np.mean(gen_probs >= 0.5))
 
-    # fit once on full matched pair solely for descriptive top lexical feature inspection
     full_pipe = _build_tfidf_pipeline(seed)
     full_pipe.fit(texts, labels)
     feature_names = full_pipe.named_steps["features"].get_feature_names_out()
@@ -153,6 +158,7 @@ def evaluate_tfidf_cv(
     top_native = [str(feature_names[i]) for i in np.argsort(coefs)[:10]]
 
     return {
+        "variant": "style-tfidf",
         "classifier": "tfidf-ngram",
         "matched_pairs": n_match,
         "roc_auc": round(auc, 4),
@@ -167,13 +173,14 @@ def evaluate_tfidf_cv(
 def evaluate_native_control(
     native_texts: Sequence[str], seed: int = DEFAULT_SEED, n_folds: int = N_FOLDS
 ) -> dict[str, Any]:
-    """Run native-vs-native random split control (expected ROC AUC near 0.50)."""
+    """Run TF-IDF native-vs-native random split control (expected ROC AUC near 0.50)."""
     rng = random.Random(seed)
     shuffled = list(native_texts)
     rng.shuffle(shuffled)
     half = len(shuffled) // 2
     result = evaluate_tfidf_cv(shuffled[:half], shuffled[half : 2 * half], seed=seed, n_folds=n_folds)
-    result["classifier"] = "native-vs-native-control"
+    result["variant"] = "style-tfidf-native-control"
+    result["classifier"] = "tfidf-native-control"
     return result
 
 
@@ -184,6 +191,7 @@ def evaluate_sloberta_cv(
     n_folds: int = N_FOLDS,
     epochs: int = 3,
     batch_size: int = 16,
+    variant: str = "style-sloberta",
 ) -> dict[str, Any]:
     """Run 5-fold fine-tuned SloBERTa binary style classification on matched native vs generated texts."""
     import torch
@@ -250,7 +258,8 @@ def evaluate_sloberta_cv(
 
     auc, ci_low, ci_high = bootstrap_auc_ci(labels, oof_probs, seed=seed)
     return {
-        "classifier": "sloberta",
+        "variant": variant,
+        "classifier": "sloberta-native-control" if "control" in variant else "sloberta",
         "matched_pairs": n_match,
         "roc_auc": round(auc, 4),
         "ci_low": round(ci_low, 4),
@@ -259,27 +268,55 @@ def evaluate_sloberta_cv(
     }
 
 
+def evaluate_sloberta_native_control(
+    native_texts: Sequence[str],
+    seed: int = DEFAULT_SEED,
+    n_folds: int = N_FOLDS,
+) -> dict[str, Any]:
+    """Run fine-tuned SloBERTa on a random native-vs-native split control."""
+    rng = random.Random(seed)
+    shuffled = list(native_texts)
+    rng.shuffle(shuffled)
+    half = len(shuffled) // 2
+    return evaluate_sloberta_cv(
+        shuffled[:half],
+        shuffled[half : 2 * half],
+        seed=seed,
+        n_folds=n_folds,
+        variant="style-sloberta-native-control",
+    )
+
+
 def evaluate_style_separability(
     train_docs: Sequence[Mapping[str, Any]],
     generated_records: Sequence[Mapping[str, Any]],
     run_neural: bool = True,
+    require_full_counts: bool = False,
     seed: int = DEFAULT_SEED,
 ) -> dict[str, list[dict[str, Any]]]:
-    """Run TF-IDF, native-vs-native control, and optional SloBERTa style checks per rare label."""
+    """Run TF-IDF and optional SloBERTa style checks plus native controls per rare label."""
     results: dict[str, list[dict[str, Any]]] = {}
     for label in RARE_LABELS:
         native = [
             str(doc["text"]) for doc in train_docs if any(span["label"] == label for span in doc.get("spans") or [])
         ]
         generated = [str(rec["text"]) for rec in generated_records if rec.get("target_label") == label]
+        if require_full_counts:
+            needed = EXPECTED_MATCHED_PAIRS[label]
+            if len(native) < needed or len(generated) < needed:
+                raise RuntimeError(
+                    f"Insufficient matched passages for {label}: native={len(native)}, generated={len(generated)}, need>={needed}"
+                )
         if not generated:
             continue
+
         label_rows = [
             evaluate_tfidf_cv(native, generated, seed=seed),
             evaluate_native_control(native, seed=seed),
         ]
         if run_neural:
             label_rows.append(evaluate_sloberta_cv(native, generated, seed=seed))
+            label_rows.append(evaluate_sloberta_native_control(native, seed=seed))
         results[label] = label_rows
     return results
 
@@ -296,20 +333,63 @@ def get_args() -> argparse.Namespace:
     parser.add_argument("--generated-file", type=Path, nargs="+", required=True, help="Generated passage JSONL file(s)")
     parser.add_argument("--output-json", type=Path, required=True, help="Output JSON report path")
     parser.add_argument("--skip-neural", action="store_true", help="Skip SloBERTa fine-tuning")
+    parser.add_argument("--require-full-counts", action="store_true", help="Require full 170/295 matched pairs")
+    parser.add_argument("--tier", choices=["scratch", "tracked"], default="scratch", help="MLflow tier tag")
+    parser.add_argument("--no-mlflow", action="store_true", help="Disable MLflow logging")
     parser.add_argument("--seed", type=int, default=DEFAULT_SEED, help="Random seed (default: 13)")
     return parser.parse_args()
 
 
 def main(args: argparse.Namespace) -> None:
-    """Run style separability evaluation and write JSON output."""
+    """Run style separability evaluation, write JSON output, and log to MLflow."""
     train_docs = load_jsonl(args.train_file)
     generated: list[dict[str, Any]] = []
     for path in args.generated_file:
         generated.extend(load_jsonl(path))
 
-    report = evaluate_style_separability(train_docs, generated, run_neural=not args.skip_neural, seed=args.seed)
+    report = evaluate_style_separability(
+        train_docs,
+        generated,
+        run_neural=not args.skip_neural,
+        require_full_counts=args.require_full_counts,
+        seed=args.seed,
+    )
     args.output_json.parent.mkdir(parents=True, exist_ok=True)
     args.output_json.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    if not args.no_mlflow:
+        ensure_experiment(MLFLOW_EXPERIMENT)
+        for label, rows in report.items():
+            for row in rows:
+                tags = {
+                    "tier": args.tier,
+                    "type": "baseline",
+                    "variant": row["variant"],
+                    "round": "R1",
+                    "language": "sl",
+                    "branch": git_branch() or "exp/silver-ner-slovenian",
+                    "base_commit": git_commit() or "unknown",
+                }
+                with mlflow_run(run_name=f"{row['variant']}-{label.lower()}", tags=tags):
+                    log_params(
+                        {
+                            "target_label": label,
+                            "classifier": row["classifier"],
+                            "matched_pairs": row["matched_pairs"],
+                            "seed": args.seed,
+                            "train_sha256": file_sha256(args.train_file),
+                        }
+                    )
+                    log_metrics(
+                        {
+                            "roc_auc": float(row["roc_auc"]),
+                            "ci_low": float(row["ci_low"]),
+                            "ci_high": float(row["ci_high"]),
+                            "synthetic_detected_rate": float(row["synthetic_detected_rate"]),
+                        }
+                    )
+                    log_artifact(args.output_json)
+
     print(json.dumps(report, indent=2, ensure_ascii=False))
 
 

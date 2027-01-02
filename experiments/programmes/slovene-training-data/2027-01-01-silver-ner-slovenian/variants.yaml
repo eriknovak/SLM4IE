@@ -16,7 +16,7 @@ variants:
     round: R1
     parent: claude-sonnet-5-5
     what: Annotate SUK validation documents with Claude Haiku 5.5 through OpenRouter.
-    changes: {model: anthropic/claude-haiku.5.5}
+    changes: {model: anthropic/claude-haiku-5.5}
   gliner-gold:
     round: R1
     what: Fine-tune SloBERTa GLiNER on SUK human gold training documents across seeds 1 to 5.
@@ -35,3 +35,21 @@ variants:
     parent: gliner-silver-annotated
     what: Fine-tune SloBERTa GLiNER on annotated SUK training documents plus 300 generated passages each for MISC and DERIV-PER at matched total optimizer steps across seeds 1 to 5.
     changes: {rare_label_generated_passages: 600, fixed_optimizer_steps: true}
+  style-tfidf:
+    round: R1
+    what: Evaluate 5-fold in-fold TF-IDF n-gram style separability on label-matched native vs generated passages.
+  style-tfidf-native-control:
+    round: R1
+    parent: style-tfidf
+    what: Evaluate 5-fold TF-IDF style separability on a random native-vs-native split as negative control.
+    changes: {comparison: native_vs_native}
+  style-sloberta:
+    round: R1
+    parent: style-tfidf
+    what: Evaluate 5-fold fine-tuned SloBERTa style separability on label-matched native vs generated passages.
+    changes: {classifier: sloberta}
+  style-sloberta-native-control:
+    round: R1
+    parent: style-sloberta
+    what: Evaluate 5-fold fine-tuned SloBERTa style separability on a random native-vs-native split as negative control.
+    changes: {comparison: native_vs_native}

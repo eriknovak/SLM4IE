@@ -1,23 +1,17 @@
 """Train and evaluate SloBERTa GLiNER arms at fixed optimizer steps with shuffled prompt labels.
 
 Subcommands:
-    sweep   Rank five encoder learning rates on SUK validation for one training file (seed 0).
+    sweep   Rank five encoder learning rates on SUK validation for one training file (seed 0, no test access).
     train   Train one SloBERTa GLiNER arm and seed, save floor-0.05 predictions, and log to MLflow.
-    smoke   Run a 16-item overfit and 50-step finite-gradient check on the RTX 4080.
+    smoke   Run a 50-step RTX 4080 smoke check on 16 training items and write summary.json to --output-dir.
 
 Args:
     --config: Path to configs/gliner.yaml.
-    --variant: Variant name declared in variants.yaml (e.g. gliner-gold, gliner-silver-annotated).
-    --train-file: JSONL or JSONL.GZ training documents (gold, annotated silver, or combined).
     --val-file: Locked SUK validation JSONL.GZ.
-    --test-file: Locked SUK test JSONL.GZ.
-    --output-dir: Directory for checkpoints and saved predictions.
-    --seed: Random seed (1-5 primary, 6-10 gold control).
-    --lr-encoder: Encoder learning rate (defaults to config default_lr_encoder).
-    --tier: MLflow tier tag (`scratch` or `tracked`).
+    --test-file: Locked SUK test JSONL.GZ (loaded only by `train`, never `sweep`).
 
 Example:
-    uv run --group evaluation python train_gliner_arm.py smoke --train-file data/tasks/ner/suk/train.jsonl.gz
+    uv run --group evaluation python train_gliner_arm.py smoke --output-dir data/experiments/silver-ner-slovenian/interim/smoke
 
 """
 
@@ -26,7 +20,6 @@ import gzip
 import json
 import logging
 import random
-import tempfile
 import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -38,7 +31,16 @@ import yaml
 from slm4ie.evaluation.gliner_models import GlinerRecord, predict_documents, task_examples_to_gliner
 from slm4ie.evaluation.gliner_training import prepare_backbone, train_model
 from slm4ie.evaluation.scoring import Counts, score_document
-from slm4ie.utils.mlflow import ensure_experiment, log_artifact, log_metrics, log_params, mlflow_run, set_tags
+from slm4ie.utils.mlflow import (
+    ensure_experiment,
+    git_branch,
+    git_commit,
+    log_artifact,
+    log_metrics,
+    log_params,
+    mlflow_run,
+)
+from slm4ie.utils.versioning import file_sha256
 
 # ===============================
 # Logging
@@ -85,18 +87,7 @@ def prepare_gliner_records(
     seed: int,
     shuffle_labels: bool = True,
 ) -> list[GlinerRecord]:
-    """Convert documents to GLiNER records and optionally shuffle each record's prompt labels.
-
-    Args:
-        docs: Task-schema NER documents.
-        label_strings: Mapping from canonical label tag to Slovene prompt string.
-        window_chars: Maximum sentence-window length in characters.
-        seed: Random seed for reproducible per-record label shuffling and record ordering.
-        shuffle_labels: Whether to shuffle `ner_labels` per record to prevent positional overfitting.
-
-    Returns:
-        List of GLiNER training records ready for GLiNER Trainer.
-    """
+    """Convert documents to GLiNER records and optionally shuffle each record's prompt labels."""
     conversion = task_examples_to_gliner(docs, label_strings, max_chars=window_chars)
     records = list(conversion.records)
     rng = random.Random(seed)
@@ -114,22 +105,13 @@ def pick_best_threshold(
     gold_docs: Sequence[Mapping[str, Any]],
     grid: Sequence[float] = THRESHOLD_GRID,
 ) -> tuple[float, float]:
-    """Select the confidence threshold maximizing strict micro span F1 on validation.
-
-    Args:
-        predictions_by_doc: Predicted spans per document carrying `start`, `end`, `label`, `score`.
-        gold_docs: Gold documents aligned by position.
-        grid: Candidate threshold values in (0, 1).
-
-    Returns:
-        Tuple of (best_threshold, best_strict_micro_f1).
-    """
+    """Select the threshold maximizing strict micro span F1 using strict `>` score comparison."""
     best_threshold = 0.5
     best_f1 = -1.0
     for threshold in grid:
         pooled = Counts()
         for preds, gold in zip(predictions_by_doc, gold_docs, strict=True):
-            kept = [span for span in preds if float(span.get("score", 1.0)) >= threshold]
+            kept = [span for span in preds if float(span.get("score", 1.0)) > threshold]
             pooled += score_document(kept, gold.get("spans") or []).strict
         if pooled.f1 > best_f1:
             best_f1 = pooled.f1
@@ -142,18 +124,24 @@ def score_predictions_at_threshold(
     gold_docs: Sequence[Mapping[str, Any]],
     threshold: float,
 ) -> dict[str, float]:
-    """Compute strict micro F1 and pooled rare-label (MISC + DERIV-PER) strict F1 at threshold."""
-    pooled_all = Counts()
+    """Compute strict, relaxed containment, partial-overlap, and rare-label strict F1 using `>`."""
+    pooled_strict = Counts()
+    pooled_relaxed = Counts()
+    pooled_partial = Counts()
     pooled_rare = Counts()
     for preds, gold in zip(predictions_by_doc, gold_docs, strict=True):
-        kept = [span for span in preds if float(span.get("score", 1.0)) >= threshold]
+        kept = [span for span in preds if float(span.get("score", 1.0)) > threshold]
         doc_score = score_document(kept, gold.get("spans") or [])
-        pooled_all += doc_score.strict
+        pooled_strict += doc_score.strict
+        pooled_relaxed += doc_score.relaxed
+        pooled_partial += doc_score.partial
         for rare in ("MISC", "DERIV-PER"):
             if rare in doc_score.by_label:
                 pooled_rare += doc_score.by_label[rare]
     return {
-        "strict_micro_f1": pooled_all.f1,
+        "strict_micro_f1": pooled_strict.f1,
+        "relaxed_micro_f1": pooled_relaxed.f1,
+        "partial_micro_f1": pooled_partial.f1,
         "rare_strict_f1": pooled_rare.f1,
         "rare_precision": pooled_rare.precision,
         "rare_recall": pooled_rare.recall,
@@ -196,32 +184,17 @@ def train_gliner_arm(
     variant: str,
     train_docs: Sequence[Mapping[str, Any]],
     val_docs: Sequence[Mapping[str, Any]],
-    test_docs: Sequence[Mapping[str, Any]],
+    test_docs: Sequence[Mapping[str, Any]] | None,
     output_dir: Path,
     seed: int,
     lr_encoder: float,
     max_steps: int | None = None,
+    run_tag: str = "",
     tier: str = "scratch",
     log_mlflow: bool = True,
+    dataset_hashes: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Train one SloBERTa GLiNER fit at fixed optimizer steps and save floor-0.05 predictions.
-
-    Args:
-        cfg: Parsed configs/gliner.yaml dictionary.
-        variant: Variant name declared in variants.yaml.
-        train_docs: Training documents (gold, annotated silver, or combined).
-        val_docs: Locked SUK validation documents.
-        test_docs: Locked SUK test documents.
-        output_dir: Folder for saved predictions and model weights.
-        seed: Random seed.
-        lr_encoder: Encoder learning rate.
-        max_steps: Override total optimizer steps (defaults to cfg["training"]["max_steps"]).
-        tier: MLflow tier tag (`scratch` or `tracked`).
-        log_mlflow: Whether to log parameters, metrics, and prediction artifacts to MLflow.
-
-    Returns:
-        Summary dictionary with validation scores, picked threshold, peak GPU memory, and wall time.
-    """
+    """Train one SloBERTa GLiNER fit at fixed optimizer steps and save floor-0.05 predictions."""
     import torch
 
     _set_seeds(seed)
@@ -243,7 +216,9 @@ def train_gliner_arm(
         torch.cuda.reset_peak_memory_stats()
 
     model = _build_sloberta_gliner(cfg)
-    run_dir = output_dir / f"{variant}-seed{seed}"
+    suffix = f"-{run_tag}" if run_tag else ""
+    run_name = f"{variant}{suffix}-seed{seed}"
+    run_dir = output_dir / run_name
     run_dir.mkdir(parents=True, exist_ok=True)
     start_time = time.perf_counter()
 
@@ -256,37 +231,43 @@ def train_gliner_arm(
         seed=seed,
         log_every=int(tr["log_every"]),
     )
-    losses = [float(entry["loss"]) for entry in history if "loss" in entry]
-    if any(not np.isfinite(val) for val in losses):
-        raise RuntimeError(f"Non-finite training loss detected in {variant} seed {seed}: {losses}")
+    losses = [(int(entry.get("step", i)), float(entry["loss"])) for i, entry in enumerate(history) if "loss" in entry]
+    if any(not np.isfinite(val) for _, val in losses):
+        raise RuntimeError(f"Non-finite training loss detected in {run_name}: {losses}")
 
     wall_seconds = time.perf_counter() - start_time
     peak_mem_gb = torch.cuda.max_memory_allocated() / (1024**3) if device.type == "cuda" else 0.0
 
-    # predict validation and test splits down to prediction_floor so both thresholds are reproducible
+    # predict validation (and test only when provided — never during LR sweep)
     model.eval()
     floor = float(cfg["prediction_floor"])
     val_out = predict_documents(
         model, val_docs, label_strings=label_strings, threshold=floor, batch_size=8, max_chars=window_chars
     )
-    test_out = predict_documents(
-        model, test_docs, label_strings=label_strings, threshold=floor, batch_size=8, max_chars=window_chars
-    )
     val_preds = val_out.spans
-    test_preds = test_out.spans
-
     picked_threshold, val_tuned_f1 = pick_best_threshold(val_preds, val_docs)
+    val_tuned_all = score_predictions_at_threshold(val_preds, val_docs, threshold=picked_threshold)
     val_fixed = score_predictions_at_threshold(val_preds, val_docs, threshold=float(cfg["default_threshold"]))
 
     val_pred_path = run_dir / "val_predictions.jsonl"
-    test_pred_path = run_dir / "test_predictions.jsonl"
-    for path, docs, preds in ((val_pred_path, val_docs, val_preds), (test_pred_path, test_docs, test_preds)):
-        with open(path, "w", encoding="utf-8") as handle:
-            for doc, spans in zip(docs, preds, strict=True):
+    with open(val_pred_path, "w", encoding="utf-8") as handle:
+        for doc, spans in zip(val_docs, val_preds, strict=True):
+            handle.write(json.dumps({"id": doc["id"], "spans": spans}, ensure_ascii=False) + "\n")
+
+    test_pred_path: Path | None = None
+    if test_docs is not None:
+        test_out = predict_documents(
+            model, test_docs, label_strings=label_strings, threshold=floor, batch_size=8, max_chars=window_chars
+        )
+        test_pred_path = run_dir / "test_predictions.jsonl"
+        with open(test_pred_path, "w", encoding="utf-8") as handle:
+            for doc, spans in zip(test_docs, test_out.spans, strict=True):
                 handle.write(json.dumps({"id": doc["id"], "spans": spans}, ensure_ascii=False) + "\n")
 
     summary = {
+        "run_name": run_name,
         "variant": variant,
+        "run_tag": run_tag,
         "seed": seed,
         "lr_encoder": float(lr_encoder),
         "max_steps": steps,
@@ -294,50 +275,62 @@ def train_gliner_arm(
         "train_windows": len(train_records),
         "picked_threshold": picked_threshold,
         "val_strict_micro_f1_tuned": val_tuned_f1,
+        "val_relaxed_micro_f1_tuned": val_tuned_all["relaxed_micro_f1"],
+        "val_partial_micro_f1_tuned": val_tuned_all["partial_micro_f1"],
         "val_strict_micro_f1_fixed05": val_fixed["strict_micro_f1"],
+        "val_relaxed_micro_f1_fixed05": val_fixed["relaxed_micro_f1"],
+        "val_partial_micro_f1_fixed05": val_fixed["partial_micro_f1"],
         "val_rare_strict_f1_fixed05": val_fixed["rare_strict_f1"],
         "peak_gpu_memory_gb": round(peak_mem_gb, 3),
         "wall_seconds": round(wall_seconds, 1),
     }
-    (run_dir / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    summary_path = run_dir / "summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
     if log_mlflow:
         ensure_experiment(MLFLOW_EXPERIMENT)
-        with mlflow_run(experiment_name=MLFLOW_EXPERIMENT, run_name=f"{variant}-seed{seed}"):
-            set_tags(
-                {
-                    "tier": tier,
-                    "type": "ablation" if "silver" in variant else "baseline",
-                    "variant": variant,
-                    "round": "R1",
-                    "language": "sl",
-                    "branch": "exp/silver-ner-slovenian",
-                }
-            )
-            log_params(
-                {
-                    "backbone": cfg["backbone"]["model_name"],
-                    "variant": variant,
-                    "seed": seed,
-                    "lr_encoder": lr_encoder,
-                    "max_steps": steps,
-                    "train_documents": len(train_docs),
-                    "train_windows": len(train_records),
-                    "shuffle_prompt_labels": bool(tr["shuffle_prompt_labels"]),
-                }
-            )
+        tags = {
+            "tier": tier,
+            "type": "ablation" if "silver" in variant else "baseline",
+            "variant": variant,
+            "round": "R1",
+            "language": "sl",
+            "branch": git_branch() or "exp/silver-ner-slovenian",
+            "base_commit": git_commit() or "unknown",
+        }
+        with mlflow_run(run_name=run_name, tags=tags):
+            params: dict[str, Any] = {
+                "backbone": cfg["backbone"]["model_name"],
+                "variant": variant,
+                "run_tag": run_tag,
+                "seed": seed,
+                "lr_encoder": lr_encoder,
+                "max_steps": steps,
+                "train_documents": len(train_docs),
+                "train_windows": len(train_records),
+                "shuffle_prompt_labels": bool(tr["shuffle_prompt_labels"]),
+            }
+            if dataset_hashes:
+                params.update(dataset_hashes)
+            log_params(params)
+            for step_num, loss_val in losses:
+                log_metrics({"train_loss": loss_val}, step=step_num)
             log_metrics(
                 {
                     "picked_threshold": picked_threshold,
                     "val_strict_micro_f1_tuned": val_tuned_f1,
+                    "val_relaxed_micro_f1_tuned": val_tuned_all["relaxed_micro_f1"],
+                    "val_partial_micro_f1_tuned": val_tuned_all["partial_micro_f1"],
                     "val_strict_micro_f1_fixed05": val_fixed["strict_micro_f1"],
                     "val_rare_strict_f1_fixed05": val_fixed["rare_strict_f1"],
                     "peak_gpu_memory_gb": peak_mem_gb,
                     "wall_seconds": wall_seconds,
                 }
             )
+            log_artifact(summary_path)
             log_artifact(val_pred_path)
-            log_artifact(test_pred_path)
+            if test_pred_path is not None:
+                log_artifact(test_pred_path)
 
     return summary
 
@@ -355,10 +348,11 @@ def get_args() -> argparse.Namespace:
     parser.add_argument("--test-file", type=Path, default=DEFAULT_SUK_ROOT / "test.jsonl.gz", help="SUK test JSONL.GZ")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    sw = subparsers.add_parser("sweep", help="Sweep five encoder LRs on seed 0")
+    sw = subparsers.add_parser("sweep", help="Sweep five encoder LRs on seed 0 (validation only, no test access)")
     sw.add_argument("--variant", type=str, required=True, help="Variant name")
     sw.add_argument("--train-file", type=Path, nargs="+", required=True, help="One or more training JSONL files")
     sw.add_argument("--output-dir", type=Path, required=True, help="Output folder for sweep results")
+    sw.add_argument("--no-mlflow", action="store_true", help="Disable MLflow logging")
 
     tr = subparsers.add_parser("train", help="Train one GLiNER arm and seed")
     tr.add_argument("--variant", type=str, required=True, help="Variant name")
@@ -366,13 +360,19 @@ def get_args() -> argparse.Namespace:
     tr.add_argument("--output-dir", type=Path, required=True, help="Output folder for predictions")
     tr.add_argument("--seed", type=int, required=True, help="Random seed")
     tr.add_argument("--lr-encoder", type=float, default=None, help="Encoder learning rate")
+    tr.add_argument("--run-tag", type=str, default="", help="Optional suffix distinguishing default-rate vs tuned fits")
     tr.add_argument("--max-steps", type=int, default=None, help="Override total optimizer steps")
     tr.add_argument("--tier", choices=["scratch", "tracked"], default="scratch", help="MLflow tier tag")
     tr.add_argument("--no-mlflow", action="store_true", help="Disable MLflow logging")
 
     sm = subparsers.add_parser("smoke", help="Quick 50-step RTX 4080 smoke check on 16 training items")
     sm.add_argument("--train-file", type=Path, default=DEFAULT_SUK_ROOT / "train.jsonl.gz", help="SUK train JSONL.GZ")
-    sm.add_argument("--output-dir", type=Path, default=EXP_DIR / "tables", help="Directory for smoke summary")
+    sm.add_argument(
+        "--output-dir",
+        type=Path,
+        default=REPO_ROOT / "data" / "experiments" / "silver-ner-slovenian" / "interim" / "smoke",
+        help="Directory where smoke summary.json is written",
+    )
 
     return parser.parse_args()
 
@@ -388,23 +388,28 @@ def main(args: argparse.Namespace) -> None:
     """Dispatch CLI subcommands."""
     cfg = yaml.safe_load(args.config.read_text(encoding="utf-8"))
     val_docs = load_records_jsonl(args.val_file, only_parsed=False)
-    test_docs = load_records_jsonl(args.test_file, only_parsed=False)
 
     if args.command == "sweep":
         train_docs = _load_many(args.train_file)
+        hashes = {
+            "val_sha256": file_sha256(args.val_file),
+            "train_sha256": ",".join(file_sha256(p) for p in args.train_file),
+        }
         results = []
         for lr in cfg["sweep"]["encoder_rates"]:
             res = train_gliner_arm(
                 cfg=cfg,
-                variant=f"{args.variant}-lr{lr:.0e}",
+                variant=args.variant,
                 train_docs=train_docs,
                 val_docs=val_docs,
-                test_docs=test_docs[:1],
+                test_docs=None,
                 output_dir=args.output_dir,
                 seed=int(cfg["sweep"]["seed"]),
                 lr_encoder=float(lr),
+                run_tag=f"sweep-lr{lr:.0e}",
                 tier="scratch",
-                log_mlflow=False,
+                log_mlflow=not args.no_mlflow,
+                dataset_hashes=hashes,
             )
             results.append(res)
             print(
@@ -416,7 +421,13 @@ def main(args: argparse.Namespace) -> None:
 
     if args.command == "train":
         train_docs = _load_many(args.train_file)
+        test_docs = load_records_jsonl(args.test_file, only_parsed=False)
         lr = float(cfg["training"]["default_lr_encoder"] if args.lr_encoder is None else args.lr_encoder)
+        hashes = {
+            "val_sha256": file_sha256(args.val_file),
+            "test_sha256": file_sha256(args.test_file),
+            "train_sha256": ",".join(file_sha256(p) for p in args.train_file),
+        }
         summary = train_gliner_arm(
             cfg=cfg,
             variant=args.variant,
@@ -427,28 +438,29 @@ def main(args: argparse.Namespace) -> None:
             seed=args.seed,
             lr_encoder=lr,
             max_steps=args.max_steps,
+            run_tag=args.run_tag,
             tier=args.tier,
             log_mlflow=not args.no_mlflow,
+            dataset_hashes=hashes,
         )
         print(json.dumps(summary, indent=2))
         return
 
     if args.command == "smoke":
         train_docs = [doc for doc in load_records_jsonl(args.train_file, only_parsed=False) if doc.get("spans")][:16]
-        with tempfile.TemporaryDirectory() as tmp_out:
-            summary = train_gliner_arm(
-                cfg=cfg,
-                variant="smoke-sloberta",
-                train_docs=train_docs,
-                val_docs=train_docs,
-                test_docs=train_docs[:4],
-                output_dir=Path(tmp_out),
-                seed=0,
-                lr_encoder=float(cfg["training"]["default_lr_encoder"]),
-                max_steps=50,
-                tier="scratch",
-                log_mlflow=False,
-            )
+        summary = train_gliner_arm(
+            cfg=cfg,
+            variant="smoke-sloberta",
+            train_docs=train_docs,
+            val_docs=train_docs,
+            test_docs=None,
+            output_dir=args.output_dir,
+            seed=0,
+            lr_encoder=float(cfg["training"]["default_lr_encoder"]),
+            max_steps=50,
+            tier="scratch",
+            log_mlflow=False,
+        )
         print(json.dumps(summary, indent=2))
 
 

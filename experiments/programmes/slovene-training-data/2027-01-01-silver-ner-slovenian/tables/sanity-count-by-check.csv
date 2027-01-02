@@ -2,8 +2,11 @@ layer,check,count,expected,status,note
 data,rows shared between splits,0,0,pass,exact id or normalised text across train vs val/test
 data,near-duplicate articles shared between splits,9,0,warn,16-word shingle overlap between train and test (known SentiCoref articles reported in sensitivity)
 data,labels misaligned with their input,0,0,pass,spans with invalid character bounds or empty text slice
-data,labels lost in preprocessing,0.007,1.0,pass,2 of 29853 spans refused during GLiNER word alignment
-data,inputs cut at the size limit,0.0,1.0,pass,0 of 4769 windows projected above 384 subwords
+data,labels lost in preprocessing,0.009,1.0,pass,worst split train: 2/21200 spans refused
+data,inputs cut at the size limit,0.0,1.0,pass,worst split test: 0/717 windows > 512 tokens
+data,values the model cannot represent,0.0061,0.5,pass,worst split val: 5/82131 unknown tokens
 data,empty items,0,0,pass,documents with blank text
-resources,peak memory at the largest batch,38.5,90.0,pass,NVIDIA GeForce RTX 4080 (15.6 GB total); measured before full batch peak
-resources,checkpoint space,0.68,90.0,pass,~10 GB planned checkpoints against 1471.0 GB free disk
+resources,peak memory at the largest batch,11.9,90.0,pass,measured 1.85 GB peak on NVIDIA GeForce RTX 4080 (15.6 GB total)
+resources,checkpoint space,0.68,90.0,pass,~10 GB planned checkpoints against 1470.9 GB free disk
+training,non-finite losses or gradients,0,0,pass,80-step smoke completed with val_f1_tuned=0.000
+training,shuffled silver labels score near zero,0.0,0.05,pass,strict F1 when every span label is replaced with a wrong label

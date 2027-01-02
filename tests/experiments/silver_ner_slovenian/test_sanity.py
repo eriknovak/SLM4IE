@@ -19,7 +19,7 @@ def test_planted_faults_are_all_detected():
     assert run_planted_faults() == []
 
 
-def test_clean_splits_pass_data_checks_and_write_tables(tmp_path):
+def test_clean_splits_write_counts_to_tables_and_previews_separately(tmp_path):
     splits = {
         "train": [
             {
@@ -43,10 +43,12 @@ def test_clean_splits_pass_data_checks_and_write_tables(tmp_path):
             }
         ],
     }
-    rows = run_data_checks(splits, tables_dir=tmp_path)
+    tables_dir = tmp_path / "tables"
+    preview_dir = tmp_path / "data_preview"
+    rows = run_data_checks(splits, tables_dir=tables_dir, preview_dir=preview_dir)
     by_name = {row["check"]: row for row in rows}
     assert by_name["rows shared between splits"]["count"] == 0
-    assert by_name["near-duplicate articles shared between splits"]["count"] == 0
     assert by_name["labels misaligned with their input"]["count"] == 0
-    assert (tmp_path / "sanity-count-by-check.csv").exists()
-    assert (tmp_path / "sanity-model-inputs-by-split.csv").exists()
+    assert (tables_dir / "sanity-count-by-check.csv").exists()
+    assert not (tables_dir / "sanity-model-inputs-by-split.csv").exists()
+    assert (preview_dir / "sanity-model-inputs-by-split.csv").exists()

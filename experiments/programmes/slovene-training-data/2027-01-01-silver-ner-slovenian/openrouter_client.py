@@ -1,8 +1,9 @@
-"""OpenRouter chat client with spend guard, bounded retries, and dry-run pricing.
+"""OpenRouter chat client with persistent spend guard, bounded retries, and dry-run pricing.
 
 Reads OPENROUTER_API_KEY from the environment, posts structured JSON requests
-to OpenRouter's chat completions endpoint, records reported USD cost against a
-hard spend cap, and projects dry-run spend from list prices.
+to OpenRouter's chat completions endpoint, persists every billed call to a
+shared spend ledger enforcing both per-run and experiment-wide USD caps, and
+projects dry-run spend from list prices.
 """
 
 import json
@@ -34,7 +35,8 @@ CHAT_COMPLETIONS_URL = f"{OPENROUTER_BASE_URL}/chat/completions"
 MODELS_CATALOG_URL = f"{OPENROUTER_BASE_URL}/models"
 API_KEY_ENV = "OPENROUTER_API_KEY"
 RETRYABLE_HTTP_CODES = frozenset({408, 429, 500, 502, 503, 504})
-CHARS_PER_TOKEN_ESTIMATE = 4.0
+# conservative token proxy for Slovene text + JSON schema overhead
+CHARS_PER_TOKEN_ESTIMATE = 3.0
 DEFAULT_TIMEOUT_SECONDS = 120
 DEFAULT_MAX_RETRIES = 3
 
@@ -48,7 +50,7 @@ class SpendCapError(RuntimeError):
 
 
 class OpenRouterRequestError(RuntimeError):
-    """Raised when OpenRouter returns an unrecoverable HTTP or payload error."""
+    """Raised when OpenRouter returns an unrecoverable HTTP, billing, or payload error."""
 
 
 @dataclass(frozen=True)
@@ -68,6 +70,8 @@ class ModelSpec:
         max_tokens: Maximum completion tokens per call.
         seed: Sampling seed when supported.
         temperature: Sampling temperature when supported.
+        max_retries: Retry attempts on transient HTTP errors.
+        timeout_seconds: Per-request socket timeout in seconds.
     """
 
     variant: str
@@ -82,6 +86,8 @@ class ModelSpec:
     max_tokens: int = 4096
     seed: int = 13
     temperature: float = 0.0
+    max_retries: int = DEFAULT_MAX_RETRIES
+    timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS
 
 
 @dataclass(frozen=True)
@@ -104,63 +110,82 @@ class DryRunProjection:
 
 
 class SpendGuard:
-    """Tracks cumulative USD spend and refuses calls that would exceed the cap.
+    """Tracks cumulative USD spend across calls and persists charges to a ledger file.
+
+    Enforces both an optional experiment-wide cap (restored from `ledger_path`) and a
+    per-invocation cap (`cap_usd`). Every paid call is appended immediately so rejected
+    or interrupted calls are never forgotten on resume.
 
     Attributes:
-        cap_usd (float): Maximum allowed cumulative spend in US dollars.
-        spent_usd (float): Cumulative recorded spend in US dollars.
+        cap_usd (float): Maximum allowed spend for this invocation in US dollars.
+        experiment_cap_usd (float | None): Hard cumulative cap across the whole experiment.
+        spent_usd (float): Spend recorded in this invocation.
+        experiment_spent_usd (float): Cumulative spend across all logged invocations.
     """
 
-    def __init__(self, cap_usd: float, initial_spent_usd: float = 0.0) -> None:
-        """Initialize the spend guard.
-
-        Args:
-            cap_usd: Maximum allowed cumulative spend in US dollars.
-            initial_spent_usd: Previously recorded spend when resuming a run.
-
-        Raises:
-            ValueError: If cap_usd is not positive or initial_spent_usd is negative.
-        """
+    def __init__(
+        self,
+        cap_usd: float,
+        initial_spent_usd: float = 0.0,
+        experiment_cap_usd: float | None = None,
+        ledger_path: Path | None = None,
+    ) -> None:
+        """Initialize the spend guard and restore prior experiment spend if ledger_path exists."""
         if cap_usd <= 0:
             raise ValueError(f"cap_usd must be positive, got {cap_usd}")
         if initial_spent_usd < 0:
             raise ValueError(f"initial_spent_usd must be non-negative, got {initial_spent_usd}")
+        if experiment_cap_usd is not None and experiment_cap_usd <= 0:
+            raise ValueError(f"experiment_cap_usd must be positive, got {experiment_cap_usd}")
 
         self.cap_usd = float(cap_usd)
         self.spent_usd = float(initial_spent_usd)
+        self.experiment_cap_usd = float(experiment_cap_usd) if experiment_cap_usd is not None else None
+        self.ledger_path = ledger_path
+
+        prior_total = 0.0
+        if ledger_path is not None and ledger_path.exists():
+            with open(ledger_path, "r", encoding="utf-8") as handle:
+                for line in handle:
+                    if line.strip():
+                        prior_total += float(json.loads(line).get("cost_usd", 0.0))
+        self.experiment_spent_usd = prior_total
 
     @property
     def remaining_usd(self) -> float:
-        """Return remaining spend allowance in US dollars."""
-        return max(0.0, self.cap_usd - self.spent_usd)
+        """Return remaining spend allowance in US dollars (minimum of run and experiment caps)."""
+        run_rem = max(0.0, self.cap_usd - self.spent_usd)
+        if self.experiment_cap_usd is None:
+            return run_rem
+        return min(run_rem, max(0.0, self.experiment_cap_usd - self.experiment_spent_usd))
 
     def check(self, projected_call_usd: float) -> None:
-        """Ensure adding projected_call_usd stays within cap_usd.
-
-        Args:
-            projected_call_usd: Upper-bound cost estimate for the next call.
-
-        Raises:
-            SpendCapError: If spent_usd + projected_call_usd exceeds cap_usd.
-        """
+        """Ensure adding projected_call_usd stays within both run and experiment caps."""
         if self.spent_usd + projected_call_usd > self.cap_usd:
             raise SpendCapError(
-                f"Projected spend ${self.spent_usd + projected_call_usd:.4f} exceeds cap ${self.cap_usd:.2f} "
-                f"(spent=${self.spent_usd:.4f}, next=${projected_call_usd:.4f})"
+                f"Projected run spend ${self.spent_usd + projected_call_usd:.4f} exceeds run cap ${self.cap_usd:.2f}"
+            )
+        if (
+            self.experiment_cap_usd is not None
+            and self.experiment_spent_usd + projected_call_usd > self.experiment_cap_usd
+        ):
+            raise SpendCapError(
+                f"Projected experiment spend ${self.experiment_spent_usd + projected_call_usd:.4f} "
+                f"exceeds experiment cap ${self.experiment_cap_usd:.2f}"
             )
 
-    def record(self, actual_usd: float) -> None:
-        """Add actual reported cost of a completed call.
-
-        Args:
-            actual_usd: Reported USD cost from OpenRouter.
-
-        Raises:
-            ValueError: If actual_usd is negative.
-        """
+    def record(self, actual_usd: float, metadata: dict[str, Any] | None = None) -> None:
+        """Record actual reported cost and append it to the persistent spend ledger."""
         if actual_usd < 0:
             raise ValueError(f"actual_usd must be non-negative, got {actual_usd}")
-        self.spent_usd += float(actual_usd)
+        cost = float(actual_usd)
+        self.spent_usd += cost
+        self.experiment_spent_usd += cost
+        if self.ledger_path is not None:
+            self.ledger_path.parent.mkdir(parents=True, exist_ok=True)
+            entry = {"ts": round(time.time(), 3), "cost_usd": cost, **(metadata or {})}
+            with open(self.ledger_path, "a", encoding="utf-8") as handle:
+                handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
 
 # ===============================
@@ -169,37 +194,18 @@ class SpendGuard:
 
 
 class OpenRouterClient(ChatBackend):
-    """OpenRouter chat backend enforcing spend caps and structured JSON output.
-
-    Attributes:
-        spec (ModelSpec): Model configuration and pricing metadata.
-        spend_guard (SpendGuard): Hard spend cap tracker shared across calls.
-        max_retries (int): Maximum retries for transient HTTP errors.
-        timeout_seconds (int): Per-request socket timeout in seconds.
-    """
+    """OpenRouter chat backend enforcing spend caps, billing validation, and JSON schema output."""
 
     def __init__(
         self,
         spec: ModelSpec,
         spend_guard: SpendGuard,
         api_key: str | None = None,
-        max_retries: int = DEFAULT_MAX_RETRIES,
-        timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS,
+        max_retries: int | None = None,
+        timeout_seconds: int | None = None,
         opener: Any | None = None,
     ) -> None:
-        """Initialize the OpenRouter client.
-
-        Args:
-            spec: Model configuration and pricing metadata.
-            spend_guard: SpendGuard enforcing the run's USD cap.
-            api_key: Optional API key; reads OPENROUTER_API_KEY from env if omitted.
-            max_retries: Maximum retry attempts on transient HTTP errors.
-            timeout_seconds: Per-request HTTP timeout in seconds.
-            opener: Optional callable replacing urllib.request.urlopen in tests.
-
-        Raises:
-            RuntimeError: If no OpenRouter API key is available.
-        """
+        """Initialize the OpenRouter client."""
         resolved_key = api_key if api_key is not None else os.environ.get(API_KEY_ENV, "").strip()
         if not resolved_key:
             raise RuntimeError(f"Missing OpenRouter API key: environment variable '{API_KEY_ENV}' is not set")
@@ -207,22 +213,21 @@ class OpenRouterClient(ChatBackend):
         super().__init__(model=spec.model, seed=spec.seed, fold_system=False)
         self.spec = spec
         self.spend_guard = spend_guard
-        self.max_retries = max_retries
-        self.timeout_seconds = timeout_seconds
+        self.max_retries = spec.max_retries if max_retries is None else max_retries
+        self.timeout_seconds = spec.timeout_seconds if timeout_seconds is None else timeout_seconds
         self._api_key = resolved_key
         self._opener = opener if opener is not None else urllib.request.urlopen
 
-    def estimate_call_usd(self, messages: list[dict[str, str]], output_tokens: int | None = None) -> float:
-        """Estimate USD cost for a single call from character length and list prices.
-
-        Args:
-            messages: Chat messages to send.
-            output_tokens: Expected completion tokens; defaults to spec.max_tokens for conservative guarding.
-
-        Returns:
-            Estimated cost in US dollars.
-        """
+    def estimate_call_usd(
+        self,
+        messages: list[dict[str, str]],
+        output_tokens: int | None = None,
+        schema: dict[str, Any] | None = None,
+    ) -> float:
+        """Estimate conservative USD cost for a single call including schema overhead."""
         input_chars = sum(len(turn.get("content", "")) for turn in messages)
+        if schema:
+            input_chars += len(json.dumps(schema))
         est_input_tokens = max(1, int(input_chars / CHARS_PER_TOKEN_ESTIMATE))
         est_output_tokens = self.spec.max_tokens if output_tokens is None else output_tokens
         return (
@@ -230,19 +235,15 @@ class OpenRouterClient(ChatBackend):
         ) / 1_000_000.0
 
     def project_batch(
-        self, messages_batch: list[list[dict[str, str]]], expected_output_tokens: int = 400
+        self,
+        messages_batch: list[list[dict[str, str]]],
+        expected_output_tokens: int = 400,
+        schema: dict[str, Any] | None = None,
     ) -> DryRunProjection:
-        """Project total token usage and USD spend for a batch of calls without sending requests.
-
-        Args:
-            messages_batch: List of message lists, one per planned call.
-            expected_output_tokens: Expected average output tokens per call.
-
-        Returns:
-            DryRunProjection summarizing calls, tokens, and estimated USD cost.
-        """
+        """Project total token usage and USD spend for a batch of calls without sending requests."""
+        schema_chars = len(json.dumps(schema)) if schema else 0
         total_input_tokens = sum(
-            max(1, int(sum(len(turn.get("content", "")) for turn in msgs) / CHARS_PER_TOKEN_ESTIMATE))
+            max(1, int((sum(len(turn.get("content", "")) for turn in msgs) + schema_chars) / CHARS_PER_TOKEN_ESTIMATE))
             for msgs in messages_batch
         )
         total_output_tokens = len(messages_batch) * expected_output_tokens
@@ -263,36 +264,48 @@ class OpenRouterClient(ChatBackend):
     # ===============================
 
     def _complete(self, messages: list[dict[str, str]], schema: dict[str, Any]) -> ChatResult:
-        """Send one chat completion request to OpenRouter and record actual cost."""
-        # guard against exceeding the spend cap before sending any paid request
-        worst_case_usd = self.estimate_call_usd(messages, output_tokens=self.spec.max_tokens)
+        """Send one chat completion request to OpenRouter, validate billing, and persist cost."""
+        worst_case_usd = self.estimate_call_usd(messages, output_tokens=self.spec.max_tokens, schema=schema)
         self.spend_guard.check(worst_case_usd)
 
         payload = self._build_payload(messages, schema)
         response_data = self._post_with_retries(payload)
 
-        # extract answer text and token usage
         choices = response_data.get("choices") or []
         if not choices:
             raise OpenRouterRequestError(f"OpenRouter returned no choices for model '{self.spec.model}'")
         message = choices[0].get("message") or {}
         content = message.get("content") or ""
-        usage = response_data.get("usage") or {}
+        usage = response_data.get("usage")
+        if not isinstance(usage, dict):
+            raise OpenRouterRequestError(f"OpenRouter response omitted usage metadata for model '{self.spec.model}'")
+
         input_tokens = int(usage.get("prompt_tokens") or 0)
         output_tokens = int(usage.get("completion_tokens") or 0)
         prompt_details = usage.get("prompt_tokens_details") or {}
         cache_read_tokens = int(prompt_details.get("cached_tokens") or 0)
 
-        # prefer OpenRouter's reported USD cost; fall back to list-price calculation if absent
         reported_cost = usage.get("cost")
         if reported_cost is not None:
             actual_usd = float(reported_cost)
-        else:
+        elif input_tokens > 0 or output_tokens > 0:
             actual_usd = (
                 input_tokens * self.spec.usd_per_million_input + output_tokens * self.spec.usd_per_million_output
             ) / 1_000_000.0
-        self.spend_guard.record(actual_usd)
+        else:
+            raise OpenRouterRequestError(
+                f"OpenRouter response lacked both reported cost and token counts for model '{self.spec.model}'"
+            )
 
+        self.spend_guard.record(
+            actual_usd,
+            metadata={
+                "variant": self.spec.variant,
+                "model": self.spec.model,
+                "input_tokens": input_tokens,
+                "output_tokens": output_tokens,
+            },
+        )
         return ChatResult(
             text=content,
             input_tokens=input_tokens,
@@ -368,18 +381,7 @@ class OpenRouterClient(ChatBackend):
 
 
 def load_model_specs(config_path: Path) -> tuple[dict[str, ModelSpec], dict[str, float]]:
-    """Load model specs and USD spend limits from configs/models.yaml.
-
-    Args:
-        config_path: Path to models.yaml.
-
-    Returns:
-        Tuple of (variant_name -> ModelSpec mapping, limits mapping).
-
-    Raises:
-        FileNotFoundError: If config_path does not exist.
-        KeyError: If required config sections are missing.
-    """
+    """Load model specs (including retry and timeout settings) and USD limits from configs/models.yaml."""
     if not config_path.exists():
         raise FileNotFoundError(f"Model config not found: {config_path}")
 
@@ -402,20 +404,14 @@ def load_model_specs(config_path: Path) -> tuple[dict[str, ModelSpec], dict[str,
             max_tokens=int(entry.get("max_tokens", sampling["max_tokens"])),
             seed=int(sampling["seed"]),
             temperature=float(sampling["temperature"]),
+            max_retries=int(entry.get("max_retries", sampling.get("max_retries", DEFAULT_MAX_RETRIES))),
+            timeout_seconds=int(entry.get("timeout_seconds", sampling.get("timeout_seconds", DEFAULT_TIMEOUT_SECONDS))),
         )
     return specs, limits
 
 
 def fetch_model_catalog(api_key: str | None = None, opener: Any | None = None) -> dict[str, dict[str, Any]]:
-    """Fetch OpenRouter's live model catalog keyed by model id.
-
-    Args:
-        api_key: Optional API key; reads OPENROUTER_API_KEY from env if omitted.
-        opener: Optional callable replacing urllib.request.urlopen in tests.
-
-    Returns:
-        Mapping from OpenRouter model id to its catalog metadata dictionary.
-    """
+    """Fetch OpenRouter's live model catalog keyed by model id."""
     resolved_key = api_key if api_key is not None else os.environ.get(API_KEY_ENV, "").strip()
     headers = {"Authorization": f"Bearer {resolved_key}"} if resolved_key else {}
     request = urllib.request.Request(MODELS_CATALOG_URL, headers=headers, method="GET")

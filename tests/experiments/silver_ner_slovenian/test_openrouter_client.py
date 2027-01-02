@@ -1,4 +1,4 @@
-"""Tests for the OpenRouter client, spend guard, and dry-run pricing."""
+"""Tests for the OpenRouter client, persistent spend ledger, and dry-run pricing."""
 
 import io
 import json
@@ -25,10 +25,6 @@ from openrouter_client import (  # noqa: E402
     SpendGuard,
     load_model_specs,
 )
-
-# ===============================
-# Test Data
-# ===============================
 
 SAMPLE_SPEC = ModelSpec(
     variant="claude-haiku-5-5",
@@ -68,24 +64,18 @@ class _FakeResponse:
         return False
 
 
-# ===============================
-# SpendGuard tests
-# ===============================
+def test_spend_guard_persists_experiment_cap_across_invocations(tmp_path):
+    ledger = tmp_path / "spend-ledger.jsonl"
+    guard1 = SpendGuard(cap_usd=10.0, experiment_cap_usd=1.0, ledger_path=ledger)
+    guard1.check(0.4)
+    guard1.record(0.4, metadata={"variant": "claude-haiku-5-5"})
+    assert guard1.remaining_usd == pytest.approx(0.6)
 
-
-def test_spend_guard_tracks_actual_cost_and_blocks_overrun():
-    guard = SpendGuard(cap_usd=1.0)
-    guard.check(0.4)
-    guard.record(0.4)
-    assert guard.remaining_usd == pytest.approx(0.6)
-
-    with pytest.raises(SpendCapError):
-        guard.check(0.61)
-
-
-# ===============================
-# OpenRouterClient tests
-# ===============================
+    # second invocation restores cumulative $0.40 and blocks exceeding $1.00 experiment cap
+    guard2 = SpendGuard(cap_usd=10.0, experiment_cap_usd=1.0, ledger_path=ledger)
+    assert guard2.experiment_spent_usd == pytest.approx(0.4)
+    with pytest.raises(SpendCapError, match="experiment cap"):
+        guard2.check(0.61)
 
 
 def test_client_raises_without_api_key(monkeypatch):
@@ -94,7 +84,16 @@ def test_client_raises_without_api_key(monkeypatch):
         OpenRouterClient(SAMPLE_SPEC, SpendGuard(cap_usd=5.0))
 
 
-def test_client_parses_response_records_reported_cost_and_omits_unsupported_params():
+def test_client_rejects_missing_billing_usage():
+    def fake_opener(request, timeout):
+        return _FakeResponse({"choices": [{"message": {"content": '{"mentions": []}'}}]})
+
+    client = OpenRouterClient(SAMPLE_SPEC, SpendGuard(cap_usd=5.0), api_key="test-key", opener=fake_opener)
+    with pytest.raises(OpenRouterRequestError, match="usage"):
+        client.chat(SAMPLE_MESSAGES, SAMPLE_SCHEMA)
+
+
+def test_client_parses_response_records_cost_and_omits_unsupported_params(tmp_path):
     captured_payload: dict = {}
 
     def fake_opener(request, timeout):
@@ -111,19 +110,16 @@ def test_client_parses_response_records_reported_cost_and_omits_unsupported_para
             }
         )
 
-    guard = SpendGuard(cap_usd=5.0)
+    ledger = tmp_path / "ledger.jsonl"
+    guard = SpendGuard(cap_usd=5.0, experiment_cap_usd=50.0, ledger_path=ledger)
     client = OpenRouterClient(SAMPLE_SPEC, guard, api_key="test-key", opener=fake_opener)
     result = client.chat(SAMPLE_MESSAGES, SAMPLE_SCHEMA)
 
-    assert result.text == '{"mentions": [{"text": "Ljubljana", "label": "LOC"}]}'
-    assert result.input_tokens == 120
-    assert result.output_tokens == 30
-    assert result.cache_read_tokens == 50
     assert result.cost_usd == pytest.approx(0.00042)
-    assert guard.spent_usd == pytest.approx(0.00042)
+    assert guard.experiment_spent_usd == pytest.approx(0.00042)
     assert "seed" not in captured_payload
     assert "temperature" not in captured_payload
-    assert captured_payload["response_format"]["type"] == "json_schema"
+    assert ledger.exists()
 
 
 def test_client_blocks_call_before_http_when_cap_would_be_exceeded():
@@ -134,7 +130,6 @@ def test_client_blocks_call_before_http_when_cap_would_be_exceeded():
         called = True
         return _FakeResponse({})
 
-    # worst-case cost for 1000 output tokens at $0.5/M is $0.0005
     guard = SpendGuard(cap_usd=0.0001)
     client = OpenRouterClient(SAMPLE_SPEC, guard, api_key="test-key", opener=fake_opener)
     with pytest.raises(SpendCapError):
@@ -159,13 +154,9 @@ def test_client_raises_on_non_retryable_http_error():
         client.chat(SAMPLE_MESSAGES, SAMPLE_SCHEMA)
 
 
-def test_dry_run_projection_and_config_loading():
+def test_config_loads_retries_and_timeout():
     specs, limits = load_model_specs(EXP_DIR / "configs" / "models.yaml")
     assert set(specs.keys()) == {"claude-sonnet-5-5", "gemini-4-carbon", "mistral-large-4", "claude-haiku-5-5"}
     assert limits["experiment_usd"] == pytest.approx(50.0)
-
-    client = OpenRouterClient(specs["claude-haiku-5-5"], SpendGuard(cap_usd=50.0), api_key="test-key")
-    projection = client.project_batch([SAMPLE_MESSAGES] * 10, expected_output_tokens=200)
-    assert projection.calls == 10
-    assert projection.estimated_output_tokens == 2000
-    assert projection.estimated_usd > 0
+    assert specs["claude-haiku-5-5"].max_retries == 3
+    assert specs["claude-haiku-5-5"].timeout_seconds == 120

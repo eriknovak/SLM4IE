@@ -14,7 +14,7 @@ EXP_DIR = (
 )
 sys.path.insert(0, str(EXP_DIR))
 
-from style_classifier import evaluate_native_control, evaluate_tfidf_cv  # noqa: E402
+from style_classifier import evaluate_style_separability  # noqa: E402
 from train_gliner_arm import pick_best_threshold, prepare_gliner_records, score_predictions_at_threshold  # noqa: E402
 
 
@@ -34,7 +34,7 @@ def test_prepare_gliner_records_shuffles_prompt_labels():
     assert len(orders) > 1
 
 
-def test_pick_best_threshold_and_rare_label_scoring():
+def test_threshold_uses_strict_greater_than_and_reports_all_match_rules():
     gold = [
         {
             "id": "d1",
@@ -47,26 +47,39 @@ def test_pick_best_threshold_and_rare_label_scoring():
     preds = [
         [
             {"start": 0, "end": 5, "label": "ORG", "score": 0.9},
-            {"start": 6, "end": 12, "label": "DERIV-PER", "score": 0.7},
-            {"start": 13, "end": 18, "label": "MISC", "score": 0.3},
+            {"start": 6, "end": 12, "label": "DERIV-PER", "score": 0.5},  # excluded at threshold=0.5 under strict `>`
         ]
     ]
-    thr, f1 = pick_best_threshold(preds, gold)
-    assert 0.35 <= thr <= 0.70
-    assert f1 == pytest.approx(1.0)
     scores = score_predictions_at_threshold(preds, gold, threshold=0.5)
-    assert scores["strict_micro_f1"] == pytest.approx(1.0)
-    assert scores["rare_strict_f1"] == pytest.approx(1.0)
+    assert scores["strict_micro_f1"] == pytest.approx(2 / 3)
+    assert scores["relaxed_micro_f1"] == pytest.approx(2 / 3)
+    assert scores["partial_micro_f1"] == pytest.approx(2 / 3)
+    assert scores["rare_strict_f1"] == pytest.approx(0.0)
+
+    thr, f1 = pick_best_threshold(preds, gold)
+    assert thr < 0.5
+    assert f1 == pytest.approx(1.0)
 
 
-def test_tfidf_style_classifier_separates_synthetic_cue_and_native_control_near_chance():
-    native = [f"Slovenski časopis poroča o razvoju gospodarstva v letu {2000 + i} v Ljubljani." for i in range(20)]
-    generated = [f"Umetno ustvarjen odstavek številka {i} vsebuje poseben sinteticni vzorec." for i in range(20)]
-
-    res = evaluate_tfidf_cv(native, generated, seed=13, n_folds=5)
-    assert res["roc_auc"] > 0.95
-    assert res["matched_pairs"] == 20
-
-    ctrl = evaluate_native_control(native, seed=13, n_folds=5)
-    assert ctrl["classifier"] == "native-vs-native-control"
-    assert ctrl["ci_low"] <= 0.5 <= ctrl["ci_high"] or ctrl["roc_auc"] < 0.75
+def test_evaluate_style_separability_seam_runs_tfidf_and_native_control():
+    train_docs = [
+        {
+            "id": f"n{i}",
+            "text": f"Slovenski časopis poroča o razvoju gospodarstva v letu {2000 + i} v Ljubljani.",
+            "spans": [{"start": 0, "end": 9, "label": "MISC"}],
+        }
+        for i in range(20)
+    ]
+    generated = [
+        {
+            "id": f"g{i}",
+            "target_label": "MISC",
+            "text": f"Umetno ustvarjen odstavek številka {i} vsebuje poseben sinteticni vzorec.",
+        }
+        for i in range(20)
+    ]
+    report = evaluate_style_separability(train_docs, generated, run_neural=False, seed=13)
+    assert "MISC" in report
+    by_var = {row["variant"]: row for row in report["MISC"]}
+    assert by_var["style-tfidf"]["roc_auc"] > 0.95
+    assert by_var["style-tfidf-native-control"]["matched_pairs"] == 10
