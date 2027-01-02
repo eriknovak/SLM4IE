@@ -1,0 +1,5 @@
+statistic,value,note
+documents,2780,"locked train, val, and test splits"
+splits,3,"train (1937), val (401), test (442)"
+gold_spans,29853,five SUK entity types
+labels,5,"DERIV-PER, LOC, MISC, ORG, PER"

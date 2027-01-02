@@ -1,0 +1,4 @@
+split,documents,spans,mean_words
+train,1937,21200,138.3
+test,442,4304,121.7
+val,401,4349,136.0

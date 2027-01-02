@@ -1,0 +1,48 @@
+# models.yaml — OpenRouter candidate models, sampling defaults, and spend cap (D1, D2).
+#
+# Read by: openrouter_client.py and silver_pipeline.py.
+# Prices are list prices per million tokens for dry-run projections only;
+# tracked spend always sums the actual USD cost OpenRouter reports per call.
+
+limits:
+  experiment_usd: 50.0
+  val_screen_usd: 15.0
+
+sampling:
+  seed: 13
+  temperature: 0.0
+  reasoning_effort: low
+  max_tokens: 4096
+  max_retries: 3
+  timeout_seconds: 120
+
+models:
+  claude-sonnet-5-5:
+    display_name: Claude Sonnet 5.5
+    model: anthropic/claude-sonnet-5.5
+    family: anthropic
+    usd_per_million_input: 2.0
+    usd_per_million_output: 10.0
+    accepts_seed: false
+    accepts_temperature: false
+  gemini-4-carbon:
+    display_name: Gemini 4 Carbon
+    model: google/gemini-4-carbon
+    family: google
+    usd_per_million_input: 4.0
+    usd_per_million_output: 20.0
+  mistral-large-4:
+    display_name: Mistral Large 4
+    model: mistralai/mistral-large-4-0
+    family: mistral
+    usd_per_million_input: 0.7
+    usd_per_million_output: 2.1
+    reasoning_effort: high
+  claude-haiku-5-5:
+    display_name: Claude Haiku 5.5
+    model: anthropic/claude-haiku-5.5
+    family: anthropic
+    usd_per_million_input: 0.1
+    usd_per_million_output: 0.5
+    accepts_seed: false
+    accepts_temperature: false

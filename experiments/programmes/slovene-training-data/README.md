@@ -5,12 +5,6 @@ short: Slovene training data
 why: The project needs the answer because every later experiment trains or evaluates on it, and the proposal behind the project commits to minimum amounts of text and examples per domain.
 status: open
 planned:
-  - slug: silver-ner-slovenian
-    short: Silver NER examples
-    title: Does LLM annotation of real Slovene text, with generated text only for rare labels, match the human gold of SUK closely enough to train on?
-    category: data
-    ticket: "#43"
-    builds_on: [kpi-coverage-slovenian, ie-benchmark-slovenian]
   - slug: medical-ie-slovenian
     short: Medical extraction examples
     title: Do silver examples labelled with the OMOP data model's domains, on native Slovene medical text, agree with a double-annotated gold set?
@@ -40,7 +34,7 @@ Can the project assemble, from open sources, a Slovene dataset large and clean e
 
 - **Pretraining text per domain**: whether open native text is enough to train tokenizers and models in each domain — [data-landscape-slovenian:H1], [data-landscape-slovenian:H3], [kpi-coverage-slovenian:H1], [kpi-coverage-slovenian:H2]
   - **Standing**: answered — [data-landscape-slovenian:F2], [data-landscape-slovenian:F3], [kpi-coverage-slovenian:F1]
-- **Information-extraction examples**: whether native examples exist to fine-tune and evaluate extraction in each domain — [data-landscape-slovenian:H2], [data-landscape-slovenian:H4], [kpi-coverage-slovenian:H3], [kpi-coverage-slovenian:H4]
+- **Information-extraction examples**: whether native examples exist to fine-tune and evaluate extraction in each domain — [data-landscape-slovenian:H2], [data-landscape-slovenian:H4], [kpi-coverage-slovenian:H3], [kpi-coverage-slovenian:H4], [silver-ner-slovenian:Q1], [silver-ner-slovenian:C1], [silver-ner-slovenian:C2], [silver-ner-slovenian:C3], [silver-ner-slovenian:Q2]
   - **Standing**: in part — [data-landscape-slovenian:F2], [kpi-coverage-slovenian:F1], [kpi-coverage-slovenian:F2]
 - **Curation of the corpus**: whether the pipeline removes bad text while keeping good domain text, per stage and per source — [curation-quality-slovenian:H1], [curation-quality-slovenian:H2], [curation-quality-slovenian:H3], [curation-quality-slovenian:H4], [kpi-coverage-slovenian:Q1]
   - **Standing**: answered — [curation-quality-slovenian:F1], [curation-quality-slovenian:F2], [curation-quality-slovenian:F3], [curation-quality-slovenian:F7]
@@ -74,6 +68,7 @@ Can the project assemble, from open sources, a Slovene dataset large and clean e
 | 2026-09-30 | [Curation quality](2026-09-30-curation-quality-slovenian/) | Does the eight-stage curation pipeline remove low-quality Slovene text without discarding valid domain-specific text? | concluded | H1 ✗ · H2 ✗ · H3 ✓ · H4 ✗ | What the pipeline keeps can be used as is ([curation-quality-slovenian:F3]); what it drops cannot be discarded unchecked. Most of what it drops is good Slovene text ([curation-quality-slovenian:F1]). The loss falls hardest on the curated domain sources the hypothesis set out to protect ([curation-quality-slovenian:F7]). |
 | 2026-10-20 | [Curation thresholds](2026-10-20-curation-thresholds-slovenian/) | Do filter settings chosen per source let each content filter drop mostly the text it targets, and mostly bad text, on a fresh draw held back from tuning? | concluded | H1 ~ · H2 ~ · H3 ~ · H4 ~ · H5 ~ · Q1 ✓ | Whether each filter now drops what it targets cannot be told, but the loosened settings keep a quarter more good text. No clause is called, since every judge run sits below the agreement gate ([curation-thresholds-slovenian:F9]). The amended question ([D17]) is answered yes ([curation-thresholds-slovenian:F12]), and the gain landed where the per-route estimate put it ([curation-thresholds-slovenian:F10]). |
 | 2026-10-21 | [KPI coverage check](2026-10-21-kpi-coverage-slovenian/) | Does the curated Slovene corpus meet the project's four data targets, under source labels and under document-level domain labels? | concluded | H1 ✓ · H2 ✓ · H3 ✓ · H4 ✓ · Q1 ~ | Yes, the curated corpus meets all four data targets once each document carries its own domain label ([kpi-coverage-slovenian:F1]). Tokens clear by wide margins under either labelling rule. Only the medical examples target depends on the rule, and it clears only when the web crawls' medical pages are counted ([kpi-coverage-slovenian:F3]). |
+| 2027-01-01 | [Silver NER validation](2027-01-01-silver-ner-slovenian/) | Does LLM annotation of real Slovene text, augmented with generated passages for rare labels, train a GLiNER model close enough to human gold on SUK to inform domain silver-data pipelines? | draft | Q1 · · C1 · · C2 · · C3 · · Q2 · | open |
 
 ## Open
 

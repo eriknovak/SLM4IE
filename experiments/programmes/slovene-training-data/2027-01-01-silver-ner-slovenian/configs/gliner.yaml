@@ -1,0 +1,58 @@
+# gliner.yaml — Fixed SloBERTa GLiNER settings for silver-ner-slovenian (D3, D4).
+#
+# Read by: train_gliner_arm.py.
+# Holds total optimizer steps fixed at 2,500 across all arms so adding 600
+# generated rare-label passages does not add extra gradient updates.
+
+backbone:
+  model_name: EMBEDDIA/sloberta
+  model_type: gliner_uni_encoder_span
+  span_mode: markerV0
+  hidden_size: 768
+  dropout: 0.3
+  fine_tune: true
+  subtoken_pooling: first
+  max_width: 12
+  max_types: 100
+  max_len: 512
+  max_neg_type_ratio: 1
+
+window_chars: 1000
+prediction_floor: 0.05
+default_threshold: 0.5
+
+label_strings:
+  PER: oseba
+  LOC: lokacija
+  ORG: organizacija
+  MISC: ostalo
+  DERIV-PER: svojilni pridevnik iz imena
+
+training:
+  global_batch_size: 8
+  device_batch_size: 2
+  max_steps: 2500
+  eval_every: 500
+  log_every: 50
+  optimizer: adamw_bnb_8bit
+  scheduler: cosine
+  warmup_ratio: 0.0904
+  default_lr_encoder: 4.0e-5
+  lr_others: 1.64e-4
+  weight_decay_encoder: 0.0545
+  weight_decay_other: 0.0545
+  max_grad_norm: 10.0
+  focal_loss_alpha: 0.75
+  focal_loss_gamma: 0.0
+  loss_reduction: sum
+  negatives: 1.0
+  bf16: true
+  shuffle_prompt_labels: true
+
+sweep:
+  seed: 0
+  encoder_rates: [5.0e-6, 1.0e-5, 2.0e-5, 4.0e-5, 8.0e-5]
+
+seeds:
+  primary: [1, 2, 3, 4, 5]
+  control: [6, 7, 8, 9, 10]

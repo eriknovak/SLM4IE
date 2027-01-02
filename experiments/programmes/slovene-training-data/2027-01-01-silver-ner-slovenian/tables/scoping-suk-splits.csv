@@ -1,0 +1,4 @@
+split,documents,total_spans,avg_words,avg_chars,org_spans,per_spans,loc_spans,misc_spans,deriv_per_spans,misc_docs,deriv_per_docs
+train,1937,21200,138.3,885,8788,5861,5352,907,292,295,170
+val,401,4349,136.0,874,1892,1077,1139,179,62,70,30
+test,442,4304,121.7,776,1828,1084,1145,196,51,71,29

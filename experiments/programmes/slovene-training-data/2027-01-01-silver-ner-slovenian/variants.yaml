@@ -1,0 +1,37 @@
+variants:
+  claude-sonnet-5-5:
+    round: R1
+    what: Annotate SUK validation documents with Claude Sonnet 5.5 through OpenRouter.
+  gemini-4-carbon:
+    round: R1
+    parent: claude-sonnet-5-5
+    what: Annotate SUK validation documents with Gemini 4 Carbon through OpenRouter.
+    changes: {model: google/gemini-4-carbon}
+  mistral-large-4:
+    round: R1
+    parent: claude-sonnet-5-5
+    what: Annotate SUK validation documents with Mistral Large 4 through OpenRouter.
+    changes: {model: mistralai/mistral-large-4-0}
+  claude-haiku-5-5:
+    round: R1
+    parent: claude-sonnet-5-5
+    what: Annotate SUK validation documents with Claude Haiku 5.5 through OpenRouter.
+    changes: {model: anthropic/claude-haiku.5.5}
+  gliner-gold:
+    round: R1
+    what: Fine-tune SloBERTa GLiNER on SUK human gold training documents across seeds 1 to 5.
+  gliner-gold-control:
+    round: R1
+    parent: gliner-gold
+    what: Fine-tune SloBERTa GLiNER on SUK human gold across independent seeds 6 to 10 as the no-effect split-seed control.
+    changes: {seeds: "6-10"}
+  gliner-silver-annotated:
+    round: R1
+    parent: gliner-gold
+    what: Fine-tune SloBERTa GLiNER on SUK training documents annotated by the winning API model across seeds 1 to 5.
+    changes: {training_labels: silver_annotated}
+  gliner-silver-augmented:
+    round: R1
+    parent: gliner-silver-annotated
+    what: Fine-tune SloBERTa GLiNER on annotated SUK training documents plus 300 generated passages each for MISC and DERIV-PER at matched total optimizer steps across seeds 1 to 5.
+    changes: {rare_label_generated_passages: 600, fixed_optimizer_steps: true}

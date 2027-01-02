@@ -1,0 +1,6 @@
+field,type,distinct,values
+id,string,20,
+domain,string,2,"medical, scientific"
+source,string,2,"povejmo_vemo_med, kas"
+text,string,20,
+word_count,integer,15,
